@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+@theme {
+  --color-surface: #080808;
+  --color-card: #0E0E10;
+  --color-code-surface: #0C0C0E;
+  --color-input-surface: #141416;
+  --color-input-border: #26262A;
+  --color-hairline: #1F1F23;
+  --color-track: #1F1F23;
+  --color-on-surface: #F4F4F5;
+  --color-on-surface-muted: #9CA3AF;
+  --color-on-surface-dim: #787882;
+  --color-primary: #F5C542;
+  --color-on-primary: #080808;
+  --color-danger: #E63946;
+  --color-success: #4ADE80;
+
+  --font-display: "Space Grotesk", sans-serif;
+  --font-headline: "Noto Sans KR", sans-serif;
+  --font-body: "Noto Sans KR", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+}
+
+.keep-all {
+  word-break: keep-all;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
