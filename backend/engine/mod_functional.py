@@ -452,6 +452,7 @@ async def _run_happy_path_inner(page: Page, ctx) -> tuple[CheckFinding, bool]:
             CheckFinding(
                 code="CR-05",
                 passed=True,
+                status="na",
                 severity="warning",
                 title="핵심 기능 실사용(Happy-Path)",
                 detail="상호작용 폼/위젯이 없는 정적 페이지입니다.",
@@ -479,9 +480,10 @@ async def check_cr05_happy_path(page: Page, ctx) -> tuple[CheckFinding, bool]:
             CheckFinding(
                 code="CR-05",
                 passed=True,
+                status="skipped",
                 severity="warning",
                 title="핵심 기능 실사용(Happy-Path)",
-                detail="2.5초 기능 검증 상한 내 치명적 기능 오류가 포착되지 않았습니다.",
+                detail="2.5초 기능 검증 상한으로 나머지 실사용 검증을 생략했습니다.",
             ),
             True,
         )

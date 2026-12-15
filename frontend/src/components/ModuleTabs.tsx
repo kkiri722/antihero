@@ -7,9 +7,6 @@ interface ModuleTabsProps {
   result: ScanResponse
 }
 
-type ViewMode = 'vibe' | 'engineer'
-type TabKey = 'crash' | 'leak' | 'bounce' | 'slop'
-
 const VIBE_WHY: Record<string, string> = {
   'CR-01': '유저가 버튼을 빠르게 두 번만 눌러도 결제·주문 같은 쓰기 요청이 중복 전송돼.',
   'CR-02': '긴 글이나 특수문자를 넣는 순간 화면이 뻗거나 에러가 발생해.',
@@ -25,30 +22,123 @@ const VIBE_WHY: Record<string, string> = {
   'BN-01': '모바일 화면에서 레이아웃이 옆으로 넘치거나 버튼이 너무 좁아 누르기 힘들어.',
   'BN-02': '접속하자마자 큰 팝업이 화면을 가려 유저가 닫기 전에 나가버려.',
   'BN-03': '느린 모바일 망에서 한참 동안 아무것도 안 보이는 백지가 떠.',
+  'GH-01': 'GitHub 퍼블릭 레포에 .env나 실제 비밀 키가 그대로 올라가 있어 누구나 볼 수 있어.',
+  'GH-02': '어디서도 안 쓰는 고아 파일이나 백업·임시 파일이 레포에 그대로 남아 있어.',
+  'GH-03': '깔아만 놓고 안 쓰는 패키지나 console.log 디버그 코드가 프로덕션에 남아 있어.',
+  'GH-04': '코드 안에 localhost 주소나 TODO, 더미 텍스트가 아직 그대로 남아 있어.',
+  'GH-05': '한 파일이 너무 길어지거나(600줄+) 위험 패턴이 섞여 있어. 운영 참조를 확인한 뒤 모듈을 나누거나 정리해.',
+  'LK-07': 'Supabase SQL 테이블에 RLS(행 수준 보안)가 빠져서 외부인이 DB를 읽거나 건드릴 위험이 있어.',
+  'LK-08': '로그인이나 횟수 제한 없이 AI API를 호출하는 라우트(또는 useEffect 무한 호출)가 있어서 요금 폭탄을 맞을 수 있어.',
+  'LK-09': '관리자(/admin) 페이지가 로그인 없이 열리거나 브라우저 코드에서 직접 관리자 권한을 바꾸려 해.',
+  'LK-10': '결제 시크릿 키가 노출됐거나 테스트 결제 키가 그대로 남아서 실제 결제가 안 될 수 있어.',
+  'BN-04': '폰이나 PC에서 다크모드를 켜고 들어오면 글자 색이랑 배경이 겹쳐서 화면이 안 보여.',
+  'GR-01': '카톡·디스코드·X에 링크를 올렸을 때 썸네일 이미지가 안 뜨거나 용량이 너무 커서 깨져.',
+  'GR-02': '검색엔진 봇(구글/네이버)이 아예 못 들어오게 막혀 있거나 없는 페이지가 200 OK로 떠.',
+  'LG-01': '개인정보를 입력받는데 개인정보처리방침 링크가 없거나 마케팅 동의를 필수로 강제하고 있어.',
+}
+
+interface BadgeStyle {
+  bg: string
+  fg: string
+  glyph: string
+}
+
+const TECH_STYLE: Record<string, BadgeStyle> = {
+  react: { bg: '#61DAFB', fg: '#111827', glyph: '⚛' },
+  typescript: { bg: '#3178C6', fg: '#FFFFFF', glyph: 'TS' },
+  javascript: { bg: '#F7DF1E', fg: '#111827', glyph: 'JS' },
+  'next.js': { bg: '#18181B', fg: '#FFFFFF', glyph: '▲' },
+  vite: { bg: '#646CFF', fg: '#FFFFFF', glyph: 'VI' },
+  'tailwind css': { bg: '#06B6D4', fg: '#0F172A', glyph: '≈' },
+  fastapi: { bg: '#009688', fg: '#FFFFFF', glyph: 'FA' },
+  python: { bg: '#3776AB', fg: '#FFFFFF', glyph: 'Py' },
+  supabase: { bg: '#3ECF8E', fg: '#0F172A', glyph: 'SB' },
+  firebase: { bg: '#FFCA28', fg: '#111827', glyph: 'FB' },
+  cloudflare: { bg: '#F38020', fg: '#111827', glyph: '☁' },
+  vercel: { bg: '#27272A', fg: '#FFFFFF', glyph: '▲' },
+  netlify: { bg: '#00C7B7', fg: '#0F172A', glyph: '◆' },
+  stripe: { bg: '#635BFF', fg: '#FFFFFF', glyph: 'S' },
+  catboost: { bg: '#FFCC00', fg: '#111827', glyph: 'CB' },
+  postgresql: { bg: '#4169E1', fg: '#FFFFFF', glyph: 'PG' },
+  prisma: { bg: '#2D3748', fg: '#FFFFFF', glyph: '△' },
+  vue: { bg: '#4FC08D', fg: '#0F172A', glyph: 'V' },
+  svelte: { bg: '#FF3E00', fg: '#FFFFFF', glyph: 'S' },
+  nuxt: { bg: '#00DC82', fg: '#0F172A', glyph: 'N' },
+  astro: { bg: '#FF5D01', fg: '#FFFFFF', glyph: 'A' },
+  express: { bg: '#303030', fg: '#FFFFFF', glyph: 'Ex' },
+  openai: { bg: '#10A37F', fg: '#FFFFFF', glyph: 'AI' },
+  gemini: { bg: '#4285F4', fg: '#FFFFFF', glyph: '✦' },
+}
+
+function TechBadge({ label }: { label: string }) {
+  const m = label.trim().match(/^(.*?)(?:\s+(\d+(?:\.\d+)*))?$/)
+  const baseName = (m?.[1] || label).trim()
+  const version = m?.[2] || ''
+  const style = TECH_STYLE[baseName.toLowerCase()] ?? { bg: '#3F3F46', fg: '#F4F4F5', glyph: '•' }
+
+  if (version) {
+    return (
+      <span className="inline-flex items-stretch rounded-[3px] overflow-hidden font-sans text-[11px] font-semibold leading-none tracking-tight select-none border border-white/10">
+        <span className="inline-flex items-center gap-1.5 bg-[#555555] text-white px-2 py-1.5">
+          <span className="font-mono text-[10px] opacity-90" aria-hidden="true">
+            {style.glyph}
+          </span>
+          <span>{baseName}</span>
+        </span>
+        <span
+          className="inline-flex items-center px-2 py-1.5 font-mono font-bold"
+          style={{ backgroundColor: style.bg, color: style.fg }}
+        >
+          {version}
+        </span>
+      </span>
+    )
+  }
+
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 rounded-[3px] px-2.5 py-1.5 font-sans text-[11px] font-semibold leading-none tracking-tight select-none border border-white/10"
+      style={{ backgroundColor: style.bg, color: style.fg }}
+    >
+      <span className="font-mono text-[10px] opacity-90" aria-hidden="true">
+        {style.glyph}
+      </span>
+      <span>{baseName}</span>
+    </span>
+  )
 }
 
 function FindingRow({
   item,
   isSlop,
+  isHygiene = false,
   vibePlain,
   onZoom,
 }: {
   item: CheckFinding
   isSlop: boolean
+  isHygiene?: boolean
   vibePlain?: boolean
   onZoom: (shot: string) => void
 }) {
+  const status = item.status ?? (item.passed ? 'pass' : 'fail')
   const badgeText = isSlop
     ? item.passed
       ? '양호'
       : '참고'
+    : isHygiene
+    ? '정리 추천'
+    : status === 'na'
+    ? '해당 없음'
+    : status === 'skipped'
+    ? '미검증'
     : item.passed
     ? '통과'
     : item.severity === 'critical'
     ? '치명'
     : '경고'
 
-  const badgeClass = isSlop
+  const badgeClass = isSlop || isHygiene || status === 'na' || status === 'skipped'
     ? 'text-on-surface-muted bg-surface border border-hairline'
     : item.passed
     ? 'text-success bg-success/10 border border-success/30'
@@ -56,16 +146,18 @@ function FindingRow({
     ? 'text-danger bg-danger/10 border border-danger/35'
     : 'text-primary bg-primary/10 border border-primary/35'
 
-  const isFailedCore = !item.passed && !isSlop
-  const containerClass = isFailedCore
-    ? `bg-card border border-hairline border-l-2 rounded-xs p-5 ${
+  const isFailedRelease = !item.passed && !isSlop && !isHygiene
+  const containerClass = isFailedRelease
+    ? `bg-card border border-hairline border-l-2 rounded-xs p-5 sm:p-6 ${
         item.severity === 'critical' ? 'border-l-danger' : 'border-l-primary'
       }`
+    : isHygiene
+    ? 'bg-card/50 border border-hairline/80 rounded-xs p-5'
     : 'py-5'
 
   return (
     <article className={`${containerClass} flex flex-col sm:flex-row sm:items-center justify-between gap-6`}>
-      <div className="flex flex-col gap-2.5 max-w-xl">
+      <div className="flex flex-col gap-2.5 max-w-3xl flex-1">
         <div className="flex items-center flex-wrap gap-2.5">
           <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-xs shrink-0 ${badgeClass}`}>
             {badgeText}
@@ -77,7 +169,7 @@ function FindingRow({
         </div>
         <p
           className={`font-body text-sm keep-all leading-relaxed ${
-            isFailedCore ? 'text-on-surface/90 font-medium' : 'text-on-surface-muted'
+            isFailedRelease ? 'text-on-surface/90 font-medium' : 'text-on-surface-muted'
           }`}
         >
           {vibePlain && !item.passed && VIBE_WHY[item.code] ? VIBE_WHY[item.code] : item.detail}
@@ -113,207 +205,154 @@ function FindingRow({
 }
 
 export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
-  const [mode, setMode] = useState<ViewMode>('vibe')
-  const [activeTab, setActiveTab] = useState<TabKey>('crash')
   const [showPassed, setShowPassed] = useState(false)
   const [showSlop, setShowSlop] = useState(false)
   const [zoomShot, setZoomShot] = useState<string | null>(null)
 
-  const failCount = (items: CheckFinding[]) => items.filter((i) => !i.passed).length
-
-  const coreItems = [...modules.crash, ...modules.leak, ...modules.bounce]
-  const failedItems = coreItems
-    .filter((i) => !i.passed)
+  const repoItems = modules.repo ?? []
+  const coreItems = [...modules.crash, ...modules.leak, ...modules.bounce, ...repoItems]
+  const failedReleaseItems = coreItems
+    .filter((i) => !i.passed && (i.axis ?? 'release') === 'release')
     .sort((a, b) => (a.severity === 'critical' ? 0 : 1) - (b.severity === 'critical' ? 0 : 1))
-  const passedItems = coreItems.filter((i) => i.passed)
-
-  const tabs: { key: TabKey; label: string }[] = [
-    { key: 'crash', label: `진상 파괴 (${failCount(modules.crash)})` },
-    { key: 'leak', label: `요금·보안 누수 (${failCount(modules.leak)})` },
-    { key: 'bounce', label: `3초 이탈 (${failCount(modules.bounce)})` },
-    { key: 'slop', label: `AI 티 (${slopScore}%)` },
-  ]
-
-  const downloadRawJson = () => {
-    const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'anti-hero-report.json'
-    link.click()
-    URL.revokeObjectURL(url)
-  }
+  const hygieneItems = coreItems.filter((i) => !i.passed && i.axis === 'hygiene')
+  const passedOrNeutralItems = coreItems.filter((i) => i.passed)
+  const filledSegments = Math.round((slopScore / 100) * 10)
 
   return (
     <section aria-label="세부 검문 결과" className="w-full flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-hairline pb-4">
         <div className="flex items-center flex-wrap gap-2">
           {result.detected_stack && result.detected_stack.length > 0 ? (
-            result.detected_stack.map((tech) => (
-              <span
-                key={tech}
-                className="font-mono text-xs text-on-surface-muted bg-card border border-hairline px-2 py-1 rounded-xs"
-              >
-                {tech}
-              </span>
-            ))
+            result.detected_stack.map((tech) => <TechBadge key={tech} label={tech} />)
           ) : (
             <span className="font-mono text-xs text-on-surface-dim">세부 검문 리포트</span>
           )}
         </div>
 
-        <div className="inline-flex border border-hairline rounded-xs bg-card self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setMode('vibe')}
-            className={`min-h-[38px] px-3 py-1.5 font-body text-xs font-medium cursor-pointer transition-colors keep-all ${
-              mode === 'vibe' ? 'bg-primary text-on-primary font-bold' : 'text-on-surface-muted hover:text-on-surface'
-            }`}
-          >
-            바이브코더 모드
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('engineer')}
-            className={`min-h-[38px] px-3 py-1.5 font-body text-xs font-medium cursor-pointer transition-colors keep-all ${
-              mode === 'engineer'
-                ? 'bg-primary text-on-primary font-bold'
-                : 'text-on-surface-muted hover:text-on-surface'
-            }`}
-          >
-            엔지니어 모드
-          </button>
-        </div>
+        <span className="font-mono text-xs text-on-surface-dim tabular-nums shrink-0">
+          {result.duration_sec}s · 차단 쓰기 {result.intercepted_writes_count}건
+        </span>
       </div>
 
-      {mode === 'vibe' ? (
-        <div className="flex flex-col gap-8">
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-headline text-base font-bold text-on-surface keep-all tabular-nums">
-                {failedItems.length > 0
-                  ? `지금 고쳐야 할 결함 ${failedItems.length}건`
-                  : '배포를 막는 핵심 결함이 없어.'}
-              </h2>
-            </div>
-
-            {failedItems.length > 0 && (
-              <div className="flex flex-col gap-3">
-                {failedItems.map((item) => (
-                  <FindingRow key={item.code} item={item} isSlop={false} vibePlain onZoom={setZoomShot} />
-                ))}
-              </div>
-            )}
+      <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-headline text-base font-bold text-on-surface keep-all tabular-nums">
+              {failedReleaseItems.length > 0
+                ? `지금 고쳐야 할 결함 ${failedReleaseItems.length}건`
+                : '배포를 막는 실서비스 결함이 없어.'}
+            </h2>
           </div>
 
-          <div className="flex flex-col gap-3 pt-4 border-t border-hairline">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <h3 className="font-headline text-sm font-bold text-on-surface-muted keep-all tabular-nums">
-                  통과한 항목 {passedItems.length}건
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowPassed((v) => !v)}
-                  className="font-mono text-xs text-on-surface-dim hover:text-on-surface cursor-pointer underline underline-offset-4"
-                >
-                  {showPassed ? '상세 접기' : '상세 보기'}
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowSlop((v) => !v)}
-                className="font-body text-xs text-on-surface-muted hover:text-on-surface cursor-pointer keep-all tabular-nums underline underline-offset-4"
-              >
-                {showSlop ? `AI 티 참고 (${slopScore}%) 접기` : `AI 티 참고 (${slopScore}%) 보기`}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-              {passedItems.map((item) => (
-                <div
-                  key={item.code}
-                  className="flex items-center gap-2 bg-card/50 border border-hairline/70 px-3 py-2 rounded-xs"
-                >
-                  <span className="font-mono text-xs font-bold text-success shrink-0" aria-hidden="true">
-                    ✓
-                  </span>
-                  <span className="font-body text-xs text-on-surface-muted keep-all truncate">
-                    {item.title}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            {showPassed && (
-              <div className="flex flex-col divide-y divide-hairline border-t border-hairline mt-2">
-                {passedItems.map((item) => (
-                  <FindingRow key={item.code} item={item} isSlop={false} onZoom={setZoomShot} />
-                ))}
-              </div>
-            )}
-          </div>
-
-          {showSlop && (
-            <div className="flex flex-col divide-y divide-hairline border-t border-hairline">
-              {modules.slop.map((item) => (
-                <FindingRow key={item.code} item={item} isSlop onZoom={setZoomShot} />
+          {failedReleaseItems.length > 0 && (
+            <div className="flex flex-col gap-3">
+              {failedReleaseItems.map((item) => (
+                <FindingRow key={item.code} item={item} isSlop={false} vibePlain onZoom={setZoomShot} />
               ))}
             </div>
           )}
         </div>
-      ) : (
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 bg-card border border-hairline rounded-xs px-4 py-3">
-            <div className="flex flex-wrap items-center gap-4 font-mono text-xs text-on-surface-muted tabular-nums">
-              <span>VIEWPORT: 1440×900 → 390×844</span>
-              <span>DURATION: {result.duration_sec}s</span>
-              <span>WRITES BLOCKED: {result.intercepted_writes_count}</span>
+
+        {hygieneItems.length > 0 && (
+          <div className="flex flex-col gap-3 pt-4 border-t border-hairline">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-headline text-sm font-bold text-on-surface keep-all tabular-nums">
+                코드 정리 추천 {hygieneItems.length}건{' '}
+                <span className="font-body text-xs font-normal text-on-surface-dim">
+                  (출시 등급·상용 체급에는 감점 없음)
+                </span>
+              </h3>
             </div>
-            <button
-              type="button"
-              onClick={downloadRawJson}
-              className="min-h-[36px] border border-hairline bg-surface px-3 py-1 rounded-xs font-mono text-xs text-on-surface hover:border-primary cursor-pointer"
-            >
-              Raw JSON 다운로드
-            </button>
+            <div className="flex flex-col gap-3">
+              {hygieneItems.map((item) => (
+                <FindingRow key={item.code} item={item} isSlop={false} isHygiene vibePlain onZoom={setZoomShot} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-3 pt-4 border-t border-hairline">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <h3 className="font-headline text-sm font-bold text-on-surface-muted keep-all tabular-nums">
+                통과 · 미적용 항목 {passedOrNeutralItems.length}건
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPassed((v) => !v)}
+                className="font-mono text-xs text-on-surface-dim hover:text-on-surface cursor-pointer underline underline-offset-4"
+              >
+                {showPassed ? '상세 접기' : '상세 보기'}
+              </button>
+            </div>
+
+            {result.scan_mode !== 'repo' && (
+              <div className="flex items-center gap-3">
+                <div className="hidden sm:flex items-center gap-1" aria-label={`AI 티 지수 ${slopScore}%`}>
+                  {Array.from({ length: 10 }).map((_, idx) => (
+                    <span
+                      key={idx}
+                      className={`w-2.5 h-1 ${idx < filledSegments ? 'bg-on-surface-muted' : 'bg-hairline'}`}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSlop((v) => !v)}
+                  className="font-body text-xs text-on-surface-muted hover:text-on-surface cursor-pointer keep-all tabular-nums underline underline-offset-4"
+                >
+                  {showSlop ? `AI 티 참고 (${slopScore}%) 접기` : `AI 티 참고 (${slopScore}%) 보기`}
+                </button>
+              </div>
+            )}
           </div>
 
-          <div role="tablist" className="flex items-center gap-6 sm:gap-8 border-b border-hairline overflow-x-auto">
-            {tabs.map((tab) => {
-              const active = tab.key === activeTab
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+            {passedOrNeutralItems.map((item) => {
+              const st = item.status ?? 'pass'
+              const icon = st === 'na' ? '—' : st === 'skipped' ? '◷' : '✓'
+              const iconCls = st === 'pass' ? 'text-success' : 'text-on-surface-dim'
+              const tagText = st === 'na' ? '대상 없음' : st === 'skipped' ? '미검증' : null
               return (
-                <button
-                  key={tab.key}
-                  role="tab"
-                  type="button"
-                  aria-selected={active}
-                  onClick={() => setActiveTab(tab.key)}
-                  className={`min-h-[44px] pb-3 border-b-2 font-body text-[15px] font-semibold tabular-nums whitespace-nowrap cursor-pointer transition-colors ${
-                    active
-                      ? 'border-primary text-on-surface'
-                      : 'border-transparent text-on-surface-muted hover:text-on-surface'
-                  }`}
+                <div
+                  key={item.code}
+                  className="flex items-center justify-between gap-2 bg-card/50 border border-hairline/70 px-3 py-2 rounded-xs"
                 >
-                  {tab.label}
-                </button>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`font-mono text-xs font-bold shrink-0 ${iconCls}`} aria-hidden="true">
+                      {icon}
+                    </span>
+                    <span className="font-body text-xs text-on-surface-muted keep-all truncate">
+                      {item.title}
+                    </span>
+                  </div>
+                  {tagText && (
+                    <span className="font-mono text-[10px] text-on-surface-dim shrink-0">
+                      {tagText}
+                    </span>
+                  )}
+                </div>
               )
             })}
           </div>
 
-          <div role="tabpanel" className="flex flex-col divide-y divide-hairline">
-            {modules[activeTab].map((item) => (
-              <FindingRow
-                key={item.code}
-                item={item}
-                isSlop={activeTab === 'slop'}
-                onZoom={setZoomShot}
-              />
+          {showPassed && (
+            <div className="flex flex-col divide-y divide-hairline border-t border-hairline mt-2">
+              {passedOrNeutralItems.map((item) => (
+                <FindingRow key={item.code} item={item} isSlop={false} onZoom={setZoomShot} />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {showSlop && (
+          <div className="flex flex-col divide-y divide-hairline border-t border-hairline">
+            {modules.slop.map((item) => (
+              <FindingRow key={item.code} item={item} isSlop onZoom={setZoomShot} />
             ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {zoomShot && (
         <div

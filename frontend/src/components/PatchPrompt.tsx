@@ -8,6 +8,7 @@ interface PatchPromptProps {
 
 export function PatchPrompt({ heroTurn, slopItems = [] }: PatchPromptProps) {
   const [copied, setCopied] = useState(false)
+  const [copiedCleanup, setCopiedCleanup] = useState(false)
   const [includeSlop, setIncludeSlop] = useState(false)
 
   const failedSlop = slopItems.filter((s) => !s.passed)
@@ -25,6 +26,17 @@ export function PatchPrompt({ heroTurn, slopItems = [] }: PatchPromptProps) {
       window.setTimeout(() => setCopied(false), 1800)
     } catch {
       setCopied(false)
+    }
+  }
+
+  const handleCopyCleanup = async () => {
+    if (!heroTurn.cleanup_fix_prompt) return
+    try {
+      await navigator.clipboard.writeText(heroTurn.cleanup_fix_prompt)
+      setCopiedCleanup(true)
+      window.setTimeout(() => setCopiedCleanup(false), 1800)
+    } catch {
+      setCopiedCleanup(false)
     }
   }
 
@@ -56,7 +68,7 @@ export function PatchPrompt({ heroTurn, slopItems = [] }: PatchPromptProps) {
       <div className="w-full bg-code-surface border border-hairline rounded-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-4 bg-card">
           <span className="font-body text-sm text-on-surface-muted keep-all">
-            AI 코딩 에이전트 수정 프롬프트 — Cursor / Antigravity / Claude Code에 바로 붙여넣기
+            1단계: 출시 필수 패치 프롬프트 — Cursor / Antigravity / Claude Code에 바로 붙여넣기
           </span>
           <div className="flex items-center gap-4 shrink-0">
             {failedSlop.length > 0 && (
@@ -83,6 +95,26 @@ export function PatchPrompt({ heroTurn, slopItems = [] }: PatchPromptProps) {
           {effectivePrompt}
         </pre>
       </div>
+
+      {heroTurn.cleanup_fix_prompt && (
+        <div className="w-full bg-code-surface border border-hairline rounded-sm overflow-hidden">
+          <div className="px-4 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-4 bg-card">
+            <span className="font-body text-sm text-on-surface-muted keep-all">
+              2단계: 선택 코드 정리 프롬프트 — git grep 교차 확인 후 <code className="font-mono text-xs">_trash_quarantine/</code> 안전 격리
+            </span>
+            <button
+              type="button"
+              onClick={handleCopyCleanup}
+              className="min-h-[36px] border border-hairline bg-surface text-on-surface px-4 py-1 rounded-xs font-headline text-[13px] font-bold hover:border-primary hover:text-primary transition-colors cursor-pointer shrink-0 keep-all"
+            >
+              {copiedCleanup ? '복사됨' : '정리 프롬프트 복사'}
+            </button>
+          </div>
+          <pre className="p-4 font-mono text-[13px] text-on-surface-muted overflow-x-auto leading-relaxed whitespace-pre-wrap">
+            {heroTurn.cleanup_fix_prompt}
+          </pre>
+        </div>
+      )}
     </section>
   )
 }

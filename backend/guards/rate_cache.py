@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -7,9 +8,10 @@ from typing import Optional
 from urllib.parse import urlparse, urlunparse
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "cache.db"
+CACHE_SCHEMA_VERSION = "v4"
 CACHE_TTL_SECONDS = 1800  # 30 minutes
-DAILY_IP_LIMIT = 5
-RATE_LIMIT_MSG = "오늘 무료 검문 5번 다 썼어. 내일 다시 오거나 로컬 MCP를 기다려."
+DAILY_IP_LIMIT = int(os.getenv("ANTIHERO_DAILY_LIMIT", "0"))
+RATE_LIMIT_MSG = "오늘 무료 검문 횟수를 다 썼어. 잠시 후 다시 시도하거나 로컬 MCP를 기다려."
 
 SCAN_SEMAPHORE = asyncio.Semaphore(2)
 
@@ -33,8 +35,36 @@ class RateCacheStore:
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db_path, timeout=5.0)
 
+    def save_report(self, scan_id: str, payload: dict, now: Optional[float] = None) -> None:
+        ts = now if now is not None else time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO reports (scan_id, payload, created_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(scan_id) DO UPDATE SET
+                    payload = excluded.payload,
+                    created_at = excluded.created_at
+                """,
+                (scan_id, json.dumps(payload, ensure_ascii=False), ts),
+            )
+
+    def get_report(self, scan_id: str) -> Optional[tuple[dict, float]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload, created_at FROM reports WHERE scan_id = ?",
+                (scan_id,),
+            ).fetchone()
+        if not row:
+            return None
+        try:
+            return json.loads(row[0]), float(row[1])
+        except Exception:
+            return None
+
     def _init_db(self) -> None:
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS scan_cache (
@@ -54,9 +84,18 @@ class RateCacheStore:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS reports (
+                    scan_id TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                )
+                """
+            )
 
-    def get_cached(self, url: str, now: Optional[float] = None) -> Optional[dict]:
-        key = canonical_cache_key(url)
+    def get_cached(self, url: str, now: Optional[float] = None, suffix: str = "") -> Optional[dict]:
+        key = f"{CACHE_SCHEMA_VERSION}:{canonical_cache_key(url)}{suffix}"
         ts = now if now is not None else time.time()
         with self._connect() as conn:
             row = conn.execute(
@@ -71,8 +110,8 @@ class RateCacheStore:
                 return None
             return json.loads(payload_str)
 
-    def set_cached(self, url: str, payload: dict, now: Optional[float] = None) -> None:
-        key = canonical_cache_key(url)
+    def set_cached(self, url: str, payload: dict, now: Optional[float] = None, suffix: str = "") -> None:
+        key = f"{CACHE_SCHEMA_VERSION}:{canonical_cache_key(url)}{suffix}"
         ts = now if now is not None else time.time()
         with self._connect() as conn:
             conn.execute(
@@ -86,7 +125,7 @@ class RateCacheStore:
                 (key, json.dumps(payload, ensure_ascii=False), ts),
             )
 
-    def check_and_increment_ip(self, ip: str, day_str: str, limit: int = DAILY_IP_LIMIT) -> bool:
+    def check_and_increment_ip(self, ip: str, day_str: str, limit: int = 5) -> bool:
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT count FROM ip_quota WHERE ip = ? AND day = ?",

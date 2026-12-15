@@ -2,12 +2,13 @@ import asyncio
 import base64
 import json
 import re
+from typing import Optional
 from urllib.parse import urljoin, urlparse
 
 import httpx
 from playwright.async_api import Page
 
-from backend.guards.domain_guard import check_url_sync
+from backend.guards.domain_guard import check_url_sync, resolve_and_check_host
 from backend.models import CheckFinding
 
 ANALYTICS_DOMAINS = (
@@ -33,6 +34,18 @@ SERVER_SECRET_PATTERNS = [
     ("Supabase service_role 리터럴", re.compile(r"service_role[\"'\s:=]+[A-Za-z0-9._-]{20,}")),
     ("AWS 액세스 키", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
 ]
+
+ADMIN_PATH_RE = re.compile(r"""['"](/(?:admin|backoffice|dashboard/admin))['"]""")
+ADMIN_MUTATION_RE = re.compile(r"""\.update\(\s*\{[^}]*\b(?:is_admin|role\s*:\s*['"]admin['"])""")
+PG_SECRET_PATTERNS = (
+    ("Stripe Live Secret", re.compile(r"\b(?:sk_live|rk_live)_[A-Za-z0-9]{16,}\b")),
+    ("Toss Secret Key", re.compile(r"\b(?:live_sk|live_gsk|test_sk|test_gsk)_[A-Za-z0-9]{10,}\b")),
+)
+PG_TEST_CLIENT_PATTERNS = (
+    ("Stripe Test Key", re.compile(r"\bpk_test_[A-Za-z0-9]{16,}\b")),
+    ("Toss Test Client Key", re.compile(r"\b(?:test_ck|test_gck)_[A-Za-z0-9]{10,}\b")),
+    ("PortOne/Kakao Test CID", re.compile(r"\b(?:TC0ONETIME|INIpayTest)\b")),
+)
 
 JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
 AIZA_RE = re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")
@@ -304,6 +317,17 @@ async def run_leak_checks(page: Page, ctx) -> tuple[list[CheckFinding], int, flo
                 evidence_selector=worst_ep,
             )
         )
+    elif not valid_reqs:
+        findings.append(
+            CheckFinding(
+                code="LK-01",
+                passed=True,
+                status="na",
+                severity="warning",
+                title="API 중복 호출 누수",
+                detail="초기 로드 시 관찰된 API 요청이 없어 중복 호출 검사 대상이 아닙니다.",
+            )
+        )
     else:
         findings.append(
             CheckFinding(
@@ -415,6 +439,24 @@ async def run_leak_checks(page: Page, ctx) -> tuple[list[CheckFinding], int, flo
             elif bundle["url"].endswith(".js"):
                 map_candidates.append(bundle["url"] + ".map")
 
+    for log_line in getattr(ctx, "console_logs", []):
+        for label, pat in SERVER_SECRET_PATTERNS:
+            cm = pat.search(log_line)
+            if cm:
+                critical_leaks.append(f"console.log에 {label}({_mask_secret(cm.group(0))}) 출력됨")
+                leak_sel = leak_sel or "console.log"
+                break
+        cm_aiza = AIZA_RE.search(log_line)
+        if cm_aiza:
+            critical_leaks.append(f"console.log에 Google AIza({_mask_secret(cm_aiza.group(0))}) 출력됨")
+            leak_sel = leak_sel or "console.log"
+        for jm in JWT_RE.finditer(log_line):
+            tok = jm.group(0)
+            if _decode_jwt_role(tok) == "service_role":
+                critical_leaks.append(f"console.log에 service_role JWT({_mask_secret(tok)}) 출력됨")
+                leak_sel = leak_sel or "console.log"
+                break
+
     p_target = urlparse(ctx.target_url)
     origin_root = f"{p_target.scheme}://{p_target.netloc}"
     env_url = f"{origin_root}/.env"
@@ -498,3 +540,140 @@ async def run_leak_checks(page: Page, ctx) -> tuple[list[CheckFinding], int, flo
     findings.append(check_lk06_security_headers(ctx))
 
     return findings, extra_api_calls_1k, wasted_gb_1k
+
+
+async def check_lk09_hidden_admin(ctx) -> CheckFinding:
+    """LK-09: Detect exposed unauthenticated /admin route or client-side admin role mutation."""
+    corpus = list(getattr(ctx, "js_bundles", [])) + [
+        {"url": f"{ctx.target_url} (inline)", "text": s}
+        for s in getattr(ctx, "inline_scripts", [])
+    ]
+    admin_paths: list[str] = []
+    client_tamper: Optional[str] = None
+    for b in corpus:
+        txt = b["text"]
+        for m in ADMIN_PATH_RE.finditer(txt):
+            path = m.group(1)
+            if path not in admin_paths:
+                admin_paths.append(path)
+        if not client_tamper and ADMIN_MUTATION_RE.search(txt):
+            client_tamper = b["url"]
+
+    if client_tamper:
+        return CheckFinding(
+            code="LK-09",
+            passed=False,
+            severity="critical",
+            title="숨김 어드민·권한 변조 위험",
+            detail="클라이언트 번들에 직접적인 관리자 권한(is_admin/role) 변경 코드가 포함돼 있습니다.",
+            metric="클라이언트 권한 변경",
+            evidence_selector=client_tamper,
+        )
+
+    if not admin_paths or getattr(ctx, "allow_internal_demo", False):
+        if not admin_paths:
+            return CheckFinding(
+                code="LK-09",
+                passed=True,
+                status="na",
+                severity="critical",
+                title="숨김 어드민·권한 변조 위험",
+                detail="클라이언트 번들에서 노출된 관리자 라우트나 권한 변경 패턴이 발견되지 않았습니다.",
+            )
+
+    p = urlparse(ctx.target_url)
+    origin = f"{p.scheme}://{p.netloc}"
+    root_len = 0
+    for r in getattr(ctx, "responses", []):
+        if r.get("resource_type") == "document":
+            root_len = r.get("size_bytes", 0)
+            break
+
+    async with httpx.AsyncClient(timeout=2.0, follow_redirects=False, trust_env=False) as client:
+        for path in admin_paths[:2]:
+            ok, _ = await asyncio.to_thread(resolve_and_check_host, (p.hostname or "").lower())
+            if not ok:
+                break
+            try:
+                resp = await client.get(f"{origin}{path}")
+                ctype = resp.headers.get("content-type", "").lower()
+                if resp.status_code == 200 and "html" in ctype:
+                    low_body = resp.text.lower()
+                    is_login_gate = 'type="password"' in low_body or "type='password'" in low_body
+                    looks_admin = any(tok in low_body for tok in ("admin", "관리자", "users", "dashboard"))
+                    differs_from_root = abs(len(resp.content) - root_len) > 250 or root_len == 0
+                    if looks_admin and not is_login_gate and differs_from_root:
+                        return CheckFinding(
+                            code="LK-09",
+                            passed=False,
+                            severity="critical",
+                            title="숨김 어드민·권한 변조 위험",
+                            detail=f"비인증 상태에서 관리자 경로({path})가 200 OK 관리 화면으로 직접 열립니다.",
+                            metric=f"{path} 노출",
+                            evidence_selector=path,
+                        )
+            except Exception:
+                continue
+
+    return CheckFinding(
+        code="LK-09",
+        passed=True,
+        severity="critical",
+        title="숨김 어드민·권한 변조 위험",
+        detail="관리자 경로가 비인증 상태에서 직접 노출되지 않습니다.",
+    )
+
+
+def check_lk10_pg_keys_runtime(ctx) -> CheckFinding:
+    """LK-10: Detect exposed PG secret keys or test keys left on production domains."""
+    corpus = list(getattr(ctx, "js_bundles", [])) + [
+        {"url": f"{ctx.target_url} (inline)", "text": s}
+        for s in getattr(ctx, "inline_scripts", [])
+    ]
+    secrets: list[str] = []
+    tests: list[str] = []
+    sel = None
+    is_local = getattr(ctx, "allow_internal_demo", False)
+
+    for b in corpus:
+        txt = b["text"]
+        for label, pat in PG_SECRET_PATTERNS:
+            m = pat.search(txt)
+            if m:
+                secrets.append(f"{label}({_mask_secret(m.group(0))})")
+                sel = sel or b["url"]
+        if not is_local:
+            for label, pat in PG_TEST_CLIENT_PATTERNS:
+                m = pat.search(txt)
+                if m:
+                    tests.append(label)
+                    sel = sel or b["url"]
+
+    if secrets:
+        return CheckFinding(
+            code="LK-10",
+            passed=False,
+            severity="critical",
+            title="결제(PG) 시크릿·테스트 키 결함",
+            detail="브라우저 번들에 결제 시크릿 키(" + ", ".join(secrets[:2]) + ")가 노출되었습니다.",
+            metric="PG 시크릿 노출",
+            evidence_selector=sel,
+        )
+    if tests:
+        return CheckFinding(
+            code="LK-10",
+            passed=False,
+            severity="warning",
+            title="결제(PG) 시크릿·테스트 키 결함",
+            detail="배포 번들에 결제 테스트 키(" + ", ".join(dict.fromkeys(tests)) + ")가 남아 있습니다.",
+            metric="테스트 키 방치",
+            evidence_selector=sel,
+        )
+    return CheckFinding(
+        code="LK-10",
+        passed=True,
+        status="na",
+        severity="warning",
+        title="결제(PG) 시크릿·테스트 키 결함",
+        detail="결제(PG) 테스트 키나 시크릿 키 노출이 발견되지 않았습니다.",
+    )

@@ -1,22 +1,46 @@
 import { useEffect, useState } from 'react'
 
+type ScanMode = 'quick' | 'deep' | 'repo'
+
 interface ScanStageProps {
   targetUrl: string
+  scanMode?: ScanMode
+  liveStep?: string | null
+  livePct?: number | null
 }
 
 const STEPS = [
   { threshold: 0, text: '시크릿 브라우저로 문 두드리는 중...' },
   { threshold: 2.5, text: '광클 폭탄 날려보는 중...' },
-  { threshold: 5.5, text: '입력 폭탄과 시크릿 누수 털어보는 중...' },
-  { threshold: 9.0, text: '모바일 390px와 3G 저속망 버티는지 보는 중...' },
-  { threshold: 12.0, text: 'AI 티 지수 계산하고 살생부 쓰는 중...' },
+  { threshold: 5.5, text: '입력 폭탄·시크릿 누수 털어보는 중...' },
+  { threshold: 9.0, text: '모바일·저속망 버티는지 보는 중...' },
+  { threshold: 12.0, text: 'AI 티 측정하고 살생부 쓰는 중...' },
 ]
 
-export function ScanStage({ targetUrl }: ScanStageProps) {
+const DEEP_STEPS = [
+  { threshold: 0, text: '배포 화면과 GitHub 레포 대조 중...' },
+  { threshold: 2.5, text: '광클 폭탄·레포 시크릿 동시 스캔 중...' },
+  { threshold: 5.5, text: '미사용 패키지·고아 파일 뒤지는 중...' },
+  { threshold: 9.0, text: '모바일·저속망 버티는지 보는 중...' },
+  { threshold: 12.0, text: '상용 기준 대조해서 살생부 쓰는 중...' },
+]
+
+const REPO_STEPS = [
+  { threshold: 0, text: 'GitHub 레포 소스 내려받는 중...' },
+  { threshold: 2.5, text: '시크릿·.env·위험 코드 스캔 중...' },
+  { threshold: 5.5, text: '고아 파일·미사용 패키지 정리 중...' },
+  { threshold: 9.0, text: '모노레포 스택·안전 보호 목록 정리 중...' },
+  { threshold: 12.0, text: '복붙용 수정 프롬프트 작성 중...' },
+]
+
+const MASCOT_CYCLE = ['/mascot/tuk.webp', '/mascot/eat.webp', '/mascot/404.webp'] as const
+const MASCOT_CYCLE_SEC = 3.0
+
+export function ScanStage({ targetUrl, scanMode = 'quick', liveStep = null, livePct = null }: ScanStageProps) {
   const [elapsed, setElapsed] = useState(0)
 
   useEffect(() => {
-    ['/mascot/eat.webp', '/mascot/404.webp'].forEach((src) => {
+    MASCOT_CYCLE.forEach((src) => {
       const img = new Image()
       img.src = src
     })
@@ -27,18 +51,29 @@ export function ScanStage({ targetUrl }: ScanStageProps) {
     return () => window.clearInterval(id)
   }, [])
 
-  const currentStep =
-    [...STEPS].reverse().find((s) => elapsed >= s.threshold)?.text ?? STEPS[0].text
-  const pct = Math.min(96, Math.round((elapsed / 15.0) * 100))
-  const mascotSrc =
-    elapsed >= 10.0 ? '/mascot/404.webp' : elapsed >= 4.5 ? '/mascot/eat.webp' : '/mascot/tuk.webp'
+  const activeSteps = scanMode === 'repo' ? REPO_STEPS : scanMode === 'deep' ? DEEP_STEPS : STEPS
+  const fallbackStep =
+    [...activeSteps].reverse().find((s) => elapsed >= s.threshold)?.text ?? activeSteps[0].text
+  const currentStep = liveStep || fallbackStep
+  const elapsedPct = Math.min(96, Math.round((elapsed / 15.0) * 100))
+  const pct = typeof livePct === 'number' ? Math.max(elapsedPct, Math.min(98, livePct)) : elapsedPct
+  const activeMascotIdx = Math.floor(elapsed / MASCOT_CYCLE_SEC) % MASCOT_CYCLE.length
+  const mascotSrc = MASCOT_CYCLE[activeMascotIdx]
 
-  const rows = [
-    { label: '진상 파괴 검사', doneAt: 4.5, startAt: 0.5 },
-    { label: '요금·시크릿 누수 확인', doneAt: 8.5, startAt: 4.5 },
-    { label: '모바일 3초 이탈 검사', doneAt: 12.0, startAt: 8.5 },
-    { label: 'AI 티 지수 측정', doneAt: 14.8, startAt: 12.0 },
-  ]
+  const rows =
+    scanMode === 'repo'
+      ? [
+          { label: 'GitHub 아카이브 수신', doneAt: 3.0, startAt: 0.3 },
+          { label: '시크릿·.env·위험 패턴 검사', doneAt: 6.5, startAt: 3.0 },
+          { label: '고아 파일·미사용 패키지 분석', doneAt: 10.5, startAt: 6.5 },
+          { label: '2단계 안전 프롬프트 생성', doneAt: 14.8, startAt: 10.5 },
+        ]
+      : [
+          { label: '진상 파괴 검사', doneAt: 4.5, startAt: 0.5 },
+          { label: scanMode === 'deep' ? '요금·시크릿·GitHub 소스 검사' : '요금·시크릿 누수 확인', doneAt: 8.5, startAt: 4.5 },
+          { label: '모바일 3초 이탈 검사', doneAt: 12.0, startAt: 8.5 },
+          { label: 'AI 티 지수 측정', doneAt: 14.8, startAt: 12.0 },
+        ]
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-6 sm:px-8">
@@ -51,12 +86,13 @@ export function ScanStage({ targetUrl }: ScanStageProps) {
       </header>
 
       <main className="flex-1 flex flex-col items-center justify-center py-6">
-        <div className="w-full max-w-[460px] flex flex-col items-center">
-          <div className="w-full max-w-[340px] flex items-center justify-center mb-6">
+        <div className="w-full max-w-[560px] flex flex-col items-center">
+          <div className="w-full max-w-[340px] h-[220px] flex items-center justify-center mb-6">
             <img
+              key={activeMascotIdx}
               src={mascotSrc}
               alt="anti-hero 검사 중"
-              className="w-full h-auto max-h-[220px] object-contain select-none"
+              className="w-full h-full max-h-[220px] object-contain select-none"
             />
           </div>
 
@@ -64,7 +100,7 @@ export function ScanStage({ targetUrl }: ScanStageProps) {
             {targetUrl}
           </p>
 
-          <h1 className="font-headline text-2xl sm:text-[26px] font-bold text-on-surface keep-all text-center mb-8">
+          <h1 className="font-headline text-xl sm:text-[22px] font-bold text-on-surface keep-all text-center sm:whitespace-nowrap mb-8">
             {currentStep}
           </h1>
 

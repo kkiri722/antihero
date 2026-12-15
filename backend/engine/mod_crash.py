@@ -106,9 +106,10 @@ async def check_cr01_rage_click(page: Page, ctx) -> CheckFinding:
         return CheckFinding(
             code="CR-01",
             passed=True,
+            status="na",
             severity="critical",
             title="광클 중복 발사",
-            detail="클릭 가능한 제출/결제 버튼을 찾지 못해 광클 위험이 포착되지 않았습니다.",
+            detail="클릭 가능한 제출/결제 버튼을 찾지 못해 검사 대상이 없습니다.",
         )
 
     for t in targets:
@@ -236,9 +237,10 @@ async def check_cr02_input_bomb(page: Page, ctx) -> CheckFinding:
         return CheckFinding(
             code="CR-02",
             passed=True,
+            status="na",
             severity="critical",
             title="입력 폭탄 & 런타임 에러",
-            detail="노출된 텍스트 입력 필드가 없어 입력 폭탄 런타임 에러가 발생하지 않았습니다.",
+            detail="노출된 텍스트 입력 필드가 없어 검사 대상이 없습니다.",
         )
 
     payloads = [" " * 300, "🔥💀🧨" * 40, "<>\"'\n\t" * 20, "A" * 5000]

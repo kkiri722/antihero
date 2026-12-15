@@ -2,11 +2,11 @@ import asyncio
 import hashlib
 import time
 from dataclasses import dataclass, field
-from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 from playwright.async_api import async_playwright
 
-from backend.engine import grader, mod_bounce, mod_crash, mod_functional, mod_leak, mod_slop
+from backend.engine import grader, mod_bounce, mod_crash, mod_functional, mod_growth, mod_leak, mod_slop
 from backend.guards.domain_guard import is_payment_domain, resolve_and_check_host
 from backend.models import CheckFinding, ModulesResult, Verdict
 
@@ -40,6 +40,7 @@ class ScanContext:
     next_data_json: str = ""
     detected_stack: list[str] = field(default_factory=list)
     console_errors: list[dict] = field(default_factory=list)
+    console_logs: list[str] = field(default_factory=list)
     page_errors: list[str] = field(default_factory=list)
     _host_cache: dict[str, bool] = field(default_factory=dict)
 
@@ -114,17 +115,34 @@ async def _detect_tech_stack(page, ctx: ScanContext) -> list[str]:
     return list(dict.fromkeys(stack))
 
 
+async def _run_growth_probes(
+    target_url: str,
+    allow_internal_demo: bool,
+    demo_origin: str,
+) -> tuple[CheckFinding, CheckFinding]:
+    gr01, raw_head = await mod_growth.check_gr01_raw_og(
+        target_url, allow_internal_demo=allow_internal_demo, demo_origin=demo_origin
+    )
+    gr02 = await mod_growth.check_gr02_crawl_and_404(
+        target_url, raw_head, allow_internal_demo=allow_internal_demo, demo_origin=demo_origin
+    )
+    return gr01, gr02
+
+
 async def _run_scan_inner(
     target_url: str,
     allow_internal_demo: bool = False,
     demo_origin: str = "",
-) -> tuple[ModulesResult, Verdict, float, int, list[str]]:
+) -> tuple[ModulesResult, Verdict, float, int, list[str], dict]:
     ctx = ScanContext(
         target_url=target_url,
         allow_internal_demo=allow_internal_demo,
         demo_origin=demo_origin.lower().rstrip("/"),
     )
     js_tasks: list[asyncio.Task] = []
+    growth_task = asyncio.create_task(
+        _run_growth_probes(target_url, allow_internal_demo=allow_internal_demo, demo_origin=ctx.demo_origin)
+    )
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(
@@ -199,9 +217,37 @@ async def _run_scan_inner(
                 await route.abort("blockedbyclient")
                 return
 
+            if not is_demo_req and parsed.scheme in ("http", "https") and req.resource_type in ("document", "fetch", "xhr"):
+                try:
+                    resp = await route.fetch(max_redirects=0)
+                    if 300 <= resp.status < 400:
+                        loc = resp.headers.get("location") or ""
+                        if loc:
+                            next_url = urljoin(url, loc)
+                            np = urlparse(next_url)
+                            nhost = (np.hostname or "").lower()
+                            if np.scheme.lower() not in ("http", "https") or not nhost:
+                                await route.abort("blockedbyclient")
+                                return
+                            n_allowed = ctx._host_cache.get(nhost)
+                            if n_allowed is None:
+                                n_allowed, _ = await asyncio.to_thread(resolve_and_check_host, nhost)
+                                ctx._host_cache[nhost] = n_allowed
+                            if not n_allowed:
+                                await route.abort("blockedbyclient")
+                                return
+                    await route.fulfill(response=resp)
+                    return
+                except Exception:
+                    pass
+
             await route.continue_()
 
         await context.route("**/*", handle_route)
+        try:
+            await context.route_web_socket("**/*", lambda ws: ws.close())
+        except Exception:
+            pass
 
         # CDP wire transfer telemetry for LK-02 & MAX_BYTES enforcement
         cdp_urls: dict[str, str] = {}
@@ -350,6 +396,13 @@ async def _run_scan_inner(
                 except Exception:
                     pass
                 ctx.console_errors.append({"text": msg.text, "url": loc_url})
+            elif len(ctx.console_logs) < 60:
+                try:
+                    txt = (msg.text or "")[:400]
+                    if txt:
+                        ctx.console_logs.append(txt)
+                except Exception:
+                    pass
 
         page.on("request", on_request)
         page.on("response", on_response)
@@ -395,7 +448,53 @@ async def _run_scan_inner(
 
             ctx.detected_stack = await _detect_tech_stack(page, ctx)
 
-            profile_flags = {"dom_auth": False, "dom_form": False}
+            site_fingerprint: dict = {
+                "url": target_url,
+                "host": (urlparse(target_url).hostname or "").lower(),
+                "title": "",
+                "og_title": "",
+                "headings": [],
+                "button_texts": [],
+                "asset_names": [],
+                "api_paths": [],
+            }
+            try:
+                dom_fp = await page.evaluate(
+                    """() => {
+                        const title = (document.title || '').trim();
+                        const og = (document.querySelector('meta[property="og:title"]')?.getAttribute('content') || '').trim();
+                        const headings = Array.from(document.querySelectorAll('h1, h2'))
+                            .map(el => (el.innerText || '').trim())
+                            .filter(t => t.length >= 2)
+                            .slice(0, 8);
+                        const buttons = Array.from(document.querySelectorAll('button, a'))
+                            .map(el => (el.innerText || '').trim())
+                            .filter(t => t.length >= 2 && t.length <= 40)
+                            .slice(0, 12);
+                        const origin = window.location.origin;
+                        const generic = new Set(['favicon.ico', 'index.js', 'app.js', 'main.js', 'style.css', 'index.css']);
+                        const assets = [];
+                        for (const el of document.querySelectorAll('img[src], script[src], link[href]')) {
+                            const raw = el.getAttribute('src') || el.getAttribute('href') || '';
+                            if (!raw || raw.startsWith('data:')) continue;
+                            try {
+                                const u = new URL(raw, origin);
+                                if (u.origin !== origin) continue;
+                                const fname = u.pathname.split('/').pop() || '';
+                                if (fname.length >= 4 && !generic.has(fname.toLowerCase())) {
+                                    assets.push(fname.split('.')[0]);
+                                }
+                            } catch {}
+                            if (assets.length >= 10) break;
+                        }
+                        return { title, og_title: og, headings, button_texts: buttons, asset_names: assets };
+                    }"""
+                )
+                site_fingerprint.update(dom_fp)
+            except Exception:
+                pass
+
+            profile_flags = {"dom_auth": False, "dom_form": False, "auth_wall": False}
             try:
                 profile_flags = await page.evaluate(
                     """() => {
@@ -408,7 +507,9 @@ async def _run_scan_inner(
                         const hasVisibleForm = Array.from(document.querySelectorAll('form')).some((f) => {
                             return !!f.querySelector('input:not([type="hidden"]), textarea, select');
                         });
-                        return { dom_auth: hasPw || hasAuthEl, dom_form: hasVisibleForm };
+                        const bodyLen = (document.body?.innerText || '').trim().length;
+                        const authWall = hasPw || (hasAuthEl && bodyLen < 450);
+                        return { dom_auth: hasPw || hasAuthEl, dom_form: hasVisibleForm, auth_wall: authWall };
                     }"""
                 )
             except Exception:
@@ -416,10 +517,15 @@ async def _run_scan_inner(
 
             # Non-destructive desktop checks
             bn02 = await mod_bounce.check_bn02_popup(page, threshold=0.35, label="데스크톱")
+            bn04 = await mod_bounce.check_bn04_dark_mode(page)
+            lg01 = await mod_growth.check_lg01_forms_and_privacy(page)
             slop_findings, slop_score = await mod_slop.run_slop_checks(page)
             cr03 = await mod_crash.check_cr03_assets_and_og(page, ctx)
             cr04 = mod_crash.check_cr04_stack_traces(ctx)
             leak_findings, extra_api_calls, wasted_gb = await mod_leak.run_leak_checks(page, ctx)
+            lk09 = await mod_leak.check_lk09_hidden_admin(ctx)
+            lk10 = mod_leak.check_lk10_pg_keys_runtime(ctx)
+            leak_findings.extend([lk09, lk10])
 
             # Happy-Path real functional check (before destructive CR-01/02)
             if ctx.remaining() > 4.5:
@@ -438,6 +544,7 @@ async def _run_scan_inner(
                 cr05 = CheckFinding(
                     code="CR-05",
                     passed=True,
+                    status="skipped",
                     severity="warning",
                     title="핵심 기능 실사용(Happy-Path)",
                     detail="잔여 시간 부족으로 실사용 기능 검증을 생략했습니다.",
@@ -468,6 +575,7 @@ async def _run_scan_inner(
                 bn01 = CheckFinding(
                     code="BN-01",
                     passed=True,
+                    status="skipped",
                     severity="warning",
                     title="모바일(390px) 넘침·잘림",
                     detail="15초 하드 리밋으로 모바일 재검증을 생략했습니다.",
@@ -476,10 +584,22 @@ async def _run_scan_inner(
             # Isolated cold-cache Slow 4G check
             bn03 = await mod_bounce.check_bn03_slow_3g(browser, target_url, ctx.remaining(), handle_route)
 
+            try:
+                gr01, gr02 = await asyncio.wait_for(growth_task, timeout=max(0.3, min(2.0, ctx.remaining())))
+            except Exception:
+                gr01 = CheckFinding(
+                    code="GR-01", passed=True, status="skipped", severity="warning",
+                    title="카톡·SNS 공유 미리보기(Raw OG)", detail="시간 상한으로 Raw OG 확인을 생략했습니다.",
+                )
+                gr02 = CheckFinding(
+                    code="GR-02", passed=True, status="skipped", severity="warning",
+                    title="검색 색인·Soft-404 차단", detail="시간 상한으로 robots/404 확인을 생략했습니다.",
+                )
+
             modules = ModulesResult(
                 crash=[cr01, cr02, cr03, cr04, cr05],
                 leak=leak_findings,
-                bounce=[bn01, bn02, bn03],
+                bounce=[bn01, bn02, bn03, bn04, gr01, gr02, lg01],
                 slop=slop_findings,
             )
             has_auth = bool(profile_flags.get("dom_auth")) or any(
@@ -492,6 +612,21 @@ async def _run_scan_inner(
             )
 
             elapsed = round(time.monotonic() - ctx.start_ts, 2)
+            site_fingerprint["api_paths"] = list(
+                dict.fromkeys(
+                    urlparse(r["url"]).path
+                    for r in ctx.api_requests
+                    if _origin(r["url"]) == _origin(target_url) and urlparse(r["url"]).path
+                )
+            )[:12]
+            site_fingerprint["_meta"] = {
+                "slop_score": slop_score,
+                "extra_api_calls": extra_api_calls,
+                "wasted_gb": wasted_gb,
+                "has_auth": has_auth,
+                "has_backend": has_backend,
+                "auth_wall": bool(profile_flags.get("auth_wall")),
+            }
             verdict = grader.compute_verdict(
                 modules,
                 slop_score,
@@ -502,8 +637,10 @@ async def _run_scan_inner(
                 intercepted_writes=len(ctx.intercepted_writes),
                 has_auth=has_auth,
                 has_backend=has_backend,
+                auth_wall_detected=bool(profile_flags.get("auth_wall")),
+                scan_mode="quick",
             )
-            return modules, verdict, elapsed, len(ctx.intercepted_writes), ctx.detected_stack
+            return modules, verdict, elapsed, len(ctx.intercepted_writes), ctx.detected_stack, site_fingerprint
         finally:
             await context.close()
             await browser.close()
@@ -523,5 +660,5 @@ async def run_one_pass_scan(
     target_url: str,
     allow_internal_demo: bool = False,
     demo_origin: str = "",
-) -> tuple[ModulesResult, Verdict, float, int, list[str]]:
+) -> tuple[ModulesResult, Verdict, float, int, list[str], dict]:
     return await asyncio.to_thread(_scan_sync, target_url, allow_internal_demo, demo_origin)

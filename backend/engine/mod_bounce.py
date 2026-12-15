@@ -1,3 +1,5 @@
+import asyncio
+
 from playwright.async_api import Browser, Page
 
 from backend.engine.mod_crash import take_evidence_b64
@@ -239,6 +241,7 @@ async def check_bn03_slow_3g(
         return CheckFinding(
             code="BN-03",
             passed=True,
+            status="skipped",
             severity="warning",
             title="저속망 백지 지옥",
             detail="잔여 시간 부족으로 저속망 재측정을 생략했습니다.",
@@ -316,3 +319,95 @@ async def check_bn03_slow_3g(
         )
     finally:
         await cold_ctx.close()
+
+
+_CONTRAST_MEASURE_JS = """() => {
+    const parseRgb = (str) => {
+        const m = (str || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+        if (!m) return null;
+        return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+    };
+    const lum = ({ r, g, b }) => {
+        const f = (v) => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const effectiveBg = (el) => {
+        let cur = el;
+        while (cur) {
+            const bg = parseRgb(window.getComputedStyle(cur).backgroundColor);
+            if (bg && bg.a > 0.2) return bg;
+            cur = cur.parentElement;
+        }
+        return { r: 255, g: 255, b: 255, a: 1 };
+    };
+    const els = Array.from(document.querySelectorAll('h1, h2, h3, p, label, button, input'));
+    const out = [];
+    for (const el of els) {
+        const st = window.getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) < 0.1) continue;
+        if (r.width < 10 || r.height < 10) continue;
+        if (el.tagName !== 'INPUT' && !(el.innerText || '').trim()) continue;
+        const fg = parseRgb(st.color);
+        if (!fg) continue;
+        const bg = effectiveBg(el);
+        const l1 = lum(fg), l2 = lum(bg);
+        const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        out.push({ tag: el.tagName.toLowerCase(), id: el.id || '', ratio: Math.round(ratio * 100) / 100 });
+        if (out.length >= 25) break;
+    }
+    return out;
+}"""
+
+
+async def check_bn04_dark_mode(page: Page) -> CheckFinding:
+    """BN-04: Detect OS dark-mode contrast collapse (e.g. unlayered body bg overriding text)."""
+    try:
+        light_samples = await page.evaluate(_CONTRAST_MEASURE_JS)
+        await page.emulate_media(color_scheme="dark")
+        await asyncio.sleep(0.08)
+        dark_samples = await page.evaluate(_CONTRAST_MEASURE_JS)
+    except Exception:
+        return CheckFinding(
+            code="BN-04",
+            passed=True,
+            status="skipped",
+            severity="warning",
+            title="OS 다크모드 글자 증발",
+            detail="다크모드 대비 측정을 건너뛰었습니다.",
+        )
+    finally:
+        try:
+            await page.emulate_media(color_scheme="light")
+        except Exception:
+            pass
+
+    collapsed = 0
+    first_sel = None
+    for l_item, d_item in zip(light_samples, dark_samples):
+        if l_item["ratio"] >= 3.0 and d_item["ratio"] < 2.0:
+            collapsed += 1
+            if first_sel is None:
+                first_sel = f"#{d_item['id']}" if d_item["id"] else d_item["tag"]
+
+    if collapsed >= 2:
+        return CheckFinding(
+            code="BN-04",
+            passed=False,
+            severity="warning",
+            title="OS 다크모드 글자 증발",
+            detail=f"OS 다크모드 전환 시 가시 요소 {collapsed}곳의 글자/배경 대비가 2.0:1 미만으로 무너집니다.",
+            metric=f"대비 붕괴 {collapsed}건",
+            evidence_selector=first_sel or "body",
+        )
+
+    return CheckFinding(
+        code="BN-04",
+        passed=True,
+        severity="warning",
+        title="OS 다크모드 글자 증발",
+        detail="OS 다크모드 전환 시에도 텍스트 가독성이 유지됩니다.",
+    )

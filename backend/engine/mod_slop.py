@@ -118,6 +118,7 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
     f1 = CheckFinding(
         code="SL-01",
         passed=sl01_passed,
+        axis="slop",
         severity="info",
         title="과잉 굴곡 & 박스 중첩",
         detail=(
@@ -133,6 +134,7 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
     f2 = CheckFinding(
         code="SL-02",
         passed=sl02_passed,
+        axis="slop",
         severity="info",
         title="AI 클리셰 장식 밀도",
         detail=(
@@ -150,6 +152,7 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
     f3 = CheckFinding(
         code="SL-03",
         passed=sl03_passed,
+        axis="slop",
         severity="info",
         title="한글·숫자 타이포 누락",
         detail=(

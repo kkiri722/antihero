@@ -1,18 +1,97 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 from typing import Optional
 
 from backend.models import CheckFinding, HeroTurn, ModulesResult, Verdict
 
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+_BACKEND_DIR = Path(__file__).resolve().parents[1]
+_DEFAULT_ENV_PATHS = (_BACKEND_DIR / ".env", _BACKEND_DIR.parent / ".env")
 
 
-def _collect_failed(modules: ModulesResult) -> list[CheckFinding]:
+def _load_dotenv(paths: tuple[Path, ...] = _DEFAULT_ENV_PATHS) -> None:
+    """Load KEY=VALUE pairs from .env files without overriding process env vars."""
+    for env_path in paths:
+        if not env_path.is_file():
+            continue
+        for raw in env_path.read_text(encoding="utf-8-sig").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            if key.startswith("export "):
+                key = key[7:].strip()
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                val = val[1:-1]
+            if key:
+                os.environ.setdefault(key, val)
+
+
+def _get_gemini_model() -> str:
+    return (os.getenv("GEMINI_MODEL") or "").strip() or DEFAULT_GEMINI_MODEL
+
+
+_load_dotenv()
+
+
+def _collect_failed(
+    modules: ModulesResult,
+    include_repo: bool = False,
+    axes: tuple[str, ...] = ("release", "hygiene", "slop"),
+) -> list[CheckFinding]:
     all_items = modules.crash + modules.leak + modules.bounce + modules.slop
-    failed = [f for f in all_items if not f.passed]
+    if include_repo:
+        all_items = all_items + modules.repo
+    failed = [f for f in all_items if not f.passed and f.axis in axes]
     failed.sort(key=lambda f: SEVERITY_ORDER.get(f.severity, 9))
     return failed
+
+
+def _build_stage1_guardrail(protected_assets: Optional[list[str]] = None) -> str:
+    protected = list(protected_assets or [])
+    protected_text = ", ".join(protected) if protected else "운영 모델(.cbm/.pkl/.csv)·Dockerfile·.github/workflows/**·migrations/**"
+    return (
+        "[0. 절대 안전 가드레일 — 모든 작업보다 우선 적용]\n"
+        "- 영구 삭제·파괴 명령 금지: rm, rm -rf, unlink, find -delete, git clean, git reset --hard 절대 실행 금지.\n"
+        f"- 보호 자산(DO_NOT_TOUCH): {protected_text} 파일은 절대 삭제·이동·임의 분할하지 마.\n"
+        "- Scope Lock: 아래 [필수 수정 항목]만 최소 diff로 수정하고, 요청 없는 고아 파일 정리/대형 파일 분할은 하지 마.\n"
+        "- 선(先) 계획 보고: 코드 수정 전 대상 파일·변경 요약·기존 기능 영향 여부를 5줄 이내로 먼저 제시해.\n"
+    )
+
+
+def _build_stage2_cleanup_prompt(
+    target_url: str,
+    modules: ModulesResult,
+    protected_assets: Optional[list[str]] = None,
+) -> Optional[str]:
+    hygiene_failed = [
+        f for f in (modules.crash + modules.leak + modules.bounce + modules.repo)
+        if not f.passed and f.axis == "hygiene"
+    ]
+    if not hygiene_failed:
+        return None
+    protected = list(protected_assets or [])
+    protected_text = ", ".join(protected) if protected else "운영 모델/DB·Dockerfile·.github/workflows/**·migrations/**"
+    items = []
+    for idx, f in enumerate(hygiene_failed, start=1):
+        loc = f" (`{f.evidence_selector}`)" if f.evidence_selector else ""
+        items.append(f"{idx}. [{f.code}] {f.title}{loc}: {f.detail}")
+    return (
+        f"[Anti-Hero 2단계: 선택적 코드 정리 조사 (출시 등급 무관 · 0 LLM 토큰)]\n"
+        f"대상 URL: `{target_url}`\n\n"
+        "[절대 안전 규칙]\n"
+        "- 즉시 `rm` / 영구 삭제 금지! 운영 파일 오탐 방지를 위해 반드시 아래 절차를 순서대로 밟아.\n"
+        f"- 보호 자산(DO_NOT_TOUCH): {protected_text}\n\n"
+        "1단계 (전수 조사 보고): 아래 후보 각각에 대해 코드 import뿐 아니라 동적 문자열 경로, Dockerfile, .github/workflows, CLI 실행 여부를 `git grep`으로 전수 조사해 `[안전 격리 가능 / 보존 필수]` 표를 먼저 출력하고 사용자 승인을 기다려.\n"
+        "2단계 (소프트 삭제만 허용): 사용자가 승인한 파일만 `rm` 대신 `_trash_quarantine/YYYYMMDD/` 폴더로 `git mv` 이동해.\n"
+        "3단계 (빌드 검증): 이동 직후 `npm run build` 및 `pytest`를 실행해 에러가 나면 즉시 `git mv`로 원복해.\n\n"
+        "[정리 검토 후보]\n" + "\n".join(items)
+    )
 
 
 def build_fallback_hero_turn(
@@ -20,24 +99,34 @@ def build_fallback_hero_turn(
     verdict: Verdict,
     modules: ModulesResult,
     detected_stack: Optional[list[str]] = None,
+    protected_assets: Optional[list[str]] = None,
 ) -> HeroTurn:
-    failed = _collect_failed(modules)
-    critical_and_warn = [f for f in failed if f.severity in ("critical", "warning")]
+    release_failed = _collect_failed(modules, include_repo=True, axes=("release",))
+    slop_failed = _collect_failed(modules, include_repo=False, axes=("slop",))
+    critical_and_warn = [f for f in release_failed if f.severity in ("critical", "warning")]
+    cleanup_prompt = _build_stage2_cleanup_prompt(target_url, modules, protected_assets=protected_assets)
 
     if not critical_and_warn:
-        briefing = [
-            "치명적인 크래시나 요금 누수 패턴은 안 잡혔어.",
-            "최소한 배포 버튼 누르자마자 서버비 폭탄 맞을 구멍은 막아놨네.",
-            f"참고로 AI 티 지수는 {verdict.slop_score}%야. 촌스럽지만 않으면 그대로 오픈해.",
-        ]
+        if verdict.hygiene_issue_count > 0:
+            briefing = [
+                "실서비스 크래시나 시크릿 유출은 안 잡혔어.",
+                f"다만 레포 안쪽에 정리해볼 만한 코드 군살 {verdict.hygiene_issue_count}건이 보여 (배포는 가능).",
+                "급한 불은 없으니 여유 있을 때 아래 2단계 정리 조사 프롬프트만 참고해.",
+            ]
+        else:
+            briefing = [
+                "치명적인 크래시나 요금 누수 패턴은 안 잡혔어.",
+                "최소한 배포 버튼 누르자마자 서버비 폭탄 맞을 구멍은 막아놨네.",
+                f"참고로 AI 티 지수는 {verdict.slop_score}%야. 촌스럽지만 않으면 그대로 오픈해.",
+            ]
         prompt = (
-            f"대상 URL({target_url})의 생존 검문은 통과했습니다 (AI 티 지수 {verdict.slop_score}%).\n"
+            f"대상 URL({target_url})의 실서비스 검문은 통과했습니다 (AI 티 지수 {verdict.slop_score}%).\n"
             "아래 사소한 디자인/타이포 개선 항목만 선택적으로 다듬어줘:\n"
-            + ("\n".join(f"- [{f.code}] {f.title}: {f.detail}" for f in failed) or "- 추가 필수 수정 항목 없음")
+            + ("\n".join(f"- [{f.code}] {f.title}: {f.detail}" for f in slop_failed) or "- 추가 필수 수정 항목 없음")
         )
-        return HeroTurn(briefing_lines=briefing, agent_fix_prompt=prompt)
+        return HeroTurn(briefing_lines=briefing, agent_fix_prompt=prompt, cleanup_fix_prompt=cleanup_prompt)
 
-    core_items = modules.crash + modules.leak + modules.bounce
+    core_items = [f for f in (modules.crash + modules.leak + modules.bounce + modules.repo) if f.axis == "release"]
     total_core = len(core_items)
     passed_core = sum(1 for f in core_items if f.passed)
 
@@ -55,6 +144,10 @@ def build_fallback_hero_turn(
         line2 = "카톡·디스코드·X에 링크를 공유해도 썸네일이 깨져 보여 첫인상에서 클릭률이 깎인다."
     elif top.code in ("CR-01", "CR-02", "CR-03", "CR-04", "CR-05"):
         line2 = "이 상태 그대로 열면 첫 유저 10명 안에 버튼 먹통·중복 요청·화면 깨짐 제보가 터진다."
+    elif top.code == "GH-01":
+        line2 = "GitHub 퍼블릭 레포에 비밀 키나 .env가 올라가 있어서 봇이 바로 긁어갈 상태야."
+    elif top.code.startswith("GH-"):
+        line2 = "배포 화면 말고 소스코드 안쪽에 안 쓰는 파일·잔재물·위험 패턴이 그대로 쌓여 있어."
     elif waste.extra_api_calls > 0 or waste.wasted_bandwidth_gb > 0:
         line2 = f"방문자 1,000명만 와도 API +{waste.extra_api_calls:,}회 · 트래픽 {waste.wasted_bandwidth_gb}GB가 그대로 새어나가."
     else:
@@ -66,7 +159,7 @@ def build_fallback_hero_turn(
     )
     lines = [line1, line2, line3]
 
-    must_fix = [f for f in failed if f.severity in ("critical", "warning")]
+    must_fix = [f for f in release_failed if f.severity in ("critical", "warning")]
 
     must_lines: list[str] = []
     for idx, f in enumerate(must_fix, start=1):
@@ -88,6 +181,19 @@ def build_fallback_hero_turn(
         "BN-01": "390px 모바일 뷰포트 가로 넘침 제거 및 24px+ 터치 타깃 확인",
         "BN-02": "첫 화면을 가리는 고정 모달 축소 또는 지연/해제 확인",
         "BN-03": "초기 렌더링(FCP ≤ 3초) 또는 스켈레톤 UI 노출 확인",
+        "GH-01": "커밋된 .env 및 노출 시크릿 폐기·재발급 후 .gitignore 추가 확인",
+        "GH-02": "커밋된 빌드·백업 쓰레기 및 미사용 고아 파일 정리 확인",
+        "GH-03": "package.json 미사용 의존성 제거 및 민감 console.log 출력 차단 확인",
+        "GH-04": "프로덕션 코드 내 더미(Lorem ipsum) 제거 및 로컬 주소 정리 확인",
+        "GH-05": "과대 단일 파일 분리 및 dangerouslyAllowBrowser/dangerouslySetInnerHTML 제거 확인",
+        "LK-07": "모든 public 테이블에 ENABLE ROW LEVEL SECURITY 및 최소 권한 정책 적용 확인",
+        "LK-08": "LLM API 라우트 인증·Rate Limit 추가 및 useEffect 의존성 배열 점검",
+        "LK-09": "클라이언트 관리자 권한 변경 제거 및 서버 세션 인증 가드 적용 확인",
+        "LK-10": "PG 시크릿 키 폐기/서버 분리, 상용 라이브 키 교체 및 서버 승인(/v1/payments/confirm) 확인",
+        "BN-04": "OS 다크모드(prefers-color-scheme: dark) 전환 시 글자·배경 대비 확인",
+        "GR-01": "JS 미실행 원본 HTML의 og:title/og:image(https://, 1MB 이하) 정상 노출 확인",
+        "GR-02": "robots.txt Disallow:/ 해제, noindex 제거 및 404 상태 코드 확인",
+        "LG-01": "개인정보처리방침/이용약관 링크 연결 및 마케팅 선택 동의 분리 확인",
     }
     dynamic_checks = "\n".join(
         f"- {check_hints[f.code]}" for f in must_fix if f.code in check_hints
@@ -104,22 +210,32 @@ def build_fallback_hero_turn(
             stack_hints.append("- Supabase: `sb_secret_`/`service_role` 키는 서버(Route Handler/Edge Function)에서만 사용")
 
     rotation_note = ""
-    if any(f.code in ("LK-03", "LK-04", "LK-05") for f in must_fix):
+    if any(f.code in ("LK-03", "LK-04", "LK-05", "LK-10", "GH-01") for f in must_fix):
         rotation_note = "\n[긴급] 코드에서 키를 지우기 전에 노출된 API 키·시크릿을 먼저 폐기/재발급(Rotation)하세요.\n"
 
+    safety_note = ""
+    if any(f.code in ("GH-02", "GH-05") for f in must_fix):
+        safety_note = (
+            "\n[안전 원칙] 파일 삭제·분리 전 반드시 전체 참조(import, 파일명 문자열, 배포 워크플로우)를 "
+            "확인하고, 운영에서 참조 중인 모델·데이터·설정 파일은 절대 삭제하지 마.\n"
+        )
+
     stack_hint_block = ("\n" + "\n".join(stack_hints)) if stack_hints else ""
+    guardrail = _build_stage1_guardrail(protected_assets)
     prompt = (
+        f"[Anti-Hero 1단계: 실서비스 위험(축 A) 긴급 수정 전용]\n"
         f"대상 URL: `{target_url}`\n"
         f"감지된 스택: {stack_str}\n"
-        f"진단 등급: {verdict.grade}\n"
+        f"진단 등급: {verdict.grade} ({verdict.benchmark_tier})\n"
         f"{rotation_note}\n"
-        "아래 필수 결함만 최소 변경으로 수정하고, 관련 없는 파일 리팩토링은 하지 마:\n\n"
+        f"{guardrail}\n"
+        "1. 아래 필수 결함만 최소 변경으로 수정해:\n\n"
         + "\n".join(must_lines)
         + stack_hint_block
-        + "\n\n수정 후 아래 항목과 프로덕션 빌드(npm run build 등) 통과를 검증해줘:\n"
+        + "\n\n2. 수정 후 회귀 검증 (빌드/테스트 통과 + git status로 보호 자산 무결성 확인):\n"
         + dynamic_checks
     )
-    return HeroTurn(briefing_lines=lines, agent_fix_prompt=prompt)
+    return HeroTurn(briefing_lines=lines, agent_fix_prompt=prompt, cleanup_fix_prompt=cleanup_prompt)
 
 
 def _call_gemini_sync(fact_json: str) -> Optional[HeroTurn]:
@@ -140,7 +256,7 @@ def _call_gemini_sync(fact_json: str) -> Optional[HeroTurn]:
         f"FACTS_JSON:\n{fact_json}"
     )
     resp = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model=_get_gemini_model(),
         contents=prompt,
         config={"response_mime_type": "application/json"},
     )
@@ -158,11 +274,37 @@ def _call_gemini_sync(fact_json: str) -> Optional[HeroTurn]:
     return None
 
 
+def _append_repo_prompt_deterministically(
+    turn: HeroTurn,
+    target_url: str,
+    modules: ModulesResult,
+    protected_assets: Optional[list[str]] = None,
+) -> HeroTurn:
+    """Wrap Stage 1 prompt with safety guardrails and attach Stage 2 cleanup prompt at 0 LLM tokens."""
+    release_repo = [f for f in modules.repo if not f.passed and f.axis == "release"]
+    guardrail = _build_stage1_guardrail(protected_assets)
+    fix_prompt = f"{guardrail}\n{turn.agent_fix_prompt}"
+    if release_repo:
+        lines = ["\n\n[정밀 검사 — GitHub 실서비스 위험 수정 (0 LLM 토큰 정적 분석)]"]
+        for f in release_repo:
+            loc = f" (`{f.evidence_selector}`)" if f.evidence_selector else ""
+            lines.append(f"- [{f.code} · {f.severity.upper()}] {f.title}{loc}: {f.detail}")
+        fix_prompt = fix_prompt + "\n".join(lines)
+
+    cleanup_prompt = _build_stage2_cleanup_prompt(target_url, modules, protected_assets=protected_assets)
+    return HeroTurn(
+        briefing_lines=turn.briefing_lines,
+        agent_fix_prompt=fix_prompt,
+        cleanup_fix_prompt=cleanup_prompt,
+    )
+
+
 async def generate_hero_turn(
     target_url: str,
     verdict: Verdict,
     modules: ModulesResult,
     detected_stack: Optional[list[str]] = None,
+    protected_assets: Optional[list[str]] = None,
 ) -> HeroTurn:
     if os.getenv("GEMINI_API_KEY"):
         facts = {
@@ -171,7 +313,7 @@ async def generate_hero_turn(
             "verdict": verdict.model_dump(),
             "failed_findings": [
                 f.model_dump(exclude={"screenshot_b64"})
-                for f in _collect_failed(modules)
+                for f in _collect_failed(modules, include_repo=False, axes=("release", "slop"))
             ],
         }
         try:
@@ -180,8 +322,16 @@ async def generate_hero_turn(
                 timeout=8.0,
             )
             if res is not None:
-                return res
+                return _append_repo_prompt_deterministically(
+                    res, target_url, modules, protected_assets=protected_assets
+                )
         except Exception:
             pass
 
-    return build_fallback_hero_turn(target_url, verdict, modules, detected_stack=detected_stack)
+    return build_fallback_hero_turn(
+        target_url,
+        verdict,
+        modules,
+        detected_stack=detected_stack,
+        protected_assets=protected_assets,
+    )

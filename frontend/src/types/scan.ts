@@ -1,9 +1,14 @@
 export type Grade = 'DOA' | 'BLEEDING' | 'SPARED'
 export type Severity = 'critical' | 'warning' | 'info'
 
+export type FindingStatus = 'pass' | 'fail' | 'na' | 'skipped'
+export type FindingAxis = 'release' | 'hygiene' | 'slop'
+
 export interface CheckFinding {
   code: string
   passed: boolean
+  status?: FindingStatus
+  axis?: FindingAxis
   severity: Severity
   title: string
   detail: string
@@ -23,13 +28,30 @@ export interface KeyStat {
   tone: 'danger' | 'warn' | 'muted'
 }
 
+export interface PillarScore {
+  key: 'crash' | 'leak' | 'bounce' | 'repo'
+  label: string
+  score: number
+  max_score: number
+  tone: 'ok' | 'info' | 'warn' | 'danger'
+}
+
 export interface Verdict {
   grade: Grade
   headline: string
   slop_score: number
   survival_score?: number
   top_percent?: number
+  total_score?: number
   site_profile?: string | null
+  benchmark_tier?: string
+  benchmark_comment?: string
+  applicable_count?: number
+  total_core_count?: number
+  skipped_count?: number
+  auth_wall_detected?: boolean
+  hygiene_issue_count?: number
+  pillar_scores?: PillarScore[]
   estimated_waste_per_1k_visitors: WasteEstimate
   key_stats?: KeyStat[]
 }
@@ -39,23 +61,37 @@ export interface ModulesResult {
   leak: CheckFinding[]
   bounce: CheckFinding[]
   slop: CheckFinding[]
+  repo?: CheckFinding[]
 }
 
 export interface HeroTurn {
   briefing_lines: string[]
   agent_fix_prompt: string
+  cleanup_fix_prompt?: string | null
+}
+
+export interface BeforeAfterDelta {
+  prev_grade: Grade
+  prev_score: number
+  prev_tier: string
+  grade_improved: boolean
+  score_delta: number
 }
 
 export interface ScanResponse {
-  status: 'completed' | 'blocked_easter_egg' | 'rate_limited' | 'error'
+  status: 'completed' | 'blocked_easter_egg' | 'rate_limited' | 'repo_mismatch' | 'error'
   easter_egg_message?: string | null
+  scan_id?: string | null
   target_url: string
   scanned_at: string
   cached: boolean
+  scan_mode?: 'quick' | 'deep' | 'repo'
+  github_url?: string | null
   duration_sec: number
   intercepted_writes_count: number
   detected_stack?: string[]
   verdict?: Verdict | null
   modules?: ModulesResult | null
   hero_turn?: HeroTurn | null
+  before_after?: BeforeAfterDelta | null
 }

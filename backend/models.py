@@ -5,17 +5,34 @@ from pydantic import BaseModel, Field
 class ScanRequest(BaseModel):
     url: str = ""
     is_demo: bool = False
+    github_url: Optional[str] = None
+    force: bool = False
+    prev_scan_id: Optional[str] = None
+
+
+class BeforeAfterDelta(BaseModel):
+    prev_grade: Literal["DOA", "BLEEDING", "SPARED"]
+    prev_score: int = 0
+    prev_tier: str = ""
+    grade_improved: bool = False
+    score_delta: int = 0
 
 
 class CheckFinding(BaseModel):
     code: str
     passed: bool
+    status: Optional[Literal["pass", "fail", "na", "skipped"]] = None
+    axis: Literal["release", "hygiene", "slop"] = "release"
     severity: Literal["critical", "warning", "info"]
     title: str
     detail: str
     metric: Optional[str] = None
     evidence_selector: Optional[str] = None
     screenshot_b64: Optional[str] = None
+
+    def model_post_init(self, __context) -> None:
+        if self.status is None:
+            self.status = "pass" if self.passed else "fail"
 
 
 class WasteEstimate(BaseModel):
@@ -29,13 +46,30 @@ class KeyStat(BaseModel):
     tone: Literal["danger", "warn", "muted"] = "muted"
 
 
+class PillarScore(BaseModel):
+    key: Literal["crash", "leak", "bounce", "repo"]
+    label: str
+    score: int = Field(ge=0, le=25)
+    max_score: int = 25
+    tone: Literal["ok", "info", "warn", "danger"] = "ok"
+
+
 class Verdict(BaseModel):
     grade: Literal["DOA", "BLEEDING", "SPARED"]
     headline: str
     slop_score: int = Field(ge=0, le=100)
     survival_score: int = Field(default=100, ge=0, le=100)
     top_percent: int = Field(default=1, ge=1, le=99)
+    total_score: int = Field(default=100, ge=0, le=100)
     site_profile: Optional[str] = None
+    benchmark_tier: str = ""
+    benchmark_comment: str = ""
+    applicable_count: int = 0
+    total_core_count: int = 0
+    skipped_count: int = 0
+    auth_wall_detected: bool = False
+    hygiene_issue_count: int = 0
+    pillar_scores: list[PillarScore] = Field(default_factory=list)
     estimated_waste_per_1k_visitors: WasteEstimate
     key_stats: list[KeyStat] = Field(default_factory=list)
 
@@ -45,22 +79,28 @@ class ModulesResult(BaseModel):
     leak: list[CheckFinding] = Field(default_factory=list)
     bounce: list[CheckFinding] = Field(default_factory=list)
     slop: list[CheckFinding] = Field(default_factory=list)
+    repo: list[CheckFinding] = Field(default_factory=list)
 
 
 class HeroTurn(BaseModel):
     briefing_lines: list[str]
     agent_fix_prompt: str
+    cleanup_fix_prompt: Optional[str] = None
 
 
 class ScanResponse(BaseModel):
-    status: Literal["completed", "blocked_easter_egg", "rate_limited", "error"]
+    status: Literal["completed", "blocked_easter_egg", "rate_limited", "repo_mismatch", "error"]
     easter_egg_message: Optional[str] = None
+    scan_id: Optional[str] = None
     target_url: str
     scanned_at: str
     cached: bool = False
+    scan_mode: Literal["quick", "deep", "repo"] = "quick"
+    github_url: Optional[str] = None
     duration_sec: float = 0.0
     intercepted_writes_count: int = 0
     detected_stack: list[str] = Field(default_factory=list)
     verdict: Optional[Verdict] = None
     modules: Optional[ModulesResult] = None
     hero_turn: Optional[HeroTurn] = None
+    before_after: Optional[BeforeAfterDelta] = None
