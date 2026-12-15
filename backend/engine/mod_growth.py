@@ -246,24 +246,40 @@ async def check_gr02_crawl_and_404(
             issues.append(f"canonical URL에 localhost 오설정({canon})")
             evidence = evidence or "link[rel='canonical']"
 
+    soft_404 = False
     if isinstance(nf_res, tuple):
         nf_status, nf_headers, nf_bytes, _ = nf_res
         nf_ctype = nf_headers.get("content-type", "").lower()
         nf_text = nf_bytes.decode("utf-8", errors="replace").lower()
-        if nf_status == 200 and "html" in nf_ctype and robots_missing:
+        if nf_status == 200 and "html" in nf_ctype:
             if not any(tok in nf_text for tok in ("404", "not found", "찾을 수 없", "없는 페이지")):
-                issues.append("존재하지 않는 경로도 200 OK(Soft-404)로 응답함")
-                evidence = evidence or "/anti-hero-404-check-9f3a2c"
+                soft_404 = True
 
     if issues:
         return CheckFinding(
             code="GR-02",
             passed=False,
+            axis="release",
             severity="warning",
             title="검색 색인·Soft-404 차단",
             detail=" · ".join(issues[:3]),
             metric=f"이슈 {len(issues)}건",
             evidence_selector=evidence,
+        )
+
+    if soft_404:
+        return CheckFinding(
+            code="GR-02",
+            passed=False,
+            axis="hygiene",
+            severity="info",
+            title="SPA Soft-404 (SEO 개선 권장)",
+            detail=(
+                "robots.txt·noindex 차단은 없으나, 없는 경로도 홈과 동일한 index.html(200 OK)로 응답합니다. "
+                "SEO 개선이 필요할 때만 404 분리를 권장합니다."
+            ),
+            metric="SPA Soft-404 (참고)",
+            evidence_selector="/anti-hero-404-check-9f3a2c",
         )
 
     return CheckFinding(

@@ -532,7 +532,7 @@ def _check_gh02_bloat(snapshot: RepoSnapshot) -> CheckFinding:
         if orphans:
             parts_msg.append(f"어디서도 import 안 된 고아 파일 {len(orphans)}건({', '.join(orphans[:3])})")
         note = (
-            f" (※ 운영 모델/참조 대용량 {len(referenced_large)}건은 삭제 대상에서 제외)"
+            f" (※ 실사용 대용량 파일 {len(referenced_large)}건은 보존·삭제 대상 제외, Git LFS 분리 권장)"
             if referenced_large
             else ""
         )
@@ -548,7 +548,7 @@ def _check_gh02_bloat(snapshot: RepoSnapshot) -> CheckFinding:
         )
     pass_detail = "커밋된 빌드·백업 쓰레기나 미사용 고아 파일이 포착되지 않았습니다."
     if referenced_large:
-        pass_detail += f" (운영 모델/참조 대용량 {len(referenced_large)}건은 보존, 필요 시 Git LFS 검토)"
+        pass_detail += f" (실사용 대용량 파일 {len(referenced_large)}건은 보존·삭제 대상 제외, Git LFS 분리 권장)"
     return CheckFinding(
         code="GH-02",
         passed=True,
@@ -854,7 +854,117 @@ _ROUTE_GUARD_RE = re.compile(
     r"\b(?:auth|getUser|getServerSession|current_user|Depends|Authorization|x-api-key|session|rate_limit|ratelimit|Ratelimit|slowapi|limiter|quota|guard|semaphore|jwt|verify_token)\b",
     re.IGNORECASE,
 )
-_USE_EFFECT_RE = re.compile(r"useEffect\s*\(\s*(?:async\s*)?\(\s*\)\s*=>\s*\{([^}]{1,600})\}\s*\)")
+_USE_EFFECT_CALL_RE = re.compile(r"\buseEffect\s*\(")
+_FETCH_CALL_RE = re.compile(r"\bfetch\s*\(")
+_STATIC_FETCH_ARG_RE = re.compile(
+    r"""^\s*(['"`])((?:/|\.\.?/)(?!/)[^'"`\s?#$]*?\.(?:json|csv|txt|xml|svg|md|wasm)(?:[?#][^'"`]*)?)\1"""
+)
+
+
+def _skip_js_comment_or_string(text: str, i: int) -> int:
+    n = len(text)
+    ch = text[i]
+    if ch == "/" and i + 1 < n:
+        nxt = text[i + 1]
+        if nxt == "/":
+            nl = text.find("\n", i + 2)
+            return n if nl == -1 else nl + 1
+        if nxt == "*":
+            end = text.find("*/", i + 2)
+            return n if end == -1 else end + 2
+    if ch in ("'", '"', "`"):
+        quote = ch
+        j = i + 1
+        while j < n:
+            if text[j] == "\\":
+                j += 2
+                continue
+            if quote == "`" and text[j] == "$" and j + 1 < n and text[j + 1] == "{":
+                # Skip balanced template interpolation ${...}
+                j += 2
+                depth = 1
+                while j < n and depth > 0:
+                    if text[j] in ("'", '"', "`"):
+                        j = _skip_js_comment_or_string(text, j)
+                        continue
+                    if text[j] == "{":
+                        depth += 1
+                    elif text[j] == "}":
+                        depth -= 1
+                    j += 1
+                continue
+            if text[j] == quote:
+                return j + 1
+            j += 1
+        return n
+    return -1
+
+
+def _extract_unbounded_use_effect_bodies(text: str) -> list[str]:
+    """Return callback bodies of useEffect(...) calls that truly omit the 2nd deps argument."""
+    bodies: list[str] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        skipped = _skip_js_comment_or_string(text, i)
+        if skipped != -1:
+            i = skipped
+            continue
+        if text.startswith("useEffect", i):
+            before_ok = i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")
+            if before_ok:
+                m = _USE_EFFECT_CALL_RE.match(text, i)
+                if m:
+                    j = m.end()
+                    paren_depth = 1
+                    brace_depth = 0
+                    bracket_depth = 0
+                    top_commas = 0
+                    has_second_arg = False
+                    while j < n and paren_depth > 0:
+                        sk = _skip_js_comment_or_string(text, j)
+                        if sk != -1:
+                            if top_commas >= 1 and not text[j:sk].startswith("//") and not text[j:sk].startswith("/*"):
+                                has_second_arg = True
+                            j = sk
+                            continue
+                        ch = text[j]
+                        if ch == "(":
+                            paren_depth += 1
+                        elif ch == ")":
+                            if paren_depth == 1:
+                                break
+                            paren_depth -= 1
+                        elif ch == "{":
+                            brace_depth += 1
+                        elif ch == "}":
+                            brace_depth = max(0, brace_depth - 1)
+                        elif ch == "[":
+                            bracket_depth += 1
+                        elif ch == "]":
+                            bracket_depth = max(0, bracket_depth - 1)
+                        elif ch == "," and paren_depth == 1 and brace_depth == 0 and bracket_depth == 0:
+                            top_commas += 1
+                        elif top_commas >= 1 and not ch.isspace():
+                            has_second_arg = True
+                        j += 1
+                    if paren_depth == 1 and j < n and not has_second_arg:
+                        bodies.append(text[m.end() : j])
+                    i = j + 1
+                    continue
+        i += 1
+    return bodies
+
+
+def _has_dynamic_network_call(body: str) -> bool:
+    if "axios." in body or "supabase.from(" in body:
+        return True
+    for m in _FETCH_CALL_RE.finditer(body):
+        arg_tail = body[m.end() : m.end() + 200]
+        if _STATIC_FETCH_ARG_RE.match(arg_tail):
+            continue
+        return True
+    return False
 _ADMIN_MUTATION_RE = re.compile(r"""\.update\(\s*\{[^}]*\b(?:is_admin|role\s*:\s*['"]admin['"])""")
 _PG_SECRET_PATTERNS = (
     ("Stripe Live Secret", re.compile(r"\b(?:sk_live|rk_live)_[A-Za-z0-9]{16,}\b")),
@@ -968,9 +1078,8 @@ def _check_lk08_ai_proxy_and_loops(snapshot: RepoSnapshot) -> CheckFinding:
 
         if _is_client_source(path) and "useEffect" in text:
             saw_target = True
-            for m in _USE_EFFECT_RE.finditer(text):
-                body = m.group(1)
-                if any(tok in body for tok in ("fetch(", "axios.", "supabase.from(")):
+            for body in _extract_unbounded_use_effect_bodies(text):
+                if _has_dynamic_network_call(body):
                     loop_effects.append(path)
                     first_sel = first_sel or path
                     break

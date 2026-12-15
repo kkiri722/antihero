@@ -8,7 +8,7 @@ from typing import Optional
 from urllib.parse import urlparse, urlunparse
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "cache.db"
-CACHE_SCHEMA_VERSION = "v4"
+CACHE_SCHEMA_VERSION = "v5"
 CACHE_TTL_SECONDS = 1800  # 30 minutes
 DAILY_IP_LIMIT = int(os.getenv("ANTIHERO_DAILY_LIMIT", "0"))
 RATE_LIMIT_MSG = "오늘 무료 검문 횟수를 다 썼어. 잠시 후 다시 시도하거나 로컬 MCP를 기다려."

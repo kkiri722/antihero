@@ -1284,6 +1284,129 @@ def test_phase3_permalink_og_badge_force_rescan_and_sse(monkeypatch, tmp_path):
     asyncio.run(_run())
 
 
+def test_false_positive_fixes_lk08_gr02_gh02():
+    import asyncio
+    import socket
+    import threading
+    import time
+    import uvicorn
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse, PlainTextResponse
+    from backend.engine import mod_growth
+    from backend.engine.grader import compute_verdict
+    from backend.engine.mod_repo import RepoSnapshot, run_repo_checks
+    from backend.models import CheckFinding, ModulesResult
+
+    # 1. LK-08: multi-line nested-brace useEffect with [] + static /data/*.json must NOT false-positive
+    spa_ok = RepoSnapshot(
+        owner="vibe",
+        repo="kkiri-spa",
+        all_paths=[
+            ("src/HomeDashboard.tsx", 600),
+            ("ai_backend/main.py", 300),
+            ("ai_backend/best_catboost_regressor.cbm", 4_500_000),
+        ],
+        text_files={
+            "ai_backend/main.py": "model = load_model('best_catboost_regressor.cbm')\n",
+            "src/HomeDashboard.tsx": (
+                "import { useEffect } from 'react';\n"
+                "export function HomeDashboard({ isEn, marketManuallyPicked, current }: any) {\n"
+                "  useEffect(() => {\n"
+                "    if (isEn) { setLocale('en'); }\n"
+                "  }, [isEn, marketManuallyPicked]);\n"
+                "  useEffect(() => {\n"
+                "    let cancelled = false;\n"
+                "    fetch('/data/live-charts.json')\n"
+                "      .then((r) => r.json())\n"
+                "      .then((d) => { if (!cancelled) setCharts(d); });\n"
+                "    return () => { cancelled = true; };\n"
+                "  }, []);\n"
+                "  useEffect(() => {\n"
+                "    if (!current?.id) return;\n"
+                "    fetch('/api/tracks/' + current.id);\n"
+                "  }, [current?.id]);\n"
+                "  return null;\n"
+                "}\n"
+            ),
+        },
+    )
+    res_spa = {f.code: f for f in run_repo_checks(spa_ok)}
+    assert res_spa["LK-08"].passed is True
+    assert "실사용 대용량 파일" in res_spa["GH-02"].detail
+    assert "Git LFS 분리 권장" in res_spa["GH-02"].detail
+
+    # Static /data/*.json fetch EVEN without deps should not trigger AI billing loop,
+    # whereas dynamic /api/* fetch without deps MUST still trigger LK-08
+    static_only_no_deps = RepoSnapshot(
+        owner="vibe",
+        repo="static-fetch",
+        all_paths=[("src/Chart.tsx", 200)],
+        text_files={
+            "src/Chart.tsx": "useEffect(() => { fetch('/data/live-charts.json'); });\n",
+        },
+    )
+    assert {f.code: f for f in run_repo_checks(static_only_no_deps)}["LK-08"].passed is True
+
+    real_loop = RepoSnapshot(
+        owner="vibe",
+        repo="real-loop",
+        all_paths=[("src/Chat.tsx", 200)],
+        text_files={
+            "src/Chat.tsx": "useEffect(() => {\n  fetch('/api/chat');\n});\n",
+        },
+    )
+    assert {f.code: f for f in run_repo_checks(real_loop)}["LK-08"].passed is False
+
+    # 2. GR-02: SPA catch-all returning 200 index.html without disallow/noindex -> non-blocking hygiene/info
+    spa = FastAPI()
+
+    @spa.get("/robots.txt")
+    def robots_ok():
+        return PlainTextResponse("User-agent: *\nAllow: /\n")
+
+    @spa.get("/{full_path:path}")
+    def spa_catch_all(full_path: str):
+        return HTMLResponse("<html><head><title>App</title></head><body><div id='root'></div></body></html>")
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    srv = uvicorn.Server(uvicorn.Config(spa, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        with httpx.Client(trust_env=False) as c:
+            for _ in range(30):
+                try:
+                    if c.get(f"{base}/robots.txt", timeout=0.3).status_code == 200:
+                        break
+                except Exception:
+                    time.sleep(0.05)
+
+        gr02 = asyncio.run(mod_growth.check_gr02_crawl_and_404(base, "<head><title>App</title></head>", allow_internal_demo=True, demo_origin=base))
+        assert gr02.passed is False
+        assert gr02.axis == "hygiene"
+        assert gr02.severity == "info"
+        assert "SPA Soft-404" in gr02.title
+
+        v = compute_verdict(
+            ModulesResult(
+                crash=[CheckFinding(code="CR-01", passed=True, severity="critical", title="t", detail="d")],
+                leak=[CheckFinding(code="LK-01", passed=True, severity="warning", title="t", detail="d")],
+                bounce=[CheckFinding(code="BN-01", passed=True, severity="warning", title="t", detail="d"), gr02],
+            ),
+            slop_score=5,
+            extra_api_calls=0,
+            wasted_bandwidth_gb=0.0,
+        )
+        assert v.grade == "SPARED"
+    finally:
+        srv.should_exit = True
+        t.join(timeout=2.0)
+
+
+
 
 
 
