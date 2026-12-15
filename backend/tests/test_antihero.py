@@ -455,7 +455,7 @@ def test_survival_score_percentile_and_cr03_og_messages(monkeypatch):
     assert spared.survival_score == 100
     assert spared.top_percent == 1
 
-    # CR-03 warn (-8) + BN-03 warn (-8) -> 84점 -> 상위 18%
+    # CR-03 warn (-14) + BN-03 warn (-14) -> 72점 -> 상위 45%
     warn_two = compute_verdict(
         ModulesResult(
             crash=[CheckFinding(code="CR-03", passed=False, severity="warning", title="OG", detail="d")],
@@ -466,8 +466,18 @@ def test_survival_score_percentile_and_cr03_og_messages(monkeypatch):
         wasted_bandwidth_gb=0.0,
     )
     assert warn_two.grade == "BLEEDING"
-    assert warn_two.survival_score == 84
-    assert warn_two.top_percent == 18
+    assert warn_two.survival_score == 72
+    assert warn_two.top_percent == 45
+    assert warn_two.site_profile == "정적·랜딩 앱"
+
+    # LK-06 warning branches by site profile (static -16 vs backend -20 vs auth -26)
+    lk06_mod = ModulesResult(leak=[CheckFinding(code="LK-06", passed=False, severity="warning", title="보안", detail="d")])
+    v_static = compute_verdict(lk06_mod, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, has_auth=False, has_backend=False)
+    v_backend = compute_verdict(lk06_mod, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, has_auth=False, has_backend=True)
+    v_auth = compute_verdict(lk06_mod, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, has_auth=True, has_backend=True)
+    assert v_static.survival_score == 84 and v_static.site_profile == "정적·랜딩 앱"
+    assert v_backend.survival_score == 80 and v_backend.site_profile == "데이터·폼 앱"
+    assert v_auth.survival_score == 74 and v_auth.site_profile == "인증·백엔드 앱"
 
     # CR-03 OG-only warning briefing should mention 썸네일/공유, not 버튼 먹통
     hero_og = build_fallback_hero_turn("https://kkiriplug.com", warn_two, ModulesResult(
@@ -477,7 +487,7 @@ def test_survival_score_percentile_and_cr03_og_messages(monkeypatch):
     assert "썸네일" in hero_og.briefing_lines[1]
     assert "버튼 먹통" not in hero_og.briefing_lines[1]
 
-    # DOA caps survival_score at 45 -> top_percent >= 72
+    # Non-security DOA caps survival_score at 38 -> top_percent 83; security critical caps at 30 -> top_percent 89
     doa_single = compute_verdict(
         ModulesResult(crash=[CheckFinding(code="CR-01", passed=False, severity="critical", title="t", detail="d")]),
         slop_score=0,
@@ -485,8 +495,18 @@ def test_survival_score_percentile_and_cr03_og_messages(monkeypatch):
         wasted_bandwidth_gb=0.0,
     )
     assert doa_single.grade == "DOA"
-    assert doa_single.survival_score == 45
-    assert doa_single.top_percent == 72
+    assert doa_single.survival_score == 38
+    assert doa_single.top_percent == 83
+
+    doa_sec = compute_verdict(
+        ModulesResult(leak=[CheckFinding(code="LK-03", passed=False, severity="critical", title="t", detail="d")]),
+        slop_score=0,
+        extra_api_calls=0,
+        wasted_bandwidth_gb=0.0,
+    )
+    assert doa_sec.grade == "DOA"
+    assert doa_sec.survival_score == 30
+    assert doa_sec.top_percent == 89
 
     # 2. _fetch_og_image_ok: DNS failure message vs local IP block vs bigtech CDN allowed
     async def _og_checks():

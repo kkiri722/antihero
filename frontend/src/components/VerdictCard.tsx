@@ -1,4 +1,4 @@
-import type { KeyStat, ModulesResult, Verdict } from '../types/scan'
+import type { CheckFinding, ModulesResult, Verdict } from '../types/scan'
 
 interface VerdictCardProps {
   targetUrl: string
@@ -31,38 +31,15 @@ const GRADE_LABEL: Record<
   },
 }
 
-const TONE_CLASS: Record<KeyStat['tone'], string> = {
-  danger: 'text-danger',
-  warn: 'text-primary',
-  muted: 'text-on-surface',
-}
-
-const TONE_HEX: Record<KeyStat['tone'], string> = {
-  danger: '#E63946',
-  warn: '#F5C542',
-  muted: '#F4F4F5',
-}
-
-function getStats(verdict: Verdict, modules: ModulesResult): KeyStat[] {
-  if (verdict.key_stats && verdict.key_stats.length > 0) {
-    return verdict.key_stats
-  }
-  const criticalCount = [...modules.crash, ...modules.leak, ...modules.bounce].filter(
-    (f) => !f.passed && f.severity === 'critical'
-  ).length
-  return [
-    { label: '치명 결함', value: `${criticalCount}건`, tone: criticalCount > 0 ? 'danger' : 'muted' },
-    {
-      label: '방문자 1,000명당 초과 API',
-      value: `+${verdict.estimated_waste_per_1k_visitors.extra_api_calls.toLocaleString()}회`,
-      tone: 'muted',
-    },
-    {
-      label: '방문자 1,000명당 트래픽 낭비',
-      value: `${verdict.estimated_waste_per_1k_visitors.wasted_bandwidth_gb}GB`,
-      tone: 'muted',
-    },
-  ]
+function getPillarSummary(label: string, items: CheckFinding[]) {
+  const total = items.length
+  const passed = items.filter((i) => i.passed).length
+  const hasCritical = items.some((i) => !i.passed && i.severity === 'critical')
+  const hasWarning = items.some((i) => !i.passed && i.severity === 'warning')
+  const hex = hasCritical ? '#E63946' : hasWarning ? '#F5C542' : '#4ADE80'
+  const dotClass = hasCritical ? 'bg-danger' : hasWarning ? 'bg-primary' : 'bg-success'
+  const textClass = hasCritical ? 'text-danger' : hasWarning ? 'text-primary' : 'text-success'
+  return { label, passed, total, hex, dotClass, textClass }
 }
 
 function _drawWrappedText(
@@ -128,7 +105,11 @@ export function downloadVerdictPng(
     ctx.strokeRect(48, 48, 1104, 534)
 
     const gradeMeta = GRADE_LABEL[verdict.grade]
-    const stats = getStats(verdict, modules)
+    const pillars = [
+      getPillarSummary('안정성', modules.crash),
+      getPillarSummary('보안', modules.leak),
+      getPillarSummary('속도·UX', modules.bounce),
+    ]
 
     if (logoImg) {
       const box = 44
@@ -141,19 +122,6 @@ export function downloadVerdictPng(
     ctx.fillStyle = '#9CA3AF'
     ctx.font = 'bold 20px "Space Grotesk", sans-serif'
     ctx.fillText('anti-hero // 살생부', logoImg ? 152 : 96, 108)
-
-    if (typeof verdict.top_percent === 'number') {
-      const scorePart = typeof verdict.survival_score === 'number' ? ` · ${verdict.survival_score}점` : ''
-      const deltaPart =
-        prevTopPercent != null && prevTopPercent !== verdict.top_percent
-          ? ` (직전 ${prevTopPercent}%)`
-          : ''
-      ctx.fillStyle = gradeMeta.hex
-      ctx.font = 'bold 24px "JetBrains Mono", monospace'
-      ctx.textAlign = 'right'
-      ctx.fillText(`상위 ${verdict.top_percent}%${scorePart}${deltaPart}`, 1104, 108)
-      ctx.textAlign = 'left'
-    }
 
     ctx.fillStyle = '#787882'
     ctx.font = '18px "JetBrains Mono", monospace'
@@ -180,19 +148,52 @@ export function downloadVerdictPng(
 
     ctx.strokeStyle = '#1F1F23'
     ctx.beginPath()
-    ctx.moveTo(760, 180)
-    ctx.lineTo(760, 440)
+    ctx.moveTo(760, 170)
+    ctx.lineTo(760, 450)
     ctx.stroke()
 
-    stats.forEach((stat, idx) => {
-      const sy = 222 + idx * 80
-      ctx.fillStyle = '#9CA3AF'
-      ctx.font = '15px "Noto Sans KR", sans-serif'
-      ctx.fillText(stat.label, 800, sy)
+    ctx.fillStyle = '#9CA3AF'
+    ctx.font = '15px "Noto Sans KR", sans-serif'
+    const profileSuffix = verdict.site_profile ? ` · ${verdict.site_profile}` : ''
+    ctx.fillText(`생존 평가${profileSuffix}`, 800, 206)
 
-      ctx.fillStyle = TONE_HEX[stat.tone]
-      ctx.font = 'bold 20px "Noto Sans KR", sans-serif'
-      _drawWrappedText(ctx, stat.value, 800, sy + 27, 320, 26, 2)
+    const topPct = verdict.top_percent ?? 1
+    const score = verdict.survival_score ?? 100
+    ctx.fillStyle = gradeMeta.hex
+    ctx.font = 'bold 48px "Space Grotesk", sans-serif'
+    ctx.fillText(`상위 ${topPct}%`, 800, 268)
+
+    ctx.fillStyle = '#F4F4F5'
+    ctx.font = 'bold 26px "JetBrains Mono", monospace'
+    const scoreStr = `${score}`
+    ctx.fillText(scoreStr, 800, 312)
+    const scoreW = ctx.measureText(scoreStr).width
+    ctx.fillStyle = '#9CA3AF'
+    ctx.font = '16px "Noto Sans KR", sans-serif'
+    const deltaStr =
+      prevTopPercent != null && prevTopPercent !== topPct ? `   (직전 상위 ${prevTopPercent}%)` : ''
+    ctx.fillText(` / 100점${deltaStr}`, 804 + scoreW, 312)
+
+    ctx.strokeStyle = '#1F1F23'
+    ctx.beginPath()
+    ctx.moveTo(800, 344)
+    ctx.lineTo(1104, 344)
+    ctx.stroke()
+
+    pillars.forEach((p, idx) => {
+      const px = 800 + idx * 104
+      ctx.fillStyle = p.hex
+      ctx.beginPath()
+      ctx.arc(px + 5, 380, 4, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = '#9CA3AF'
+      ctx.font = '14px "Noto Sans KR", sans-serif'
+      ctx.fillText(p.label, px + 16, 385)
+
+      ctx.fillStyle = p.hex
+      ctx.font = 'bold 20px "JetBrains Mono", monospace'
+      ctx.fillText(`${p.passed}/${p.total}`, px, 418)
     })
 
     ctx.strokeStyle = '#1F1F23'
@@ -219,18 +220,22 @@ export function downloadVerdictPng(
 
 export function VerdictCard({ targetUrl, verdict, modules, prevTopPercent }: VerdictCardProps) {
   const gradeMeta = GRADE_LABEL[verdict.grade]
-  const stats = getStats(verdict, modules)
   const filledSegments = Math.round((verdict.slop_score / 100) * 10)
   const hasRank = typeof verdict.top_percent === 'number'
   const hasDelta = hasRank && prevTopPercent != null && prevTopPercent !== verdict.top_percent
   const improved = hasDelta && verdict.top_percent! < prevTopPercent!
+  const pillars = [
+    getPillarSummary('안정성', modules.crash),
+    getPillarSummary('보안', modules.leak),
+    getPillarSummary('속도·UX', modules.bounce),
+  ]
 
   return (
     <section
       aria-label="생존 판정 요약"
       className="w-full bg-card border border-hairline rounded-sm p-6 sm:p-8 flex flex-col gap-6"
     >
-      <div className="grid grid-cols-1 md:grid-cols-[1.4fr_1fr] gap-8 items-center">
+      <div className="grid grid-cols-1 md:grid-cols-[1.45fr_1fr] gap-8 items-center">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
           <div className="w-32 h-28 sm:w-36 sm:h-28 shrink-0 flex items-center justify-center overflow-hidden">
             <img
@@ -240,28 +245,9 @@ export function VerdictCard({ targetUrl, verdict, modules, prevTopPercent }: Ver
             />
           </div>
           <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <span className={`font-mono text-[13px] font-bold tracking-wide tabular-nums ${gradeMeta.colorClass}`}>
-                {gradeMeta.text}
-              </span>
-              {hasRank && (
-                <span className="inline-flex items-baseline gap-1.5 font-mono text-[13px] tabular-nums px-2 py-0.5 rounded-xs border border-hairline bg-surface/60">
-                  <strong className={`font-bold ${gradeMeta.colorClass}`}>상위 {verdict.top_percent}%</strong>
-                  {typeof verdict.survival_score === 'number' && (
-                    <span className="text-on-surface-muted text-xs">{verdict.survival_score}점</span>
-                  )}
-                </span>
-              )}
-              {hasDelta && (
-                <span
-                  className={`font-mono text-xs font-semibold tabular-nums ${
-                    improved ? 'text-success' : 'text-danger'
-                  }`}
-                >
-                  상위 {prevTopPercent}% → {verdict.top_percent}%
-                </span>
-              )}
-            </div>
+            <span className={`font-mono text-[13px] font-bold tracking-wide tabular-nums ${gradeMeta.colorClass}`}>
+              {gradeMeta.text}
+            </span>
             <h1 className="font-headline text-2xl sm:text-[28px] sm:leading-[38px] font-bold text-on-surface keep-all text-balance tracking-tight">
               {verdict.headline}
             </h1>
@@ -271,19 +257,56 @@ export function VerdictCard({ targetUrl, verdict, modules, prevTopPercent }: Ver
           </div>
         </div>
 
-        <div className="flex flex-col gap-4 md:border-l md:border-hairline md:pl-8">
-          {stats.map((stat) => (
-            <div key={stat.label} className="flex flex-col gap-0.5">
-              <span className="font-body text-[13px] text-on-surface-muted keep-all">
-                {stat.label}
+        <div className="flex flex-col gap-4 pt-5 border-t border-hairline md:pt-0 md:border-t-0 md:border-l md:border-hairline md:pl-8">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-body text-xs font-medium text-on-surface-muted keep-all">
+                생존 평가
               </span>
-              <span
-                className={`font-body text-[15px] font-semibold tabular-nums keep-all ${TONE_CLASS[stat.tone]}`}
-              >
-                {stat.value}
-              </span>
+              {verdict.site_profile && (
+                <span className="font-mono text-[11px] text-on-surface-muted bg-surface border border-hairline px-2 py-0.5 rounded-xs">
+                  {verdict.site_profile}
+                </span>
+              )}
             </div>
-          ))}
+            {hasDelta && (
+              <span
+                className={`font-mono text-xs font-semibold tabular-nums px-2 py-0.5 rounded-xs bg-surface border border-hairline ${
+                  improved ? 'text-success' : 'text-danger'
+                }`}
+              >
+                상위 {prevTopPercent}% → {verdict.top_percent}%
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-baseline gap-3 flex-wrap">
+            {hasRank && (
+              <span className={`font-display text-4xl sm:text-[42px] leading-none font-bold tabular-nums ${gradeMeta.colorClass}`}>
+                상위 {verdict.top_percent}%
+              </span>
+            )}
+            {typeof verdict.survival_score === 'number' && (
+              <span className="inline-flex items-baseline gap-1 font-mono tabular-nums">
+                <strong className="text-xl font-bold text-on-surface">{verdict.survival_score}</strong>
+                <span className="text-xs text-on-surface-muted">/ 100점</span>
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-hairline">
+            {pillars.map((p) => (
+              <div key={p.label} className="flex flex-col gap-0.5">
+                <span className="inline-flex items-center gap-1.5 font-body text-xs text-on-surface-muted keep-all">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${p.dotClass}`} aria-hidden="true" />
+                  {p.label}
+                </span>
+                <span className={`font-mono text-sm font-bold tabular-nums ${p.textClass}`}>
+                  {p.passed}/{p.total}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 

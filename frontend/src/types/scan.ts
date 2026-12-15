@@ -29,6 +29,7 @@ export interface Verdict {
   slop_score: number
   survival_score?: number
   top_percent?: number
+  site_profile?: string | null
   estimated_waste_per_1k_visitors: WasteEstimate
   key_stats?: KeyStat[]
 }

@@ -395,6 +395,25 @@ async def _run_scan_inner(
 
             ctx.detected_stack = await _detect_tech_stack(page, ctx)
 
+            profile_flags = {"dom_auth": False, "dom_form": False}
+            try:
+                profile_flags = await page.evaluate(
+                    """() => {
+                        const authRe = /login|signin|sign in|signup|sign up|auth|로그인|회원가입/i;
+                        const hasPw = !!document.querySelector('input[type="password"]');
+                        const hasAuthEl = Array.from(document.querySelectorAll('a, button, form')).some((el) => {
+                            const txt = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('action') || el.getAttribute('href') || '').trim();
+                            return authRe.test(txt);
+                        });
+                        const hasVisibleForm = Array.from(document.querySelectorAll('form')).some((f) => {
+                            return !!f.querySelector('input:not([type="hidden"]), textarea, select');
+                        });
+                        return { dom_auth: hasPw || hasAuthEl, dom_form: hasVisibleForm };
+                    }"""
+                )
+            except Exception:
+                pass
+
             # Non-destructive desktop checks
             bn02 = await mod_bounce.check_bn02_popup(page, threshold=0.35, label="데스크톱")
             slop_findings, slop_score = await mod_slop.run_slop_checks(page)
@@ -463,6 +482,15 @@ async def _run_scan_inner(
                 bounce=[bn01, bn02, bn03],
                 slop=slop_findings,
             )
+            has_auth = bool(profile_flags.get("dom_auth")) or any(
+                tok in c.lower() for c in ctx.set_cookie_headers for tok in ("session", "token", "auth", "jwt", "sid")
+            )
+            has_backend = (
+                bool(profile_flags.get("dom_form"))
+                or bool(ctx.api_requests)
+                or any(s in ctx.detected_stack for s in ("Supabase", "Firebase", "Next.js"))
+            )
+
             elapsed = round(time.monotonic() - ctx.start_ts, 2)
             verdict = grader.compute_verdict(
                 modules,
@@ -472,6 +500,8 @@ async def _run_scan_inner(
                 seed=target_url,
                 duration_sec=elapsed,
                 intercepted_writes=len(ctx.intercepted_writes),
+                has_auth=has_auth,
+                has_backend=has_backend,
             )
             return modules, verdict, elapsed, len(ctx.intercepted_writes), ctx.detected_stack
         finally:

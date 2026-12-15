@@ -5,22 +5,23 @@ from backend.models import KeyStat, ModulesResult, Verdict, WasteEstimate
 DOA_CODES = {"CR-01", "CR-02", "CR-03", "LK-03", "LK-04", "LK-05"}
 BLEEDING_CODES = {"CR-04", "CR-05", "LK-01", "LK-02", "LK-06", "BN-01", "BN-02", "BN-03"}
 
-CRITICAL_PENALTY = {"LK-04": 35, "LK-05": 35, "LK-03": 35, "CR-01": 25, "CR-02": 25, "CR-03": 25, "CR-05": 25}
+CRITICAL_PENALTY = {"LK-04": 45, "LK-05": 45, "LK-03": 45, "CR-01": 30, "CR-02": 30, "CR-03": 30, "CR-05": 30}
 WARNING_PENALTY = {
-    "CR-04": 10,
-    "CR-05": 10,
-    "LK-01": 10,
-    "LK-02": 10,
-    "LK-03": 10,
-    "LK-06": 10,
-    "CR-02": 8,
-    "CR-03": 8,
-    "BN-01": 8,
-    "BN-02": 8,
-    "BN-03": 8,
+    "LK-03": 24,
+    "CR-04": 20,
+    "LK-01": 20,
+    "CR-05": 18,
+    "LK-02": 18,
+    "CR-02": 16,
+    "CR-03": 14,
+    "BN-01": 14,
+    "BN-02": 14,
+    "BN-03": 14,
 }
-DOA_SCORE_CAP = 45
-SCORE_PERCENT_CURVE = [(100, 1), (95, 4), (90, 10), (84, 18), (75, 32), (60, 52), (45, 72), (30, 84), (15, 93), (0, 99)]
+SECURITY_DOA_CODES = {"LK-03", "LK-04", "LK-05"}
+SECURITY_DOA_SCORE_CAP = 30
+DOA_SCORE_CAP = 38
+SCORE_PERCENT_CURVE = [(100, 1), (92, 8), (82, 28), (70, 48), (55, 68), (40, 82), (25, 92), (0, 99)]
 
 HEADLINES = {
     "DOA": "이대로 열면 10분 만에 저승행이야. 404 부적 붙이고 간다.",
@@ -122,17 +123,27 @@ def _pick(pool: list[str], seed: str) -> str:
     return pool[zlib.crc32(seed.encode("utf-8")) % len(pool)]
 
 
-def _compute_survival_score(all_findings, grade: str) -> int:
-    """Compute fixed deterministic survival score (excludes AI slop SL-*)."""
+def _compute_survival_score(
+    all_findings, grade: str, has_auth: bool = False, has_backend: bool = False
+) -> int:
+    """Compute branched deterministic survival score (excludes AI slop SL-*)."""
     score = 100
+    has_security_critical = False
     for f in all_findings:
         if f.passed:
             continue
         if f.severity == "critical":
-            score -= CRITICAL_PENALTY.get(f.code, 25)
+            score -= CRITICAL_PENALTY.get(f.code, 30)
+            if f.code in SECURITY_DOA_CODES:
+                has_security_critical = True
         elif f.severity == "warning":
-            score -= WARNING_PENALTY.get(f.code, 8)
-    if grade == "DOA":
+            if f.code == "LK-06":
+                score -= 26 if has_auth else (20 if has_backend else 16)
+            else:
+                score -= WARNING_PENALTY.get(f.code, 14)
+    if has_security_critical:
+        score = min(score, SECURITY_DOA_SCORE_CAP)
+    elif grade == "DOA":
         score = min(score, DOA_SCORE_CAP)
     return max(0, min(100, score))
 
@@ -160,6 +171,8 @@ def compute_verdict(
     seed: str = "",
     duration_sec: float = 0.0,
     intercepted_writes: int = 0,
+    has_auth: bool = False,
+    has_backend: bool = False,
 ) -> Verdict:
     slop = max(0, min(100, slop_score))
     all_findings = modules.crash + modules.leak + modules.bounce
@@ -209,7 +222,8 @@ def compute_verdict(
     if len(key_stats) < 3:
         key_stats.append(KeyStat(label="외부 쓰기 차단", value=f"{intercepted_writes}건 안전 차단", tone="muted"))
 
-    survival_score = _compute_survival_score(all_findings, grade)
+    site_profile = "인증·백엔드 앱" if has_auth else ("데이터·폼 앱" if has_backend else "정적·랜딩 앱")
+    survival_score = _compute_survival_score(all_findings, grade, has_auth=has_auth, has_backend=has_backend)
     top_percent = _score_to_top_percent(survival_score)
 
     return Verdict(
@@ -218,6 +232,7 @@ def compute_verdict(
         slop_score=slop,
         survival_score=survival_score,
         top_percent=top_percent,
+        site_profile=site_profile,
         estimated_waste_per_1k_visitors=WasteEstimate(
             extra_api_calls=extra_api_calls,
             wasted_bandwidth_gb=wasted_bandwidth_gb,

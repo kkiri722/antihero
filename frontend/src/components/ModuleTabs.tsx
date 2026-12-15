@@ -49,18 +49,25 @@ function FindingRow({
     : '경고'
 
   const badgeClass = isSlop
-    ? 'text-on-surface-muted'
+    ? 'text-on-surface-muted bg-surface border border-hairline'
     : item.passed
-    ? 'text-success'
+    ? 'text-success bg-success/10 border border-success/30'
     : item.severity === 'critical'
-    ? 'text-danger'
-    : 'text-primary'
+    ? 'text-danger bg-danger/10 border border-danger/35'
+    : 'text-primary bg-primary/10 border border-primary/35'
+
+  const isFailedCore = !item.passed && !isSlop
+  const containerClass = isFailedCore
+    ? `bg-card border border-hairline border-l-2 rounded-xs p-5 ${
+        item.severity === 'critical' ? 'border-l-danger' : 'border-l-primary'
+      }`
+    : 'py-5'
 
   return (
-    <article className="py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-      <div className="flex flex-col gap-2 max-w-xl">
-        <div className="flex items-center flex-wrap gap-3">
-          <span className={`font-mono text-[13px] font-medium shrink-0 ${badgeClass}`}>
+    <article className={`${containerClass} flex flex-col sm:flex-row sm:items-center justify-between gap-6`}>
+      <div className="flex flex-col gap-2.5 max-w-xl">
+        <div className="flex items-center flex-wrap gap-2.5">
+          <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-xs shrink-0 ${badgeClass}`}>
             {badgeText}
           </span>
           <span className="font-mono text-xs text-on-surface-dim">{item.code}</span>
@@ -68,15 +75,19 @@ function FindingRow({
             {item.title}
           </h3>
         </div>
-        <p className="font-body text-sm text-on-surface-muted keep-all leading-relaxed">
+        <p
+          className={`font-body text-sm keep-all leading-relaxed ${
+            isFailedCore ? 'text-on-surface/90 font-medium' : 'text-on-surface-muted'
+          }`}
+        >
           {vibePlain && !item.passed && VIBE_WHY[item.code] ? VIBE_WHY[item.code] : item.detail}
         </p>
         {vibePlain && !item.passed && VIBE_WHY[item.code] && (
-          <p className="font-mono text-xs text-on-surface-dim keep-all">{item.detail}</p>
+          <p className="font-mono text-xs text-on-surface-muted/80 keep-all">{item.detail}</p>
         )}
         {item.evidence_selector && (
-          <div className="pt-1">
-            <code className="font-mono text-[13px] text-on-surface-dim bg-card border border-hairline px-2 py-1 rounded-xs inline-block max-w-full overflow-x-auto">
+          <div className="pt-0.5">
+            <code className="font-mono text-[13px] text-on-surface-dim bg-surface border border-hairline px-2 py-1 rounded-xs inline-block max-w-full overflow-x-auto">
               {item.evidence_selector}
             </code>
           </div>
@@ -87,7 +98,7 @@ function FindingRow({
         <button
           type="button"
           onClick={() => onZoom(item.screenshot_b64!)}
-          className="w-full sm:w-44 shrink-0 border border-hairline rounded-xs overflow-hidden bg-card cursor-pointer hover:border-primary transition-colors text-left"
+          className="w-full sm:w-44 shrink-0 border border-hairline rounded-xs overflow-hidden bg-surface cursor-pointer hover:border-primary transition-colors text-left"
           title="증거 스크린샷 확대"
         >
           <img
@@ -176,9 +187,9 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
       </div>
 
       {mode === 'vibe' ? (
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-col">
-            <div className="flex items-center justify-between pb-2">
+        <div className="flex flex-col gap-8">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
               <h2 className="font-headline text-base font-bold text-on-surface keep-all tabular-nums">
                 {failedItems.length > 0
                   ? `지금 고쳐야 할 결함 ${failedItems.length}건`
@@ -187,7 +198,7 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
             </div>
 
             {failedItems.length > 0 && (
-              <div className="flex flex-col divide-y divide-hairline border-t border-hairline">
+              <div className="flex flex-col gap-3">
                 {failedItems.map((item) => (
                   <FindingRow key={item.code} item={item} isSlop={false} vibePlain onZoom={setZoomShot} />
                 ))}
@@ -195,31 +206,54 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-hairline">
-            <button
-              type="button"
-              onClick={() => setShowPassed((v) => !v)}
-              className="min-h-[40px] font-body text-sm text-on-surface-muted hover:text-on-surface cursor-pointer keep-all tabular-nums underline underline-offset-4"
-            >
-              {showPassed ? `통과한 항목 ${passedItems.length}건 접기` : `통과한 항목 ${passedItems.length}건 보기`}
-            </button>
+          <div className="flex flex-col gap-3 pt-4 border-t border-hairline">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <h3 className="font-headline text-sm font-bold text-on-surface-muted keep-all tabular-nums">
+                  통과한 항목 {passedItems.length}건
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowPassed((v) => !v)}
+                  className="font-mono text-xs text-on-surface-dim hover:text-on-surface cursor-pointer underline underline-offset-4"
+                >
+                  {showPassed ? '상세 접기' : '상세 보기'}
+                </button>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setShowSlop((v) => !v)}
-              className="min-h-[40px] font-body text-sm text-on-surface-muted hover:text-on-surface cursor-pointer keep-all tabular-nums underline underline-offset-4"
-            >
-              {showSlop ? `AI 티 참고 (${slopScore}%) 접기` : `AI 티 참고 (${slopScore}%) 보기`}
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setShowSlop((v) => !v)}
+                className="font-body text-xs text-on-surface-muted hover:text-on-surface cursor-pointer keep-all tabular-nums underline underline-offset-4"
+              >
+                {showSlop ? `AI 티 참고 (${slopScore}%) 접기` : `AI 티 참고 (${slopScore}%) 보기`}
+              </button>
+            </div>
 
-          {showPassed && (
-            <div className="flex flex-col divide-y divide-hairline border-t border-hairline">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
               {passedItems.map((item) => (
-                <FindingRow key={item.code} item={item} isSlop={false} onZoom={setZoomShot} />
+                <div
+                  key={item.code}
+                  className="flex items-center gap-2 bg-card/50 border border-hairline/70 px-3 py-2 rounded-xs"
+                >
+                  <span className="font-mono text-xs font-bold text-success shrink-0" aria-hidden="true">
+                    ✓
+                  </span>
+                  <span className="font-body text-xs text-on-surface-muted keep-all truncate">
+                    {item.title}
+                  </span>
+                </div>
               ))}
             </div>
-          )}
+
+            {showPassed && (
+              <div className="flex flex-col divide-y divide-hairline border-t border-hairline mt-2">
+                {passedItems.map((item) => (
+                  <FindingRow key={item.code} item={item} isSlop={false} onZoom={setZoomShot} />
+                ))}
+              </div>
+            )}
+          </div>
 
           {showSlop && (
             <div className="flex flex-col divide-y divide-hairline border-t border-hairline">

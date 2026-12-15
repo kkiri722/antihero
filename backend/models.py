@@ -35,6 +35,7 @@ class Verdict(BaseModel):
     slop_score: int = Field(ge=0, le=100)
     survival_score: int = Field(default=100, ge=0, le=100)
     top_percent: int = Field(default=1, ge=1, le=99)
+    site_profile: Optional[str] = None
     estimated_waste_per_1k_visitors: WasteEstimate
     key_stats: list[KeyStat] = Field(default_factory=list)
 
