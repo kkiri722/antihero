@@ -8,6 +8,7 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
     metrics = await page.evaluate(
         """() => {
             const els = Array.from(document.querySelectorAll('body *')).slice(0, 600);
+            const vw = window.innerWidth;
             let cardCandidates = 0;
             let overRounded = 0;
             let deepNestedCards = 0;
@@ -18,12 +19,29 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
             let numTotal = 0;
             let numMissingTabular = 0;
 
-            const isCardLike = (el, st) => {
-                if (el.tagName === 'BODY' || el.tagName === 'HTML') return false;
+            const nonCardTags = new Set(['BODY', 'HTML', 'BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA', 'NAV', 'HEADER', 'FOOTER', 'MAIN']);
+            const isCardLike = (el, st, r) => {
+                if (nonCardTags.has(el.tagName)) return false;
+                if (r.width > vw * 0.90) return false;
                 const hasBorder = parseFloat(st.borderTopWidth) > 0;
                 const hasBg = st.backgroundColor && st.backgroundColor !== 'rgba(0, 0, 0, 0)' && st.backgroundColor !== 'transparent';
-                const r = el.getBoundingClientRect();
                 return (hasBorder || hasBg) && r.width >= 100 && r.height >= 40;
+            };
+
+            const hasPurpleGradient = (bgImg) => {
+                if (!/gradient/i.test(bgImg)) return false;
+                // Legacy rgb()/rgba() check
+                for (const m of bgImg.matchAll(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/g)) {
+                    const r = +m[1], g = +m[2], b = +m[3];
+                    if (b > 140 && b > g + 30 && r >= 60) return true;
+                }
+                // Tailwind v4 / modern CSS oklch(L C H) check: indigo/violet/purple hue 250..315deg
+                for (const m of bgImg.matchAll(/oklch\\(([\\d.%]+)\\s+([\\d.]+)\\s+([\\d.]+)/gi)) {
+                    const c = parseFloat(m[2]);
+                    const h = parseFloat(m[3]);
+                    if (c >= 0.08 && h >= 250 && h <= 315) return true;
+                }
+                return false;
             };
 
             for (const el of els) {
@@ -32,22 +50,23 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
                 const rect = el.getBoundingClientRect();
                 if (rect.width === 0 || rect.height === 0) continue;
 
-                // SL-01: >=16px radius & >=3 nested card containers
-                if (isCardLike(el, st)) {
+                // SL-01: >=20px radius cards & >=3 nested visual cards
+                if (isCardLike(el, st, rect)) {
                     cardCandidates++;
                     const rad = parseFloat(st.borderTopLeftRadius || '0');
-                    if (rad >= 16) overRounded++;
+                    if (rad >= 20) overRounded++;
 
                     let depth = 0;
                     let p = el.parentElement;
                     while (p && p.tagName !== 'BODY') {
-                        if (isCardLike(p, window.getComputedStyle(p))) depth++;
+                        const pst = window.getComputedStyle(p);
+                        if (isCardLike(p, pst, p.getBoundingClientRect())) depth++;
                         p = p.parentElement;
                     }
                     if (depth >= 2) deepNestedCards++;
                 }
 
-                // SL-02: emoji pills & purple/indigo gradients
+                // SL-02: emoji pills & purple/indigo gradients (including text gradients)
                 const directText = Array.from(el.childNodes)
                     .filter(n => n.nodeType === 3)
                     .map(n => n.textContent || '')
@@ -55,24 +74,29 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
                 if (/[✨🚀⚡🔥]/.test(directText) && rect.height <= 48 && rect.width <= 320) {
                     emojiPills++;
                 }
-                const bgImg = st.backgroundImage || '';
-                if (/gradient/i.test(bgImg)) {
-                    // Check typical indigo/purple/violet RGB ranges in computed gradient string
-                    const rgbMatches = [...bgImg.matchAll(/rgb\\((\\d+),\\s*(\\d+),\\s*(\\d+)/g)];
-                    const hasPurple = rgbMatches.some(m => {
-                        const r = +m[1], g = +m[2], b = +m[3];
-                        return b > 140 && b > g + 30 && r >= 60;
-                    });
-                    if (hasPurple) purpleGradients++;
+                if (hasPurpleGradient(st.backgroundImage || '')) {
+                    purpleGradients++;
                 }
 
-                // SL-03: Korean word-break: keep-all & numeric tabular-nums
-                if (/[가-힣]/.test(directText.trim())) {
+                // SL-03: multi-word Korean sentences missing keep-all & tabular KPIs/currency/tables
+                const trimmed = directText.trim();
+                const isSentenceEl = /^(H[1-6]|P|LI|DD|BLOCKQUOTE)$/.test(el.tagName);
+                if (
+                    isSentenceEl &&
+                    /[가-힣]/.test(trimmed) &&
+                    trimmed.length >= 12 &&
+                    /\\s/.test(trimmed) &&
+                    st.whiteSpace !== 'nowrap'
+                ) {
                     koTotal++;
                     if (st.wordBreak !== 'keep-all') koMissingKeepAll++;
                 }
-                const trimmed = directText.trim();
-                if (/^[+\\-]?[\\d,.]+(%|GB|MB|KB|회|건|초|s|ms)?$/i.test(trimmed) && trimmed.length <= 16) {
+
+                const isTableCell = el.tagName === 'TD' || el.tagName === 'TH';
+                const hasUnitOrCurrency = /(원|\\$|₩|%|GB|MB|KB|회|건|ms)/.test(trimmed);
+                const isNumericToken = /^[+\\-]?[\\d,.]+(%|GB|MB|KB|원|회|건|ms)?$/i.test(trimmed) && trimmed.length <= 16;
+                const isStandaloneYearOrStep = /^(19|20)\\d{2}$/.test(trimmed) || /^\\d$/.test(trimmed);
+                if (isNumericToken && !isStandaloneYearOrStep && (isTableCell || hasUnitOrCurrency)) {
                     numTotal++;
                     if (!st.fontVariantNumeric.includes('tabular-nums')) numMissingTabular++;
                 }
@@ -87,9 +111,9 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
         }"""
     )
 
-    # SL-01 score (0..34)
+    # SL-01 score (0..34) [추정]
     round_ratio = (metrics["overRounded"] / metrics["cardCandidates"]) if metrics["cardCandidates"] else 0.0
-    sl01_score = min(34, int(round_ratio * 22) + min(12, metrics["deepNestedCards"] * 6))
+    sl01_score = min(34, int(round_ratio * 18) + min(16, metrics["deepNestedCards"] * 6))
     sl01_passed = sl01_score < 12
     f1 = CheckFinding(
         code="SL-01",
@@ -97,15 +121,15 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
         severity="info",
         title="과잉 굴곡 & 박스 중첩",
         detail=(
-            f"16px 이상 둥근 박스 {metrics['overRounded']}/{metrics['cardCandidates']}개, "
-            f"3중 이상 중첩 컨테이너 {metrics['deepNestedCards']}건 감지."
+            f"20px 이상 둥근 카드 {metrics['overRounded']}/{metrics['cardCandidates']}개, "
+            f"3중 이상 중첩 카드 {metrics['deepNestedCards']}건 감지."
         ),
         evidence_selector="[class*='rounded-2xl'], [class*='rounded-3xl']" if not sl01_passed else None,
     )
 
-    # SL-02 score (0..33)
+    # SL-02 score (0..33) — allow up to 1 standalone emoji badge (<= 9) [추정]
     sl02_score = min(33, metrics["emojiPills"] * 9 + metrics["purpleGradients"] * 12)
-    sl02_passed = sl02_score == 0
+    sl02_passed = sl02_score <= 9
     f2 = CheckFinding(
         code="SL-02",
         passed=sl02_passed,
@@ -113,7 +137,7 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
         title="AI 클리셰 장식 밀도",
         detail=(
             f"✨·🚀 이모지 알약 배지 {metrics['emojiPills']}개, "
-            f"보라·인디고 그라데이션 {metrics['purpleGradients']}건 감지."
+            f"보라·인디고 그라데이션(RGB/OKLCH) {metrics['purpleGradients']}건 감지."
         ),
         evidence_selector="[class*='gradient']" if metrics["purpleGradients"] else None,
     )
@@ -129,8 +153,8 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
         severity="info",
         title="한글·숫자 타이포 누락",
         detail=(
-            f"한글 keep-all 미적용 {metrics['koMissingKeepAll']}/{metrics['koTotal']}건, "
-            f"숫자 tabular-nums 미적용 {metrics['numMissingTabular']}/{metrics['numTotal']}건."
+            f"한글 문장 keep-all 미적용 {metrics['koMissingKeepAll']}/{metrics['koTotal']}건, "
+            f"지표 숫자 tabular-nums 미적용 {metrics['numMissingTabular']}/{metrics['numTotal']}건."
         ),
         evidence_selector="h1, p" if not sl03_passed else None,
     )

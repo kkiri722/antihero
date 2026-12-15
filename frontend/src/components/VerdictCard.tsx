@@ -1,9 +1,10 @@
-import type { ModulesResult, Verdict } from '../types/scan'
+import type { KeyStat, ModulesResult, Verdict } from '../types/scan'
 
 interface VerdictCardProps {
   targetUrl: string
   verdict: Verdict
   modules: ModulesResult
+  prevTopPercent?: number | null
 }
 
 const GRADE_LABEL: Record<
@@ -30,98 +31,199 @@ const GRADE_LABEL: Record<
   },
 }
 
-export function downloadVerdictPng(targetUrl: string, verdict: Verdict, modules: ModulesResult) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 1200
-  canvas.height = 630
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
+const TONE_CLASS: Record<KeyStat['tone'], string> = {
+  danger: 'text-danger',
+  warn: 'text-primary',
+  muted: 'text-on-surface',
+}
 
-  ctx.fillStyle = '#080808'
-  ctx.fillRect(0, 0, 1200, 630)
-  ctx.fillStyle = '#0E0E10'
-  ctx.fillRect(48, 48, 1104, 534)
-  ctx.strokeStyle = '#1F1F23'
-  ctx.lineWidth = 2
-  ctx.strokeRect(48, 48, 1104, 534)
+const TONE_HEX: Record<KeyStat['tone'], string> = {
+  danger: '#E63946',
+  warn: '#F5C542',
+  muted: '#F4F4F5',
+}
 
-  const gradeMeta = GRADE_LABEL[verdict.grade]
+function getStats(verdict: Verdict, modules: ModulesResult): KeyStat[] {
+  if (verdict.key_stats && verdict.key_stats.length > 0) {
+    return verdict.key_stats
+  }
   const criticalCount = [...modules.crash, ...modules.leak, ...modules.bounce].filter(
     (f) => !f.passed && f.severity === 'critical'
   ).length
+  return [
+    { label: '치명 결함', value: `${criticalCount}건`, tone: criticalCount > 0 ? 'danger' : 'muted' },
+    {
+      label: '방문자 1,000명당 초과 API',
+      value: `+${verdict.estimated_waste_per_1k_visitors.extra_api_calls.toLocaleString()}회`,
+      tone: 'muted',
+    },
+    {
+      label: '방문자 1,000명당 트래픽 낭비',
+      value: `${verdict.estimated_waste_per_1k_visitors.wasted_bandwidth_gb}GB`,
+      tone: 'muted',
+    },
+  ]
+}
 
-  ctx.fillStyle = '#9CA3AF'
-  ctx.font = 'bold 20px "Space Grotesk", sans-serif'
-  ctx.fillText('anti-hero // 살생부', 96, 108)
-
-  ctx.fillStyle = '#787882'
-  ctx.font = '18px "JetBrains Mono", monospace'
-  ctx.fillText(targetUrl, 96, 144)
-
-  ctx.fillStyle = gradeMeta.hex
-  ctx.font = 'bold 24px "JetBrains Mono", monospace'
-  ctx.fillText(gradeMeta.text, 96, 224)
-
-  ctx.fillStyle = '#F4F4F5'
-  ctx.font = 'bold 34px "Noto Sans KR", sans-serif'
-  const words = verdict.headline.split(' ')
+function _drawWrappedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  startY: number,
+  maxWidth: number,
+  lineHeight: number,
+  maxLines = 3
+) {
+  const words = text.split(' ')
   let line = ''
-  let y = 282
+  let y = startY
+  let count = 0
   for (const w of words) {
     const test = line ? `${line} ${w}` : w
-    if (ctx.measureText(test).width > 620) {
-      ctx.fillText(line, 96, y)
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, x, y)
+      count++
+      if (count >= maxLines - 1) {
+        line = w
+        y += lineHeight
+        break
+      }
       line = w
-      y += 46
+      y += lineHeight
     } else {
       line = test
     }
   }
-  if (line) ctx.fillText(line, 96, y)
-
-  ctx.strokeStyle = '#1F1F23'
-  ctx.beginPath()
-  ctx.moveTo(760, 180)
-  ctx.lineTo(760, 440)
-  ctx.stroke()
-
-  ctx.fillStyle = criticalCount > 0 ? '#E63946' : '#F4F4F5'
-  ctx.font = 'bold 22px "Noto Sans KR", sans-serif'
-  ctx.fillText(`치명 결함 ${criticalCount}건`, 800, 235)
-
-  ctx.fillStyle = '#F4F4F5'
-  ctx.fillText(
-    `방문자 1,000명당 초과 API +${verdict.estimated_waste_per_1k_visitors.extra_api_calls.toLocaleString()}회`,
-    800,
-    300
-  )
-  ctx.fillText(
-    `방문자 1,000명당 트래픽 낭비 ${verdict.estimated_waste_per_1k_visitors.wasted_bandwidth_gb}GB`,
-    800,
-    365
-  )
-
-  ctx.strokeStyle = '#1F1F23'
-  ctx.beginPath()
-  ctx.moveTo(96, 490)
-  ctx.lineTo(1104, 490)
-  ctx.stroke()
-
-  ctx.fillStyle = '#9CA3AF'
-  ctx.font = '18px "Noto Sans KR", sans-serif'
-  ctx.fillText(`AI 티 지수 ${verdict.slop_score}% · 생존 등급과는 무관한 참고치`, 96, 536)
-
-  const link = document.createElement('a')
-  link.download = 'anti-hero-verdict.png'
-  link.href = canvas.toDataURL('image/png')
-  link.click()
+  if (line) ctx.fillText(line, x, y)
 }
 
-export function VerdictCard({ targetUrl, verdict, modules }: VerdictCardProps) {
+function _loadOptionalImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => resolve(null)
+    img.src = src
+  })
+}
+
+export function downloadVerdictPng(
+  targetUrl: string,
+  verdict: Verdict,
+  modules: ModulesResult,
+  prevTopPercent?: number | null
+) {
+  const renderAndSave = (mascotImg: HTMLImageElement | null, logoImg: HTMLImageElement | null) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1200
+    canvas.height = 630
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    ctx.fillStyle = '#080808'
+    ctx.fillRect(0, 0, 1200, 630)
+    ctx.fillStyle = '#0E0E10'
+    ctx.fillRect(48, 48, 1104, 534)
+    ctx.strokeStyle = '#1F1F23'
+    ctx.lineWidth = 2
+    ctx.strokeRect(48, 48, 1104, 534)
+
+    const gradeMeta = GRADE_LABEL[verdict.grade]
+    const stats = getStats(verdict, modules)
+
+    if (logoImg) {
+      const box = 44
+      const scale = Math.min(box / logoImg.width, box / logoImg.height)
+      const dw = logoImg.width * scale
+      const dh = logoImg.height * scale
+      ctx.drawImage(logoImg, 96 + (box - dw) / 2, 78 + (box - dh) / 2, dw, dh)
+    }
+
+    ctx.fillStyle = '#9CA3AF'
+    ctx.font = 'bold 20px "Space Grotesk", sans-serif'
+    ctx.fillText('anti-hero // 살생부', logoImg ? 152 : 96, 108)
+
+    if (typeof verdict.top_percent === 'number') {
+      const scorePart = typeof verdict.survival_score === 'number' ? ` · ${verdict.survival_score}점` : ''
+      const deltaPart =
+        prevTopPercent != null && prevTopPercent !== verdict.top_percent
+          ? ` (직전 ${prevTopPercent}%)`
+          : ''
+      ctx.fillStyle = gradeMeta.hex
+      ctx.font = 'bold 24px "JetBrains Mono", monospace'
+      ctx.textAlign = 'right'
+      ctx.fillText(`상위 ${verdict.top_percent}%${scorePart}${deltaPart}`, 1104, 108)
+      ctx.textAlign = 'left'
+    }
+
+    ctx.fillStyle = '#787882'
+    ctx.font = '18px "JetBrains Mono", monospace'
+    ctx.fillText(targetUrl, 96, 144)
+
+    const textX = mascotImg ? 286 : 96
+    const maxHeadlineWidth = mascotImg ? 440 : 620
+    if (mascotImg) {
+      const boxW = 160
+      const boxH = 200
+      const scale = Math.min(boxW / mascotImg.width, boxH / mascotImg.height)
+      const dw = mascotImg.width * scale
+      const dh = mascotImg.height * scale
+      ctx.drawImage(mascotImg, 96 + (boxW - dw) / 2, 204 + (boxH - dh) / 2, dw, dh)
+    }
+
+    ctx.fillStyle = gradeMeta.hex
+    ctx.font = 'bold 24px "JetBrains Mono", monospace'
+    ctx.fillText(gradeMeta.text, textX, 224)
+
+    ctx.fillStyle = '#F4F4F5'
+    ctx.font = 'bold 32px "Noto Sans KR", sans-serif'
+    _drawWrappedText(ctx, verdict.headline, textX, 280, maxHeadlineWidth, 44, 3)
+
+    ctx.strokeStyle = '#1F1F23'
+    ctx.beginPath()
+    ctx.moveTo(760, 180)
+    ctx.lineTo(760, 440)
+    ctx.stroke()
+
+    stats.forEach((stat, idx) => {
+      const sy = 222 + idx * 80
+      ctx.fillStyle = '#9CA3AF'
+      ctx.font = '15px "Noto Sans KR", sans-serif'
+      ctx.fillText(stat.label, 800, sy)
+
+      ctx.fillStyle = TONE_HEX[stat.tone]
+      ctx.font = 'bold 20px "Noto Sans KR", sans-serif'
+      _drawWrappedText(ctx, stat.value, 800, sy + 27, 320, 26, 2)
+    })
+
+    ctx.strokeStyle = '#1F1F23'
+    ctx.beginPath()
+    ctx.moveTo(96, 490)
+    ctx.lineTo(1104, 490)
+    ctx.stroke()
+
+    ctx.fillStyle = '#9CA3AF'
+    ctx.font = '18px "Noto Sans KR", sans-serif'
+    ctx.fillText(`AI 티 지수 ${verdict.slop_score}% · 생존 등급과는 무관한 참고치`, 96, 536)
+
+    const link = document.createElement('a')
+    link.download = 'anti-hero-verdict.png'
+    link.href = canvas.toDataURL('image/png')
+    link.click()
+  }
+
+  void Promise.all([
+    _loadOptionalImage('/mascot/antihero-404.png'),
+    _loadOptionalImage('/logo.png'),
+  ]).then(([mascotImg, logoImg]) => renderAndSave(mascotImg, logoImg))
+}
+
+export function VerdictCard({ targetUrl, verdict, modules, prevTopPercent }: VerdictCardProps) {
   const gradeMeta = GRADE_LABEL[verdict.grade]
-  const allCore = [...modules.crash, ...modules.leak, ...modules.bounce]
-  const criticalCount = allCore.filter((f) => !f.passed && f.severity === 'critical').length
+  const stats = getStats(verdict, modules)
   const filledSegments = Math.round((verdict.slop_score / 100) * 10)
+  const hasRank = typeof verdict.top_percent === 'number'
+  const hasDelta = hasRank && prevTopPercent != null && prevTopPercent !== verdict.top_percent
+  const improved = hasDelta && verdict.top_percent! < prevTopPercent!
 
   return (
     <section
@@ -138,9 +240,28 @@ export function VerdictCard({ targetUrl, verdict, modules }: VerdictCardProps) {
             />
           </div>
           <div className="flex flex-col gap-2">
-            <span className={`font-mono text-[13px] font-bold tracking-wide tabular-nums ${gradeMeta.colorClass}`}>
-              {gradeMeta.text}
-            </span>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span className={`font-mono text-[13px] font-bold tracking-wide tabular-nums ${gradeMeta.colorClass}`}>
+                {gradeMeta.text}
+              </span>
+              {hasRank && (
+                <span className="inline-flex items-baseline gap-1.5 font-mono text-[13px] tabular-nums px-2 py-0.5 rounded-xs border border-hairline bg-surface/60">
+                  <strong className={`font-bold ${gradeMeta.colorClass}`}>상위 {verdict.top_percent}%</strong>
+                  {typeof verdict.survival_score === 'number' && (
+                    <span className="text-on-surface-muted text-xs">{verdict.survival_score}점</span>
+                  )}
+                </span>
+              )}
+              {hasDelta && (
+                <span
+                  className={`font-mono text-xs font-semibold tabular-nums ${
+                    improved ? 'text-success' : 'text-danger'
+                  }`}
+                >
+                  상위 {prevTopPercent}% → {verdict.top_percent}%
+                </span>
+              )}
+            </div>
             <h1 className="font-headline text-2xl sm:text-[28px] sm:leading-[38px] font-bold text-on-surface keep-all text-balance tracking-tight">
               {verdict.headline}
             </h1>
@@ -151,19 +272,18 @@ export function VerdictCard({ targetUrl, verdict, modules }: VerdictCardProps) {
         </div>
 
         <div className="flex flex-col gap-4 md:border-l md:border-hairline md:pl-8">
-          <span
-            className={`font-body text-[15px] font-semibold tabular-nums keep-all ${
-              criticalCount > 0 ? 'text-danger' : 'text-on-surface'
-            }`}
-          >
-            치명 결함 {criticalCount}건
-          </span>
-          <span className="font-body text-[15px] font-semibold text-on-surface tabular-nums keep-all">
-            방문자 1,000명당 초과 API +{verdict.estimated_waste_per_1k_visitors.extra_api_calls.toLocaleString()}회
-          </span>
-          <span className="font-body text-[15px] font-semibold text-on-surface tabular-nums keep-all">
-            방문자 1,000명당 트래픽 낭비 {verdict.estimated_waste_per_1k_visitors.wasted_bandwidth_gb}GB
-          </span>
+          {stats.map((stat) => (
+            <div key={stat.label} className="flex flex-col gap-0.5">
+              <span className="font-body text-[13px] text-on-surface-muted keep-all">
+                {stat.label}
+              </span>
+              <span
+                className={`font-body text-[15px] font-semibold tabular-nums keep-all ${TONE_CLASS[stat.tone]}`}
+              >
+                {stat.value}
+              </span>
+            </div>
+          ))}
         </div>
       </div>
 

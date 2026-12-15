@@ -43,9 +43,11 @@ export function ScanStage({ targetUrl }: ScanStageProps) {
   return (
     <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-6 sm:px-8">
       <header className="w-full pt-6 pb-4 flex items-center justify-start">
-        <span className="font-display text-base font-bold text-on-surface tracking-tight">
-          anti-hero
-        </span>
+        <img
+          src="/logo.png"
+          alt="anti-hero"
+          className="h-12 sm:h-14 w-auto object-contain select-none"
+        />
       </header>
 
       <main className="flex-1 flex flex-col items-center justify-center py-6">

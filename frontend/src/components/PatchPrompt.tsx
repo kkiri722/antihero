@@ -1,16 +1,26 @@
 import { useState } from 'react'
-import type { HeroTurn } from '../types/scan'
+import type { CheckFinding, HeroTurn } from '../types/scan'
 
 interface PatchPromptProps {
   heroTurn: HeroTurn
+  slopItems?: CheckFinding[]
 }
 
-export function PatchPrompt({ heroTurn }: PatchPromptProps) {
+export function PatchPrompt({ heroTurn, slopItems = [] }: PatchPromptProps) {
   const [copied, setCopied] = useState(false)
+  const [includeSlop, setIncludeSlop] = useState(false)
+
+  const failedSlop = slopItems.filter((s) => !s.passed)
+  const effectivePrompt =
+    includeSlop && failedSlop.length > 0
+      ? `${heroTurn.agent_fix_prompt}\n\n[선택 개선 — AI 티 참고]\n${failedSlop
+          .map((s) => `- [${s.code}] ${s.title}: ${s.detail}`)
+          .join('\n')}`
+      : heroTurn.agent_fix_prompt
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(heroTurn.agent_fix_prompt)
+      await navigator.clipboard.writeText(effectivePrompt)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1800)
     } catch {
@@ -44,20 +54,33 @@ export function PatchPrompt({ heroTurn }: PatchPromptProps) {
       </ul>
 
       <div className="w-full bg-code-surface border border-hairline rounded-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-4 bg-card">
+        <div className="px-4 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-4 bg-card">
           <span className="font-body text-sm text-on-surface-muted keep-all">
             AI 코딩 에이전트 수정 프롬프트 — Cursor / Antigravity / Claude Code에 바로 붙여넣기
           </span>
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="min-h-[36px] bg-primary text-on-primary px-4 py-1 rounded-xs font-headline text-[13px] font-bold hover:bg-on-surface hover:text-surface transition-colors cursor-pointer shrink-0 keep-all"
-          >
-            {copied ? '복사됨' : '프롬프트 복사'}
-          </button>
+          <div className="flex items-center gap-4 shrink-0">
+            {failedSlop.length > 0 && (
+              <label className="inline-flex items-center gap-2 font-body text-xs text-on-surface-muted cursor-pointer select-none keep-all">
+                <input
+                  type="checkbox"
+                  checked={includeSlop}
+                  onChange={(e) => setIncludeSlop(e.target.checked)}
+                  className="accent-primary cursor-pointer"
+                />
+                AI 티 개선 포함
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="min-h-[36px] bg-primary text-on-primary px-4 py-1 rounded-xs font-headline text-[13px] font-bold hover:bg-on-surface hover:text-surface transition-colors cursor-pointer shrink-0 keep-all"
+            >
+              {copied ? '복사됨' : '프롬프트 복사'}
+            </button>
+          </div>
         </div>
         <pre className="p-4 font-mono text-[13px] text-on-surface overflow-x-auto leading-relaxed whitespace-pre-wrap">
-          {heroTurn.agent_fix_prompt}
+          {effectivePrompt}
         </pre>
       </div>
     </section>

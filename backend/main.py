@@ -70,12 +70,12 @@ async def scan_site(req: ScanRequest, request: Request):
         base_url = f"http://127.0.0.1:{port}"
         internal_url = f"{base_url}/demo-target"
         async with SCAN_SEMAPHORE:
-            modules, verdict, elapsed, intercepted_writes = await run_one_pass_scan(
+            modules, verdict, elapsed, intercepted_writes, detected_stack = await run_one_pass_scan(
                 internal_url,
                 allow_internal_demo=True,
                 demo_origin=base_url,
             )
-        hero = await generate_hero_turn(DEMO_DISPLAY_URL, verdict, modules)
+        hero = await generate_hero_turn(DEMO_DISPLAY_URL, verdict, modules, detected_stack=detected_stack)
         return ScanResponse(
             status="completed",
             target_url=DEMO_DISPLAY_URL,
@@ -83,6 +83,7 @@ async def scan_site(req: ScanRequest, request: Request):
             cached=False,
             duration_sec=elapsed,
             intercepted_writes_count=intercepted_writes,
+            detected_stack=detected_stack,
             verdict=verdict,
             modules=modules,
             hero_turn=hero,
@@ -113,11 +114,11 @@ async def scan_site(req: ScanRequest, request: Request):
 
     try:
         async with SCAN_SEMAPHORE:
-            modules, verdict, elapsed, intercepted_writes = await run_one_pass_scan(
+            modules, verdict, elapsed, intercepted_writes, detected_stack = await run_one_pass_scan(
                 guard.normalized_url,
                 allow_internal_demo=False,
             )
-        hero = await generate_hero_turn(guard.normalized_url, verdict, modules)
+        hero = await generate_hero_turn(guard.normalized_url, verdict, modules, detected_stack=detected_stack)
         resp = ScanResponse(
             status="completed",
             target_url=guard.normalized_url,
@@ -125,6 +126,7 @@ async def scan_site(req: ScanRequest, request: Request):
             cached=False,
             duration_sec=elapsed,
             intercepted_writes_count=intercepted_writes,
+            detected_stack=detected_stack,
             verdict=verdict,
             modules=modules,
             hero_turn=hero,

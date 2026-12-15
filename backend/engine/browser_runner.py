@@ -1,18 +1,20 @@
 import asyncio
+import hashlib
 import time
 from dataclasses import dataclass, field
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from playwright.async_api import async_playwright
 
-from backend.engine import grader, mod_bounce, mod_crash, mod_leak, mod_slop
+from backend.engine import grader, mod_bounce, mod_crash, mod_functional, mod_leak, mod_slop
 from backend.guards.domain_guard import is_payment_domain, resolve_and_check_host
 from backend.models import CheckFinding, ModulesResult, Verdict
 
 MAX_SCAN_SEC = 15.0
 MAX_BYTES = 15 * 1024 * 1024
 MAX_JS_BUNDLES = 12
-MAX_JS_TEXT_BYTES = 512 * 1024
+MAX_JS_TEXT_BYTES = 2 * 1024 * 1024
+MAX_INLINE_BYTES = 512 * 1024
 
 
 @dataclass
@@ -25,10 +27,19 @@ class ScanContext:
     total_bytes: int = 0
     cap_reached: bool = False
     intercepted_writes: list[dict] = field(default_factory=list)
+    blocked_write_urls: set[str] = field(default_factory=set)
     api_requests: list[dict] = field(default_factory=list)
     responses: list[dict] = field(default_factory=list)
+    cdp_bytes_by_url: dict[str, int] = field(default_factory=dict)
     js_bundles: list[dict] = field(default_factory=list)
-    console_errors: list[str] = field(default_factory=list)
+    inline_scripts: list[str] = field(default_factory=list)
+    doc_headers: dict[str, str] = field(default_factory=dict)
+    same_origin_headers: list[dict[str, str]] = field(default_factory=list)
+    set_cookie_headers: list[str] = field(default_factory=list)
+    error_bodies: list[dict] = field(default_factory=list)
+    next_data_json: str = ""
+    detected_stack: list[str] = field(default_factory=list)
+    console_errors: list[dict] = field(default_factory=list)
     page_errors: list[str] = field(default_factory=list)
     _host_cache: dict[str, bool] = field(default_factory=dict)
 
@@ -36,9 +47,11 @@ class ScanContext:
         return max(0.0, self.deadline - time.monotonic())
 
 
-def _normalize_endpoint(url: str) -> str:
+def _normalize_endpoint(url: str, body_hash: str = "") -> str:
     p = urlparse(url)
-    return f"{p.scheme}://{p.netloc}{p.path}"
+    sorted_q = urlencode(sorted(parse_qsl(p.query, keep_blank_values=True)))
+    base = urlunparse((p.scheme, p.netloc, p.path, "", sorted_q, ""))
+    return f"{base}#{body_hash}" if body_hash else base
 
 
 def _origin(url: str) -> str:
@@ -46,11 +59,66 @@ def _origin(url: str) -> str:
     return f"{p.scheme}://{p.netloc}".lower()
 
 
+async def _detect_tech_stack(page, ctx: ScanContext) -> list[str]:
+    """Zero-dependency passive tech stack fingerprint."""
+    stack: list[str] = []
+    headers = ctx.doc_headers
+    if headers.get("x-vercel-id") or "vercel" in headers.get("server", "").lower():
+        stack.append("Vercel")
+    elif headers.get("x-nf-request-id") or "netlify" in headers.get("server", "").lower():
+        stack.append("Netlify")
+    if headers.get("cf-ray"):
+        stack.append("Cloudflare")
+
+    try:
+        dom_flags = await page.evaluate(
+            """() => {
+                const html = document.documentElement.outerHTML.slice(0, 60000);
+                const scripts = Array.from(document.querySelectorAll('script[src]')).map(s => s.src).join(' ');
+                const tw = Array.from(document.querySelectorAll('*')).slice(0, 80)
+                    .some(el => /\\b(flex|grid|px-|py-|bg-|text-)\\b/.test((el.className || '').toString()));
+                return {
+                    nextjs: Boolean(document.getElementById('__NEXT_DATA__')) || /\\/_next\\//.test(scripts + html),
+                    nuxt: Boolean(window.__NUXT__),
+                    astro: Boolean(document.querySelector('astro-island')),
+                    vite: /\\/@vite|assets\\/index-/.test(scripts),
+                    react: Boolean(document.getElementById('root') || document.getElementById('__next') || window.__REACT_DEVTOOLS_GLOBAL_HOOK__),
+                    tailwind: tw,
+                    supabase: /supabase\\.co/i.test(html + scripts),
+                    firebase: /firebaseapp\\.com|firebasejs/i.test(html + scripts),
+                    stripe: /js\\.stripe\\.com/i.test(scripts),
+                };
+            }"""
+        )
+        js_blob = "\n".join(b["text"][:40000] for b in ctx.js_bundles[:4])
+        if dom_flags.get("nextjs"):
+            stack.append("Next.js")
+        elif dom_flags.get("nuxt"):
+            stack.append("Nuxt")
+        elif dom_flags.get("astro"):
+            stack.append("Astro")
+        elif dom_flags.get("vite"):
+            stack.append("Vite")
+        if dom_flags.get("react") or "react" in js_blob.lower()[:10000]:
+            stack.append("React")
+        if dom_flags.get("tailwind"):
+            stack.append("Tailwind CSS")
+        if dom_flags.get("supabase") or "supabase.co" in js_blob:
+            stack.append("Supabase")
+        if dom_flags.get("firebase") or "firebaseConfig" in js_blob:
+            stack.append("Firebase")
+        if dom_flags.get("stripe"):
+            stack.append("Stripe")
+    except Exception:
+        pass
+    return list(dict.fromkeys(stack))
+
+
 async def _run_scan_inner(
     target_url: str,
     allow_internal_demo: bool = False,
     demo_origin: str = "",
-) -> tuple[ModulesResult, Verdict, float, int]:
+) -> tuple[ModulesResult, Verdict, float, int, list[str]]:
     ctx = ScanContext(
         target_url=target_url,
         allow_internal_demo=allow_internal_demo,
@@ -80,12 +148,20 @@ async def _run_scan_inner(
                 await route.continue_()
                 return
 
+            body_hash = ""
             if method in ("POST", "PUT", "DELETE", "PATCH"):
+                try:
+                    raw_body = req.post_data or ""
+                    if raw_body:
+                        body_hash = hashlib.sha256(raw_body.encode("utf-8", errors="ignore")).hexdigest()[:8]
+                except Exception:
+                    pass
+                ctx.blocked_write_urls.add(url)
                 ctx.intercepted_writes.append(
                     {
                         "method": method,
                         "url": url,
-                        "normalized_endpoint": _normalize_endpoint(url),
+                        "normalized_endpoint": _normalize_endpoint(url, body_hash),
                         "ts": time.monotonic(),
                         "reason": "write_method",
                     }
@@ -94,6 +170,7 @@ async def _run_scan_inner(
                 return
 
             if is_payment_domain(host):
+                ctx.blocked_write_urls.add(url)
                 ctx.intercepted_writes.append(
                     {
                         "method": method,
@@ -124,15 +201,74 @@ async def _run_scan_inner(
 
             await route.continue_()
 
-        await page.route("**/*", handle_route)
+        await context.route("**/*", handle_route)
+
+        # CDP wire transfer telemetry for LK-02 & MAX_BYTES enforcement
+        cdp_urls: dict[str, str] = {}
+        cdp_recv: dict[str, int] = {}
+        try:
+            cdp = await context.new_cdp_session(page)
+            await cdp.send("Network.enable")
+
+            def _on_req_will_send(ev):
+                redir = ev.get("redirectResponse")
+                if redir:
+                    rurl = redir.get("url", "")
+                    rlen = int(redir.get("encodedDataLength") or 0)
+                    if rurl and rlen > 0:
+                        ctx.cdp_bytes_by_url[rurl] = ctx.cdp_bytes_by_url.get(rurl, 0) + rlen
+                        ctx.total_bytes += rlen
+
+            def _on_resp_recv(ev):
+                rid = ev.get("requestId")
+                rurl = (ev.get("response") or {}).get("url")
+                if rid and rurl:
+                    cdp_urls[rid] = rurl
+
+            def _on_data_recv(ev):
+                rid = ev.get("requestId")
+                dlen = int(ev.get("encodedDataLength") or 0)
+                if rid and dlen > 0:
+                    cdp_recv[rid] = cdp_recv.get(rid, 0) + dlen
+                    ctx.total_bytes += dlen
+                    if ctx.total_bytes >= MAX_BYTES:
+                        ctx.cap_reached = True
+
+            def _on_loading_finished(ev):
+                rid = ev.get("requestId")
+                rurl = cdp_urls.get(rid)
+                total_len = int(ev.get("encodedDataLength") or 0)
+                streamed = cdp_recv.get(rid, 0)
+                best = max(total_len, streamed)
+                if rurl and best > 0:
+                    if best > streamed:
+                        ctx.total_bytes += best - streamed
+                    ctx.cdp_bytes_by_url[rurl] = max(ctx.cdp_bytes_by_url.get(rurl, 0), best)
+                    for r in ctx.responses:
+                        if r["url"] == rurl:
+                            r["size_bytes"] = max(r["size_bytes"], best)
+
+            cdp.on("Network.requestWillBeSent", _on_req_will_send)
+            cdp.on("Network.responseReceived", _on_resp_recv)
+            cdp.on("Network.dataReceived", _on_data_recv)
+            cdp.on("Network.loadingFinished", _on_loading_finished)
+        except Exception:
+            pass
 
         def on_request(req):
             if req.resource_type in ("fetch", "xhr") or "/api" in req.url or "/demo-api" in req.url:
+                body_hash = ""
+                try:
+                    raw_body = req.post_data or ""
+                    if raw_body:
+                        body_hash = hashlib.sha256(raw_body.encode("utf-8", errors="ignore")).hexdigest()[:8]
+                except Exception:
+                    pass
                 ctx.api_requests.append(
                     {
                         "method": req.method.upper(),
                         "url": req.url,
-                        "normalized_endpoint": _normalize_endpoint(req.url),
+                        "normalized_endpoint": _normalize_endpoint(req.url, body_hash),
                         "ts": time.monotonic(),
                         "resource_type": req.resource_type,
                     }
@@ -150,12 +286,49 @@ async def _run_scan_inner(
             except Exception:
                 pass
 
+        async def _capture_error_body(resp):
+            try:
+                if len(ctx.error_bodies) >= 6:
+                    return
+                ctype = resp.headers.get("content-type", "").lower()
+                if not any(t in ctype for t in ("text/", "json", "html", "xml")):
+                    return
+                body = (await resp.body())[:65536]
+                ctx.error_bodies.append(
+                    {"url": resp.url, "status": resp.status, "text": body.decode("utf-8", errors="ignore")}
+                )
+            except Exception:
+                pass
+
+        async def _capture_cookies(resp):
+            try:
+                if hasattr(resp, "header_values"):
+                    vals = await resp.header_values("set-cookie")
+                    ctx.set_cookie_headers.extend(vals)
+                elif resp.headers.get("set-cookie"):
+                    ctx.set_cookie_headers.append(resp.headers["set-cookie"])
+            except Exception:
+                pass
+
         def on_response(resp):
-            headers = resp.headers
+            headers = {k.lower(): v for k, v in resp.headers.items()}
             cl = headers.get("content-length")
-            size_bytes = int(cl) if cl and cl.isdigit() else 0
-            ctx.total_bytes += size_bytes
+            cl_bytes = int(cl) if cl and cl.isdigit() else 0
+            cdp_bytes = ctx.cdp_bytes_by_url.get(resp.url, 0)
+            size_bytes = max(cdp_bytes, cl_bytes)
+            if cdp_bytes == 0 and cl_bytes > 0:
+                ctx.total_bytes += cl_bytes
             rtype = resp.request.resource_type
+            same_orig = _origin(resp.url) == _origin(target_url)
+            if same_orig:
+                if rtype == "document" and not ctx.doc_headers:
+                    ctx.doc_headers = headers
+                ctx.same_origin_headers.append(headers)
+                if "set-cookie" in headers:
+                    js_tasks.append(asyncio.create_task(_capture_cookies(resp)))
+                if resp.status >= 400:
+                    js_tasks.append(asyncio.create_task(_capture_error_body(resp)))
+
             ctx.responses.append(
                 {
                     "url": resp.url,
@@ -163,21 +336,33 @@ async def _run_scan_inner(
                     "content_type": headers.get("content-type", ""),
                     "size_bytes": size_bytes,
                     "resource_type": rtype,
+                    "ts": time.monotonic(),
                 }
             )
             if rtype == "script" and resp.status < 400:
                 js_tasks.append(asyncio.create_task(_capture_js(resp)))
 
+        def on_console(msg):
+            if msg.type == "error":
+                loc_url = ""
+                try:
+                    loc_url = (msg.location or {}).get("url", "") or ""
+                except Exception:
+                    pass
+                ctx.console_errors.append({"text": msg.text, "url": loc_url})
+
         page.on("request", on_request)
         page.on("response", on_response)
-        page.on("console", lambda msg: ctx.console_errors.append(msg.text) if msg.type == "error" else None)
+        page.on("console", on_console)
         page.on("pageerror", lambda err: ctx.page_errors.append(str(err)))
 
         try:
             nav_ms = int(min(6.0, max(1.5, ctx.remaining())) * 1000)
             await page.goto(target_url, wait_until="domcontentloaded", timeout=nav_ms)
             try:
-                await page.wait_for_load_state("networkidle", timeout=int(min(1.8, max(0.3, ctx.remaining())) * 1000))
+                await page.wait_for_load_state(
+                    "networkidle", timeout=int(min(1.2, max(0.3, ctx.remaining())) * 1000)
+                )
             except Exception:
                 pass
             await asyncio.sleep(min(0.45, max(0.0, ctx.remaining())))
@@ -185,17 +370,65 @@ async def _run_scan_inner(
             if js_tasks:
                 await asyncio.gather(*js_tasks, return_exceptions=True)
 
+            try:
+                dom_capture = await page.evaluate(
+                    """() => ({
+                        inline: Array.from(document.querySelectorAll('script:not([src])'))
+                            .map(s => s.textContent || '')
+                            .filter(t => t.trim().length > 0),
+                        nextData: document.getElementById('__NEXT_DATA__')?.textContent || '',
+                        htmlExcerpt: (document.body?.innerText || '').slice(0, 65536),
+                    })"""
+                )
+                acc = 0
+                for s in dom_capture["inline"]:
+                    if acc + len(s) <= MAX_INLINE_BYTES:
+                        ctx.inline_scripts.append(s)
+                        acc += len(s)
+                ctx.next_data_json = (dom_capture.get("nextData") or "")[:MAX_INLINE_BYTES]
+                if dom_capture.get("htmlExcerpt"):
+                    ctx.error_bodies.append(
+                        {"url": target_url, "status": 200, "text": dom_capture["htmlExcerpt"]}
+                    )
+            except Exception:
+                pass
+
+            ctx.detected_stack = await _detect_tech_stack(page, ctx)
+
             # Non-destructive desktop checks
-            bn02 = await mod_bounce.check_bn02_popup(page)
+            bn02 = await mod_bounce.check_bn02_popup(page, threshold=0.35, label="데스크톱")
             slop_findings, slop_score = await mod_slop.run_slop_checks(page)
             cr03 = await mod_crash.check_cr03_assets_and_og(page, ctx)
+            cr04 = mod_crash.check_cr04_stack_traces(ctx)
             leak_findings, extra_api_calls, wasted_gb = await mod_leak.run_leak_checks(page, ctx)
+
+            # Happy-Path real functional check (before destructive CR-01/02)
+            if ctx.remaining() > 4.5:
+                cr05, mutated_dom = await mod_functional.check_cr05_happy_path(page, ctx)
+                if mutated_dom and ctx.remaining() > 2.5:
+                    try:
+                        await page.goto(
+                            target_url,
+                            wait_until="domcontentloaded",
+                            timeout=int(min(2.5, max(1.0, ctx.remaining())) * 1000),
+                        )
+                        await asyncio.sleep(0.25)
+                    except Exception:
+                        pass
+            else:
+                cr05 = CheckFinding(
+                    code="CR-05",
+                    passed=True,
+                    severity="warning",
+                    title="핵심 기능 실사용(Happy-Path)",
+                    detail="잔여 시간 부족으로 실사용 기능 검증을 생략했습니다.",
+                )
 
             # Destructive desktop checks
             cr01 = await mod_crash.check_cr01_rage_click(page, ctx)
             cr02 = await mod_crash.check_cr02_input_bomb(page, ctx)
 
-            # Mobile 390x844 clean check (fresh viewport reload so CR-02 input doesn't taint BN-01)
+            # Mobile 390x844 clean check
             if ctx.remaining() > 1.2:
                 await page.set_viewport_size({"width": 390, "height": 844})
                 try:
@@ -208,6 +441,10 @@ async def _run_scan_inner(
                 except Exception:
                     pass
                 bn01 = await mod_bounce.check_bn01_mobile(page)
+                if bn02.passed:
+                    mob_bn02 = await mod_bounce.check_bn02_popup(page, threshold=0.30, label="모바일")
+                    if not mob_bn02.passed:
+                        bn02 = mob_bn02
             else:
                 bn01 = CheckFinding(
                     code="BN-01",
@@ -217,18 +454,26 @@ async def _run_scan_inner(
                     detail="15초 하드 리밋으로 모바일 재검증을 생략했습니다.",
                 )
 
-            # Slow 3G check on a separate page within remaining budget
-            bn03 = await mod_bounce.check_bn03_slow_3g(context, target_url, ctx.remaining())
+            # Isolated cold-cache Slow 4G check
+            bn03 = await mod_bounce.check_bn03_slow_3g(browser, target_url, ctx.remaining(), handle_route)
 
             modules = ModulesResult(
-                crash=[cr01, cr02, cr03],
+                crash=[cr01, cr02, cr03, cr04, cr05],
                 leak=leak_findings,
                 bounce=[bn01, bn02, bn03],
                 slop=slop_findings,
             )
-            verdict = grader.compute_verdict(modules, slop_score, extra_api_calls, wasted_gb)
             elapsed = round(time.monotonic() - ctx.start_ts, 2)
-            return modules, verdict, elapsed, len(ctx.intercepted_writes)
+            verdict = grader.compute_verdict(
+                modules,
+                slop_score,
+                extra_api_calls,
+                wasted_gb,
+                seed=target_url,
+                duration_sec=elapsed,
+                intercepted_writes=len(ctx.intercepted_writes),
+            )
+            return modules, verdict, elapsed, len(ctx.intercepted_writes), ctx.detected_stack
         finally:
             await context.close()
             await browser.close()
@@ -248,5 +493,5 @@ async def run_one_pass_scan(
     target_url: str,
     allow_internal_demo: bool = False,
     demo_origin: str = "",
-) -> tuple[ModulesResult, Verdict, float, int]:
+) -> tuple[ModulesResult, Verdict, float, int, list[str]]:
     return await asyncio.to_thread(_scan_sync, target_url, allow_internal_demo, demo_origin)

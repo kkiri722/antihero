@@ -1,39 +1,57 @@
-from playwright.async_api import BrowserContext, Page
+from playwright.async_api import Browser, Page
 
 from backend.engine.mod_crash import take_evidence_b64
 from backend.models import CheckFinding
 
 
-async def check_bn02_popup(page: Page) -> CheckFinding:
-    """BN-02: Detect fixed/sticky modal or banner covering >= 40% of desktop viewport."""
+async def check_bn02_popup(page: Page, threshold: float = 0.35, label: str = "데스크톱") -> CheckFinding:
+    """BN-02: Detect opaque blocking fixed/sticky modal covering >= threshold of viewport."""
     hit = await page.evaluate(
-        """() => {
+        """(thresh) => {
             const vw = window.innerWidth;
             const vh = window.innerHeight;
             const area = vw * vh;
             if (!area) return null;
+            const legalRe = /cookie|consent|gdpr|쿠키|개인정보|성인\\s*인증|연령\\s*확인/i;
+            const isTransparent = (bg) => !bg || bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)';
             let worst = null;
+
             for (const el of document.querySelectorAll('*')) {
                 const st = window.getComputedStyle(el);
                 if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+                if (st.pointerEvents === 'none') continue;
                 if (st.position !== 'fixed' && st.position !== 'sticky') continue;
                 const z = parseInt(st.zIndex || '0', 10);
                 if (isNaN(z) || z < 10) continue;
+
+                const tag = el.tagName;
+                if (tag === 'HEADER' || tag === 'NAV') continue;
                 const rect = el.getBoundingClientRect();
+                if (tag === 'ASIDE' && rect.width <= vw * 0.25) continue;
+
+                // Ignore transparent full-screen wrappers (e.g. Radix/Sonner toast host)
+                const hasBorder = parseFloat(st.borderTopWidth || '0') > 0 && !isTransparent(st.borderTopColor);
+                const hasBgImg = st.backgroundImage && st.backgroundImage !== 'none';
+                if (isTransparent(st.backgroundColor) && !hasBorder && !hasBgImg) continue;
+
                 const cw = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
                 const ch = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
                 const ratio = (cw * ch) / area;
-                if (ratio >= 0.40) {
-                    const id = el.id ? '#' + el.id : '';
-                    const cls = (el.className || '').toString().trim().split(/\\s+/)[0];
-                    const sel = id || (cls ? `${el.tagName.toLowerCase()}.${cls}` : el.tagName.toLowerCase());
-                    if (!worst || ratio > worst.ratio) {
-                        worst = { ratio: Math.round(ratio * 100), sel };
-                    }
+                if (ratio < thresh) continue;
+
+                const meta = ((el.id || '') + ' ' + (el.className || '') + ' ' + (el.innerText || '').slice(0, 120));
+                if (legalRe.test(meta) && ratio <= 0.85) continue;
+
+                const id = el.id ? '#' + el.id : '';
+                const tid = el.getAttribute('data-testid');
+                const sel = id || (tid ? `[data-testid="${tid}"]` : tag.toLowerCase());
+                if (!worst || ratio > worst.ratio) {
+                    worst = { ratio: Math.round(ratio * 100), sel };
                 }
             }
             return worst;
-        }"""
+        }""",
+        threshold,
     )
 
     if hit:
@@ -43,7 +61,8 @@ async def check_bn02_popup(page: Page) -> CheckFinding:
             passed=False,
             severity="warning",
             title="첫 화면 팝업 길막",
-            detail=f"진입 직후 고정 모달/배너가 화면 면적의 {hit['ratio']}%를 가려 본문을 차단합니다.",
+            detail=f"{label} 진입 직후 고정 모달/배너가 화면 면적의 {hit['ratio']}%를 가려 본문을 차단합니다.",
+            metric=f"{label} 화면 {hit['ratio']}% 가림",
             evidence_selector=hit["sel"],
             screenshot_b64=shot,
         )
@@ -53,53 +72,119 @@ async def check_bn02_popup(page: Page) -> CheckFinding:
         passed=True,
         severity="warning",
         title="첫 화면 팝업 길막",
-        detail="첫 화면의 40% 이상을 가리는 강제 팝업이 없습니다.",
+        detail="첫 화면을 가로막는 강제 전면 팝업이 없습니다.",
     )
 
 
 async def check_bn01_mobile(page: Page) -> CheckFinding:
-    """BN-01: Check horizontal overflow, clipped CTA, and <44x44px touch targets on 390x844."""
+    """BN-01: Check horizontal overflow, clipped CTA, and WCAG 2.2 AA 24x24px touch targets on 390x844."""
     info = await page.evaluate(
         """() => {
+            const utilityRe = /^(w-|h-|min-|max-|p-|px-|py-|m-|mx-|my-|text-|font-|bg-|border|rounded|flex|grid|inline|block|hidden|items-|justify-|gap-|hover:|focus:|active:|disabled:|sm:|md:|lg:)/;
+            const describe = (el) => {
+                const tag = el.tagName.toLowerCase();
+                if (el.id) return '#' + el.id;
+                const tid = el.getAttribute('data-testid');
+                if (tid) return `[data-testid="${tid}"]`;
+                const semanticCls = Array.from(el.classList || []).find(c => c && !utilityRe.test(c));
+                if (semanticCls) return `${tag}.${semanticCls}`;
+                const txt = (el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 20);
+                return txt ? `${tag}:has-text("${txt}")` : tag;
+            };
+
             const iw = window.innerWidth;
             const sw = document.documentElement.scrollWidth;
             const overflowPx = Math.max(0, Math.round(sw - iw));
             let offenderSel = null;
-            if (overflowPx > 1) {
+            if (overflowPx > 2) {
                 let maxRight = iw;
                 for (const el of document.querySelectorAll('body *')) {
                     const st = window.getComputedStyle(el);
                     if (st.display === 'none' || st.visibility === 'hidden') continue;
                     const r = el.getBoundingClientRect();
-                    if (r.right > maxRight + 1 && r.width > 0) {
+                    if (r.right > maxRight + 2 && r.width > 0) {
                         maxRight = r.right;
-                        const cls = (el.className || '').toString().trim().split(/\\s+/)[0];
-                        offenderSel = el.id ? '#' + el.id : (cls ? `${el.tagName.toLowerCase()}.${cls}` : el.tagName.toLowerCase());
+                        offenderSel = describe(el);
                     }
                 }
             }
 
+            const hasScrollAncestor = (el) => {
+                let p = el.parentElement;
+                while (p && p !== document.body) {
+                    const ox = window.getComputedStyle(p).overflowX;
+                    if (ox === 'auto' || ox === 'scroll') return true;
+                    p = p.parentElement;
+                }
+                return false;
+            };
+
+            const isInlineSentenceLink = (el, st) => {
+                if (el.tagName !== 'A' || st.display !== 'inline') return false;
+                const p = el.parentElement;
+                if (!p) return false;
+                const parentTag = p.tagName;
+                if (!/^(P|LI|TD|TH|DD|BLOCKQUOTE|DIV|SPAN)$/.test(parentTag)) return false;
+                const totalText = (p.innerText || '').trim();
+                const linkText = (el.innerText || '').trim();
+                return totalText.length > linkText.length + 2;
+            };
+
+            const targets = [];
             let clippedCta = null;
-            let tinyTarget = null;
-            let tinyCount = 0;
+
             for (const el of document.querySelectorAll('button, a[href], input[type="submit"], [role="button"]')) {
                 const st = window.getComputedStyle(el);
-                if (st.display === 'none' || st.visibility === 'hidden') continue;
+                if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+                if (st.pointerEvents === 'none' || el.getAttribute('aria-hidden') === 'true') continue;
                 const r = el.getBoundingClientRect();
+                if (r.width <= 1 && r.height <= 1) continue;
                 if (r.width === 0 || r.height === 0) continue;
-                if (r.right > iw + 1 && !clippedCta) {
-                    const cls = (el.className || '').toString().trim().split(/\\s+/)[0];
-                    clippedCta = el.id ? '#' + el.id : (cls ? `${el.tagName.toLowerCase()}.${cls}` : el.tagName.toLowerCase());
+
+                if (r.right > iw + 2 && !clippedCta && !hasScrollAncestor(el)) {
+                    clippedCta = describe(el);
                 }
-                if (r.width < 44 || r.height < 44) {
+                if (isInlineSentenceLink(el, st)) continue;
+
+                targets.push({
+                    el,
+                    sel: describe(el),
+                    left: r.left,
+                    right: r.right,
+                    top: r.top,
+                    bottom: r.bottom,
+                    w: r.width,
+                    h: r.height,
+                    cx: r.left + r.width / 2,
+                    cy: r.top + r.height / 2,
+                });
+            }
+
+            // WCAG 2.2 SC 2.5.8: <24x24px fails only if 24px-diameter circle around center hits another target
+            let tinyCount = 0;
+            let tinyTarget = null;
+            for (let i = 0; i < targets.length; i++) {
+                const a = targets[i];
+                if (a.w >= 24 && a.h >= 24) continue;
+                let crowded = false;
+                for (let j = 0; j < targets.length; j++) {
+                    if (i === j) continue;
+                    const b = targets[j];
+                    const dx = Math.max(b.left - a.cx, 0, a.cx - b.right);
+                    const dy = Math.max(b.top - a.cy, 0, a.cy - b.bottom);
+                    if (Math.hypot(dx, dy) < 12) {
+                        crowded = true;
+                        break;
+                    }
+                    if ((b.w < 24 || b.h < 24) && Math.hypot(a.cx - b.cx, a.cy - b.cy) < 24) {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (crowded) {
                     tinyCount += 1;
                     if (!tinyTarget) {
-                        const cls = (el.className || '').toString().trim().split(/\\s+/)[0];
-                        tinyTarget = {
-                            sel: el.id ? '#' + el.id : (cls ? `${el.tagName.toLowerCase()}.${cls}` : el.tagName.toLowerCase()),
-                            w: Math.round(r.width),
-                            h: Math.round(r.height),
-                        };
+                        tinyTarget = { sel: a.sel, w: Math.round(a.w), h: Math.round(a.h) };
                     }
                 }
             }
@@ -110,7 +195,7 @@ async def check_bn01_mobile(page: Page) -> CheckFinding:
 
     issues: list[str] = []
     sel = None
-    if info["overflowPx"] > 1:
+    if info["overflowPx"] > 2:
         issues.append(f"390px 모바일 가로 넘침(+{info['overflowPx']}px)")
         sel = info["offenderSel"]
     if info["clippedCta"]:
@@ -118,7 +203,7 @@ async def check_bn01_mobile(page: Page) -> CheckFinding:
         sel = sel or info["clippedCta"]
     if info["tinyCount"] > 0 and info["tinyTarget"]:
         t = info["tinyTarget"]
-        issues.append(f"44×44px 미달 터치 영역 {info['tinyCount']}건(예: {t['w']}×{t['h']}px)")
+        issues.append(f"24×24px 미달 밀집 터치 영역 {info['tinyCount']}건(예: {t['w']}×{t['h']}px)")
         sel = sel or t["sel"]
 
     if issues:
@@ -128,7 +213,8 @@ async def check_bn01_mobile(page: Page) -> CheckFinding:
             passed=False,
             severity="warning",
             title="모바일(390px) 넘침·잘림",
-            detail=" · ".join(issues) + "이(가) 검출되었습니다.",
+            detail=" · ".join(issues) + " 확인됨.",
+            metric=issues[0] + (f" 외 {len(issues) - 1}건" if len(issues) > 1 else ""),
             evidence_selector=sel,
             screenshot_b64=shot,
         )
@@ -138,39 +224,50 @@ async def check_bn01_mobile(page: Page) -> CheckFinding:
         passed=True,
         severity="warning",
         title="모바일(390px) 넘침·잘림",
-        detail="390×844 모바일 뷰포트에서 가로 스크롤 및 터치 영역 미달이 없습니다.",
+        detail="390×844 모바일 뷰포트에서 가로 넘침 및 WCAG 2.2 AA(24px) 터치 영역 위반이 없습니다.",
     )
 
 
-async def check_bn03_slow_3g(context: BrowserContext, target_url: str, budget_sec: float) -> CheckFinding:
-    """BN-03: Slow 3G CDP emulation — check FCP >= 4s and missing skeleton/loading UI."""
-    if budget_sec < 1.5:
+async def check_bn03_slow_3g(
+    browser: Browser,
+    target_url: str,
+    budget_sec: float,
+    route_handler,
+) -> CheckFinding:
+    """BN-03: Isolated cold-cache Slow 4G CDP emulation — FCP > 3.0s or empty without skeleton."""
+    if budget_sec < 3.5:
         return CheckFinding(
             code="BN-03",
             passed=True,
             severity="warning",
-            title="3G 저속망 백지 지옥",
-            detail="15초 전체 타임아웃 상한으로 인해 3G 지연 측정을 조기 완료 처리했습니다.",
+            title="저속망 백지 지옥",
+            detail="잔여 시간 부족으로 저속망 재측정을 생략했습니다.",
         )
 
-    p3 = await context.new_page()
+    cold_ctx = await browser.new_context(
+        viewport={"width": 390, "height": 844},
+        service_workers="block",
+    )
     try:
-        cdp = await context.new_cdp_session(p3)
+        await cold_ctx.route("**/*", route_handler)
+        p3 = await cold_ctx.new_page()
+        cdp = await cold_ctx.new_cdp_session(p3)
         await cdp.send("Network.enable")
+        await cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
         await cdp.send(
             "Network.emulateNetworkConditions",
             {
                 "offline": False,
-                "latency": 400,
-                "downloadThroughput": int(500 * 1024 / 8),
-                "uploadThroughput": int(500 * 1024 / 8),
+                "latency": 562.5,
+                "downloadThroughput": int(1474.56 * 1024 / 8),
+                "uploadThroughput": int(675 * 1024 / 8),
             },
         )
 
-        timeout_ms = int(min(4.2, budget_sec) * 1000)
+        timeout_ms = int(min(3.8, budget_sec - 0.3) * 1000)
         try:
             await p3.goto(target_url, wait_until="domcontentloaded", timeout=timeout_ms)
-            await p3.wait_for_timeout(400)
+            await p3.wait_for_timeout(350)
         except Exception:
             pass
 
@@ -187,32 +284,35 @@ async def check_bn03_slow_3g(context: BrowserContext, target_url: str, budget_se
         )
 
         fcp_ms = perf["fcpMs"]
-        if (fcp_ms is not None and fcp_ms >= 4000) or (fcp_ms is None and perf["textLen"] == 0 and not perf["hasSkeleton"]):
-            detail_fcp = f"{round(fcp_ms / 1000, 1)}초" if fcp_ms is not None else "4초 이상 미렌더링"
+        if (fcp_ms is not None and fcp_ms > 3000) or (
+            fcp_ms is None and perf["textLen"] == 0 and not perf["hasSkeleton"]
+        ):
+            detail_fcp = f"{round(fcp_ms / 1000, 1)}초" if fcp_ms is not None else "3초 이상 미렌더링"
             return CheckFinding(
                 code="BN-03",
                 passed=False,
                 severity="warning",
-                title="3G 저속망 백지 지옥",
-                detail=f"Slow 3G 환경에서 FCP {detail_fcp} 지연 및 로딩 스켈레톤 부재가 확인되었습니다.",
+                title="저속망 백지 지옥",
+                detail=f"콜드 캐시 Slow 4G 환경에서 FCP {detail_fcp} 지연 및 로딩 스켈레톤 부재가 확인되었습니다.",
+                metric=f"FCP {detail_fcp}",
                 evidence_selector="body",
             )
 
-        fcp_label = f"{round(fcp_ms / 1000, 2)}초" if fcp_ms is not None else "4초 미만"
+        fcp_label = f"{round(fcp_ms / 1000, 2)}초" if fcp_ms is not None else "3초 미만"
         return CheckFinding(
             code="BN-03",
             passed=True,
             severity="warning",
-            title="3G 저속망 백지 지옥",
-            detail=f"Slow 3G 환경에서 FCP {fcp_label}로 백지 지연 없이 초기 화면이 렌더링됩니다.",
+            title="저속망 백지 지옥",
+            detail=f"콜드 캐시 Slow 4G 환경에서 FCP {fcp_label}로 백지 지연 없이 초기 화면이 렌더링됩니다.",
         )
     except Exception:
         return CheckFinding(
             code="BN-03",
             passed=True,
             severity="warning",
-            title="3G 저속망 백지 지옥",
-            detail="3G 네트워크 에뮬레이션 중 치명적 백지 지연이 포착되지 않았습니다.",
+            title="저속망 백지 지옥",
+            detail="저속망 에뮬레이션 중 치명적 백지 지연이 포착되지 않았습니다.",
         )
     finally:
-        await p3.close()
+        await cold_ctx.close()
