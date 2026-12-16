@@ -1,12 +1,15 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { AuthModal } from './components/AuthModal'
 import { ModuleTabs } from './components/ModuleTabs'
 import { PatchPrompt } from './components/PatchPrompt'
 import { ScanStage } from './components/ScanStage'
 import { SelfScanTalismanOverlay } from './components/SelfScanTalismanOverlay'
+import { ShowcaseBoard } from './components/ShowcaseBoard'
+import { ShowcasePublishModal } from './components/ShowcasePublishModal'
 import { downloadVerdictPng, VerdictCard } from './components/VerdictCard'
-import type { ScanResponse, TargetPlatform } from './types/scan'
+import type { AuthUser, ScanResponse, ShowcaseItem, TargetPlatform } from './types/scan'
 
-type ViewState = 'landing' | 'scanning' | 'report'
+type ViewState = 'landing' | 'scanning' | 'report' | 'showcase'
 type InputMode = 'quick' | 'repo' | 'deep'
 
 interface ScanPayload {
@@ -19,9 +22,8 @@ interface ScanPayload {
 }
 
 const PLATFORM_OPTIONS: ReadonlyArray<{ value: TargetPlatform; label: string }> = [
-  { value: 'hybrid', label: '하이브리드' },
-  { value: 'desktop', label: 'PC 전용' },
-  { value: 'mobile', label: '모바일 전용' },
+  { value: 'desktop', label: 'PC' },
+  { value: 'mobile', label: '모바일' },
 ]
 
 async function consumeScanSse(
@@ -141,7 +143,13 @@ export function App() {
   const [strikeSec, setStrikeSec] = useState(0)
   const [bigtechRage, setBigtechRage] = useState(false)
   const [bigtechPulse, setBigtechPulse] = useState(0)
-  const [targetPlatform, setTargetPlatform] = useState<TargetPlatform>('hybrid')
+  const [targetPlatform, setTargetPlatform] = useState<TargetPlatform>('desktop')
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [authModalReason, setAuthModalReason] = useState<string | null>(null)
+  const [pendingAction, setPendingAction] = useState<'publish' | null>(null)
+  const [publishModalOpen, setPublishModalOpen] = useState(false)
+  const [publishedItem, setPublishedItem] = useState<ShowcaseItem | null>(null)
 
   useEffect(() => {
     for (const src of [
@@ -169,62 +177,76 @@ export function App() {
     return () => window.clearTimeout(id)
   }, [strikeSec])
 
-  useEffect(() => {
-    const loadPermalink = (scanId: string) => {
-      setActiveTarget(`/r/${scanId}`)
-      setLiveStep('공유된 검문 리포트 불러오는 중...')
-      setLivePct(65)
-      setView('scanning')
+  const loadPermalink = useCallback((scanId: string) => {
+    setActiveTarget(`/r/${scanId}`)
+    setLiveStep('공유된 검문 리포트 불러오는 중...')
+    setLivePct(65)
+    setPublishedItem(null)
+    setView('scanning')
 
-      let ownerHeaders: Record<string, string> | undefined
-      try {
-        const stored = window.sessionStorage.getItem(ownerTokenKey(scanId))
-        if (stored) ownerHeaders = { 'X-Owner-Token': stored }
-      } catch {
-        // Ignore sessionStorage restrictions
-      }
-
-      fetch(`/api/reports/${scanId}`, ownerHeaders ? { headers: ownerHeaders } : undefined)
-        .then((res) => {
-          if (!res.ok) throw new Error('not_found')
-          return res.json() as Promise<ScanResponse>
-        })
-        .then((data) => {
-          if (data.status === 'completed' && data.verdict && data.modules && data.hero_turn) {
-            setResult(data)
-            setView('report')
-            return
-          }
-          throw new Error('invalid')
-        })
-        .catch(() => {
-          setBannerMsg('저장된 리포트를 찾을 수 없어. URL이나 GitHub 주소로 새로 검문해봐.')
-          window.history.replaceState(null, '', '/')
-          setView('landing')
-        })
+    let ownerHeaders: Record<string, string> | undefined
+    try {
+      const stored = window.sessionStorage.getItem(ownerTokenKey(scanId))
+      if (stored) ownerHeaders = { 'X-Owner-Token': stored }
+    } catch {
+      // Ignore sessionStorage restrictions
     }
 
+    fetch(`/api/reports/${scanId}`, ownerHeaders ? { headers: ownerHeaders } : undefined)
+      .then((res) => {
+        if (!res.ok) throw new Error('not_found')
+        return res.json() as Promise<ScanResponse>
+      })
+      .then((data) => {
+        if (data.status === 'completed' && data.verdict && data.modules && data.hero_turn) {
+          setResult(data)
+          setView('report')
+          return
+        }
+        throw new Error('invalid')
+      })
+      .catch(() => {
+        setBannerMsg('저장된 리포트를 찾을 수 없어. URL이나 GitHub 주소로 새로 검문해봐.')
+        window.history.replaceState(null, '', '/')
+        setView('landing')
+      })
+  }, [])
+
+  useEffect(() => {
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : { user: null }))
+      .then((data) => {
+        if (data?.user) setCurrentUser(data.user as AuthUser)
+      })
+      .catch(() => {
+        // Ignore transient auth check error
+      })
+
     const syncFromLocation = () => {
-      const match = window.location.pathname.match(/^\/r\/([A-Za-z0-9_-]+)$/)
+      const p = window.location.pathname
+      if (p === '/showcase') {
+        setBannerMsg(null)
+        setPublishedItem(null)
+        setView('showcase')
+        return
+      }
+      const match = p.match(/^\/r\/([A-Za-z0-9_-]+)$/)
       if (match) {
         loadPermalink(match[1])
         return
       }
       setResult(null)
       setBannerMsg(null)
+      setPublishedItem(null)
       setUrlInput('')
       setGithubInput('')
       setView('landing')
     }
 
-    const initialMatch = window.location.pathname.match(/^\/r\/([A-Za-z0-9_-]+)$/)
-    if (initialMatch) {
-      loadPermalink(initialMatch[1])
-    }
-
+    syncFromLocation()
     window.addEventListener('popstate', syncFromLocation)
     return () => window.removeEventListener('popstate', syncFromLocation)
-  }, [])
+  }, [loadPermalink])
 
   const runScan = async (payload: ScanPayload, displayTarget: string, scanMode: InputMode) => {
     setBannerMsg(null)
@@ -265,6 +287,7 @@ export function App() {
             // Ignore sessionStorage restrictions
           }
         }
+        setPublishedItem(null)
         setResult(data)
         setView('report')
         if (data.scan_id && window.location.pathname !== `/r/${data.scan_id}`) {
@@ -354,15 +377,65 @@ export function App() {
   const handleReset = () => {
     setResult(null)
     setBannerMsg(null)
+    setPublishedItem(null)
     setStrikeSec(0)
     setSelfScanCount(0)
     setBigtechRage(false)
     setUrlInput('')
     setGithubInput('')
     if (window.location.pathname !== '/') {
-      window.history.replaceState(null, '', '/')
+      window.history.pushState(null, '', '/')
     }
     setView('landing')
+  }
+
+  const goToShowcase = () => {
+    setBannerMsg(null)
+    setBigtechRage(false)
+    if (window.location.pathname !== '/showcase') {
+      window.history.pushState(null, '', '/showcase')
+    }
+    setView('showcase')
+  }
+
+  const openReportById = (scanId: string) => {
+    if (window.location.pathname !== `/r/${scanId}`) {
+      window.history.pushState(null, '', `/r/${scanId}`)
+    }
+    loadPermalink(scanId)
+  }
+
+  const openAuthModal = (reason?: string, pending: 'publish' | null = null) => {
+    setAuthModalReason(reason || null)
+    setPendingAction(pending)
+    setAuthModalOpen(true)
+  }
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
+    } catch {
+      // Ignore network error on logout
+    }
+    setCurrentUser(null)
+  }
+
+  const getActiveOwnerToken = (scanResp: ScanResponse | null): string | null => {
+    if (!scanResp?.scan_id) return null
+    if (scanResp.owner_token) return scanResp.owner_token
+    try {
+      return window.sessionStorage.getItem(ownerTokenKey(scanResp.scan_id))
+    } catch {
+      return null
+    }
+  }
+
+  const handleOpenPublish = () => {
+    if (!currentUser) {
+      openAuthModal('홍보 보드에 올리려면 먼저 로그인해줘.', 'publish')
+      return
+    }
+    setPublishModalOpen(true)
   }
 
   const handleForceRescan = () => {
@@ -397,6 +470,115 @@ export function App() {
     setView('landing')
   }
 
+  const renderTopHeader = (centerNode?: ReactNode, extraRight?: ReactNode) => (
+    <header className="w-full py-5 flex items-center justify-between gap-4 flex-wrap border-b border-hairline/60">
+      <div className="flex items-center gap-4 sm:gap-7">
+        <a
+          href="/"
+          onClick={(e) => {
+            e.preventDefault()
+            handleReset()
+          }}
+          className="inline-flex items-center hover:opacity-85 transition-opacity shrink-0"
+        >
+          <img
+            src="/logo.png"
+            alt="anti-hero"
+            className="h-12 sm:h-14 w-auto object-contain select-none"
+          />
+        </a>
+
+        <nav aria-label="주 메뉴" className="inline-flex items-center gap-1 bg-card border border-hairline rounded-xs p-1">
+          <button
+            type="button"
+            onClick={handleReset}
+            className={`min-h-[34px] px-3 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all ${
+              view === 'landing' || view === 'report'
+                ? 'bg-primary text-on-primary'
+                : 'text-on-surface-muted hover:text-on-surface'
+            }`}
+          >
+            검문소
+          </button>
+          <button
+            type="button"
+            onClick={goToShowcase}
+            className={`min-h-[34px] px-3 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all ${
+              view === 'showcase'
+                ? 'bg-primary text-on-primary'
+                : 'text-on-surface-muted hover:text-on-surface'
+            }`}
+          >
+            쇼케이스
+          </button>
+        </nav>
+      </div>
+
+      {centerNode}
+
+      <div className="flex items-center gap-2.5 flex-wrap">
+        {extraRight}
+        {currentUser ? (
+          <div className="inline-flex items-center gap-2 pl-2 border-l border-hairline">
+            <span className="font-body text-xs sm:text-sm font-medium text-on-surface keep-all">
+              {currentUser.nickname}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="min-h-[36px] px-2.5 py-1 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface hover:border-on-surface-muted transition-colors cursor-pointer keep-all"
+            >
+              로그아웃
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => openAuthModal()}
+            className="min-h-[38px] px-3.5 py-1.5 rounded-xs border border-hairline bg-card font-headline text-xs sm:text-[13px] font-bold text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer keep-all"
+          >
+            로그인
+          </button>
+        )}
+      </div>
+    </header>
+  )
+
+  const renderModals = () => (
+    <>
+      <AuthModal
+        isOpen={authModalOpen}
+        reason={authModalReason}
+        onClose={() => {
+          setAuthModalOpen(false)
+          setPendingAction(null)
+        }}
+        onSuccess={(user) => {
+          setCurrentUser(user)
+          setAuthModalOpen(false)
+          const next = pendingAction
+          setPendingAction(null)
+          if (next === 'publish') {
+            setPublishModalOpen(true)
+          }
+        }}
+      />
+      <ShowcasePublishModal
+        isOpen={publishModalOpen}
+        scanId={result?.scan_id}
+        ownerToken={getActiveOwnerToken(result)}
+        targetUrl={result?.target_url}
+        totalScore={result?.verdict?.total_score ?? 0}
+        benchmarkTier={result?.verdict?.benchmark_tier ?? ''}
+        onClose={() => setPublishModalOpen(false)}
+        onSaved={(item) => {
+          setPublishedItem(item)
+          setPublishModalOpen(false)
+        }}
+      />
+    </>
+  )
+
   if (view === 'scanning') {
     return (
       <ScanStage
@@ -408,22 +590,34 @@ export function App() {
     )
   }
 
-  if (view === 'report' && result?.verdict && result.modules && result.hero_turn) {
+  if (view === 'showcase') {
     return (
       <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-6 sm:px-8">
-        <header className="w-full py-6 flex items-center justify-between gap-4 flex-wrap">
-          <button
-            type="button"
-            onClick={handleReset}
-            className="inline-flex items-center hover:opacity-85 transition-opacity cursor-pointer shrink-0"
-          >
-            <img
-              src="/logo.png"
-              alt="anti-hero"
-              className="h-12 sm:h-14 w-auto object-contain select-none"
-            />
-          </button>
+        {renderTopHeader()}
+        <main className="flex-1 w-full">
+          <ShowcaseBoard
+            currentUser={currentUser}
+            onRequireAuth={(reason) => openAuthModal(reason)}
+            onOpenReport={openReportById}
+            onGoToScanner={handleReset}
+          />
+        </main>
+        {renderModals()}
+      </div>
+    )
+  }
 
+  if (view === 'report' && result?.verdict && result.modules && result.hero_turn) {
+    const reportScore = result.verdict.total_score ?? 0
+    const isDemo = result.target_url === 'https://demo-target.anti-hero.kr'
+    const canPublish =
+      !result.is_public_masked && !isDemo && result.verdict.grade !== 'DOA' && reportScore >= 70
+    const showScoreNudge =
+      !result.is_public_masked && !isDemo && (result.verdict.grade === 'DOA' || reportScore < 70)
+
+    return (
+      <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-6 sm:px-8">
+        {renderTopHeader(
           <div className="hidden lg:flex items-center gap-2 font-mono text-[13px] text-on-surface-muted">
             <span className="text-[11px] px-2 py-0.5 rounded-xs bg-card border border-hairline text-on-surface shrink-0">
               {result.scan_mode === 'repo'
@@ -432,15 +626,14 @@ export function App() {
                 ? '정밀 검사'
                 : '빠른 검사'}
             </span>
-            <span className="truncate max-w-[280px]">{result.target_url}</span>
+            <span className="truncate max-w-[260px]">{result.target_url}</span>
             {result.cached && <span className="text-on-surface-dim">(캐시됨)</span>}
-          </div>
-
-          <div className="flex items-center gap-3">
+          </div>,
+          <>
             <button
               type="button"
               onClick={handleReset}
-              className="min-h-[40px] px-3 py-1.5 rounded-xs border border-hairline font-body text-xs sm:text-sm text-on-surface-muted hover:text-on-surface hover:border-on-surface-muted transition-colors cursor-pointer keep-all"
+              className="min-h-[38px] px-3 py-1.5 rounded-xs border border-hairline font-body text-xs sm:text-sm text-on-surface-muted hover:text-on-surface hover:border-on-surface-muted transition-colors cursor-pointer keep-all"
             >
               ← 뒤로가기
             </button>
@@ -455,12 +648,12 @@ export function App() {
                   result.before_after
                 )
               }
-              className="min-h-[40px] px-3.5 py-1.5 rounded-xs border border-primary/80 bg-primary/10 font-body text-xs sm:text-sm font-bold text-primary hover:bg-primary hover:text-on-primary transition-colors cursor-pointer keep-all"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xs border border-primary/80 bg-primary/10 font-body text-xs sm:text-sm font-bold text-primary hover:bg-primary hover:text-on-primary transition-colors cursor-pointer keep-all"
             >
               이미지 저장
             </button>
-          </div>
-        </header>
+          </>
+        )}
 
         <main className="w-full max-w-[1080px] mx-auto pt-6 pb-20 flex flex-col gap-10">
           <VerdictCard
@@ -468,9 +661,49 @@ export function App() {
             verdict={result.verdict}
             modules={result.modules}
             scanMode={result.scan_mode}
-            targetPlatform={result.target_platform || 'hybrid'}
+            targetPlatform={result.target_platform === 'mobile' ? 'mobile' : 'desktop'}
             beforeAfter={result.before_after}
           />
+          {publishedItem ? (
+            <div className="w-full bg-card border border-success/60 rounded-xs px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="font-body text-xs sm:text-sm text-on-surface keep-all">
+                <strong className="text-success">{publishedItem.name}</strong>이(가) 쇼케이스 보드에 등록되었어.
+              </p>
+              <button
+                type="button"
+                onClick={goToShowcase}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xs bg-success/15 border border-success/60 text-success font-headline text-xs font-bold hover:bg-success hover:text-on-primary transition-colors cursor-pointer shrink-0 keep-all"
+              >
+                쇼케이스에서 보기 →
+              </button>
+            </div>
+          ) : canPublish ? (
+            <div className="w-full bg-card border border-primary/50 rounded-xs px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="font-body text-xs sm:text-sm text-on-surface/90 keep-all">
+                검문 <strong className="text-primary font-mono">{reportScore}점</strong> 통과! 만족스럽다면 내 서비스 강점을 적고 쇼케이스 보드에서 무료로 홍보해봐.
+              </p>
+              <button
+                type="button"
+                onClick={handleOpenPublish}
+                className="min-h-[38px] px-4 py-1.5 rounded-xs bg-primary text-on-primary font-headline text-xs font-bold hover:bg-on-surface transition-colors cursor-pointer shrink-0 keep-all"
+              >
+                쇼케이스에 올리기
+              </button>
+            </div>
+          ) : showScoreNudge ? (
+            <div className="w-full bg-card border border-hairline rounded-xs px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
+                70점 이상을 통과하면 <strong className="text-on-surface">쇼케이스 보드</strong>에 내 웹·앱을 무료 홍보 등록할 수 있어. 아래 패치 프롬프트로 고치고 재검문해봐.
+              </p>
+              <button
+                type="button"
+                onClick={goToShowcase}
+                className="min-h-[36px] px-3 py-1.5 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface transition-colors cursor-pointer shrink-0 keep-all"
+              >
+                쇼케이스 구경하기 →
+              </button>
+            </div>
+          ) : null}
           {result.scan_mode !== 'deep' && result.target_url !== 'https://demo-target.anti-hero.kr' && (
             <div className="w-full bg-card border border-hairline rounded-xs px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
@@ -506,28 +739,14 @@ export function App() {
             isPublicMasked={Boolean(result.is_public_masked)}
           />
         </main>
+        {renderModals()}
       </div>
     )
   }
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-6 sm:px-8">
-      <header className="w-full pt-6 pb-4 flex items-center justify-between gap-4">
-        <a
-          href="#"
-          onClick={(e) => {
-            e.preventDefault()
-            handleReset()
-          }}
-          className="inline-flex items-center hover:opacity-85 transition-opacity"
-        >
-          <img
-            src="/logo.png"
-            alt="anti-hero"
-            className="h-16 sm:h-20 w-auto object-contain select-none"
-          />
-        </a>
-      </header>
+      {renderTopHeader()}
 
       <main className="flex-1 flex flex-col items-center justify-center pb-16 pt-4">
         <div className="w-full max-w-[560px] flex flex-col items-center text-center">
@@ -701,6 +920,7 @@ export function App() {
         talismanSrc="/mascot/talisman-404.webp"
         mascotSrc="/mascot/sosoangry.webp"
       />
+      {renderModals()}
     </div>
   )
 }

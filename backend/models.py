@@ -8,7 +8,7 @@ class ScanRequest(BaseModel):
     github_url: Optional[str] = None
     force: bool = False
     prev_scan_id: Optional[str] = None
-    target_platform: Literal["hybrid", "desktop", "mobile"] = "hybrid"
+    target_platform: Literal["desktop", "mobile", "hybrid"] = "desktop"
 
 
 class BeforeAfterDelta(BaseModel):
@@ -101,7 +101,7 @@ class ScanResponse(BaseModel):
     scanned_at: str
     cached: bool = False
     scan_mode: Literal["quick", "deep", "repo"] = "quick"
-    target_platform: Literal["hybrid", "desktop", "mobile"] = "hybrid"
+    target_platform: Literal["desktop", "mobile", "hybrid"] = "desktop"
     github_url: Optional[str] = None
     duration_sec: float = 0.0
     intercepted_writes_count: int = 0
@@ -112,3 +112,54 @@ class ScanResponse(BaseModel):
     before_after: Optional[BeforeAfterDelta] = None
     owner_token: Optional[str] = None
     is_public_masked: bool = False
+
+
+class AuthRegisterRequest(BaseModel):
+    email: str
+    password: str
+    nickname: str
+
+
+class AuthLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class UserPublic(BaseModel):
+    id: int
+    email: str
+    nickname: str
+
+
+class ShowcaseCreateRequest(BaseModel):
+    scan_id: str
+    category: Literal["web", "app"]
+    name: str
+    pitch: str
+    owner_token: Optional[str] = None
+
+
+class ShowcaseUpdateRequest(BaseModel):
+    category: Literal["web", "app"]
+    name: str
+    pitch: str
+
+
+class ShowcaseItemOut(BaseModel):
+    id: int
+    scan_id: str
+    target_url: str
+    github_url: Optional[str] = None
+    category: Literal["web", "app"]
+    name: str
+    pitch: str
+    grade: Literal["DOA", "BLEEDING", "SPARED"]
+    total_score: int
+    benchmark_tier: str
+    detected_stack: list[str] = Field(default_factory=list)
+    upvotes: int = 0
+    upvoted: bool = False
+    is_mine: bool = False
+    author_nickname: str = ""
+    created_at: float = 0.0
+    updated_at: float = 0.0

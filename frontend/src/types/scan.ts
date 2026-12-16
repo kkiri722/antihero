@@ -102,3 +102,32 @@ export interface ScanResponse {
   owner_token?: string | null
   is_public_masked?: boolean
 }
+
+export interface AuthUser {
+  id: number
+  email: string
+  nickname: string
+}
+
+export type ShowcaseCategory = 'web' | 'app'
+export type ShowcaseSort = 'latest' | 'score' | 'votes'
+
+export interface ShowcaseItem {
+  id: number
+  scan_id: string
+  target_url: string
+  github_url?: string | null
+  category: ShowcaseCategory
+  name: string
+  pitch: string
+  grade: Grade
+  total_score: number
+  benchmark_tier: string
+  detected_stack: string[]
+  upvotes: number
+  upvoted: boolean
+  is_mine: boolean
+  author_nickname: string
+  created_at: number
+  updated_at: number
+}

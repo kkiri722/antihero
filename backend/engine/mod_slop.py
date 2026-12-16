@@ -358,6 +358,10 @@ async def run_slop_checks(page: Page) -> tuple[list[CheckFinding], int]:
         bonus += 0.5
         craft_notes.append("한글·파비콘 마감")
 
+    if penalty == 0.0 and metrics["purpleGradients"] == 0 and metrics["emojiCount"] <= 2:
+        bonus += 1.0
+        craft_notes.append("절제된 미니멀 마감")
+
     design_score = max(0, min(10, round(6.0 - min(6.0, penalty) + min(4.0, bonus))))
     total_slop = max(0, min(100, (10 - design_score) * 10))
 

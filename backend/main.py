@@ -1,7 +1,9 @@
 import asyncio
 import copy
+import hmac
 import html
 import json
+import os
 import re
 import secrets
 import time
@@ -21,8 +23,20 @@ from backend.engine import grader, mod_repo
 from backend.engine.browser_runner import run_one_pass_scan, shutdown_browser_pool
 from backend.guards.domain_guard import check_url_sync
 from backend.guards.rate_cache import DAILY_IP_LIMIT, RATE_LIMIT_MSG, SCAN_SEMAPHORE, rate_cache
-from backend.models import BeforeAfterDelta, ModulesResult, ScanRequest, ScanResponse, Verdict
+from backend.models import (
+    AuthLoginRequest,
+    AuthRegisterRequest,
+    BeforeAfterDelta,
+    ModulesResult,
+    ScanRequest,
+    ScanResponse,
+    ShowcaseCreateRequest,
+    ShowcaseUpdateRequest,
+    UserPublic,
+    Verdict,
+)
 from backend.reporter.hero_patch import build_fallback_hero_turn, generate_hero_turn
+from backend.showcase_store import showcase_store
 
 
 @asynccontextmanager
@@ -41,6 +55,7 @@ app.add_middleware(
         "http://localhost:8000",
         "http://127.0.0.1:8000",
     ],
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -823,6 +838,184 @@ async def report_permalink_page(scan_id: str, request: Request):
         f"<!doctype html><html lang='ko'><head><meta charset='UTF-8' /><title>{og_title}</title>{meta_block}</head>"
         f"<body><div id='root'></div></body></html>"
     )
+
+
+# --- Auth & Verified Showcase Board ---
+
+_SESSION_COOKIE_NAME = "ah_session"
+_SESSION_MAX_AGE = 14 * 86400
+
+
+def _get_current_user(request: Request) -> Optional[dict]:
+    tok = (request.cookies.get(_SESSION_COOKIE_NAME) or "").strip()
+    if not tok:
+        return None
+    return showcase_store.get_user_by_session(tok)
+
+
+def _set_session_cookie(resp: JSONResponse, token: str, request: Request) -> None:
+    resp.set_cookie(
+        key=_SESSION_COOKIE_NAME,
+        value=token,
+        max_age=_SESSION_MAX_AGE,
+        httponly=True,
+        samesite="lax",
+        secure=(request.url.scheme == "https"),
+        path="/",
+    )
+
+
+@app.post("/api/auth/register")
+async def auth_register(req: AuthRegisterRequest, request: Request):
+    try:
+        user = showcase_store.register_user(req.email, req.password, req.nickname)
+    except ValueError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+    token = showcase_store.create_session(user["id"], ttl_sec=_SESSION_MAX_AGE)
+    resp = JSONResponse({"user": UserPublic(**user).model_dump()})
+    _set_session_cookie(resp, token, request)
+    return resp
+
+
+@app.post("/api/auth/login")
+async def auth_login(req: AuthLoginRequest, request: Request):
+    user = showcase_store.authenticate_user(req.email, req.password)
+    if not user:
+        return JSONResponse({"detail": "이메일 또는 비밀번호가 맞지 않아."}, status_code=401)
+    token = showcase_store.create_session(user["id"], ttl_sec=_SESSION_MAX_AGE)
+    resp = JSONResponse({"user": UserPublic(**user).model_dump()})
+    _set_session_cookie(resp, token, request)
+    return resp
+
+
+@app.post("/api/auth/logout")
+async def auth_logout(request: Request):
+    tok = (request.cookies.get(_SESSION_COOKIE_NAME) or "").strip()
+    if tok:
+        showcase_store.delete_session(tok)
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(key=_SESSION_COOKIE_NAME, path="/")
+    return resp
+
+
+@app.get("/api/auth/me")
+async def auth_me(request: Request):
+    user = _get_current_user(request)
+    if not user:
+        return {"user": None}
+    return {"user": UserPublic(**user).model_dump()}
+
+
+@app.get("/api/showcase")
+async def list_showcase(request: Request, category: str = "all", sort: str = "latest"):
+    user = _get_current_user(request)
+    viewer_id = user["id"] if user else None
+    items = showcase_store.list_showcase(category=category, sort=sort, viewer_user_id=viewer_id)
+    return {"items": items}
+
+
+@app.post("/api/showcase")
+async def publish_showcase_item(req: ShowcaseCreateRequest, request: Request):
+    user = _get_current_user(request)
+    if not user:
+        return JSONResponse({"detail": "홍보 보드에 올리려면 먼저 로그인해줘."}, status_code=401)
+
+    found = rate_cache.get_report_with_owner(req.scan_id.strip())
+    if not found:
+        return JSONResponse({"detail": "검문 리포트를 찾을 수 없어. 새로 검문한 뒤 등록해줘."}, status_code=404)
+
+    payload, _, stored_owner_token = found
+    target_url = str(payload.get("target_url") or "")
+    if not target_url or target_url == DEMO_DISPLAY_URL:
+        return JSONResponse({"detail": "데모 사이트는 쇼케이스에 등록할 수 없어."}, status_code=400)
+
+    req_token = (req.owner_token or request.headers.get("x-owner-token") or "").strip()
+    if not stored_owner_token or not req_token or not hmac.compare_digest(req_token, stored_owner_token):
+        return JSONResponse(
+            {"detail": "본인이 직접 검문한 리포트에서만 쇼케이스에 등록할 수 있어."},
+            status_code=403,
+        )
+
+    verdict = payload.get("verdict") or {}
+    grade = str(verdict.get("grade") or "DOA")
+    total_score = int(verdict.get("total_score") or 0)
+    if grade == "DOA" or total_score < 70:
+        return JSONResponse(
+            {"detail": f"현재 {total_score}점({grade})이야. 70점 이상 검문을 통과해야 쇼케이스에 올릴 수 있어."},
+            status_code=400,
+        )
+
+    try:
+        item = showcase_store.upsert_showcase_item(
+            user_id=user["id"],
+            scan_id=req.scan_id.strip(),
+            target_url=target_url,
+            github_url=payload.get("github_url"),
+            category=req.category,
+            name=req.name,
+            pitch=req.pitch,
+            grade=grade,
+            total_score=total_score,
+            benchmark_tier=str(verdict.get("benchmark_tier") or ""),
+            detected_stack=list(payload.get("detected_stack") or []),
+        )
+    except PermissionError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+    except ValueError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    return {"item": item}
+
+
+@app.patch("/api/showcase/{item_id}")
+async def update_showcase_item(item_id: int, req: ShowcaseUpdateRequest, request: Request):
+    user = _get_current_user(request)
+    if not user:
+        return JSONResponse({"detail": "로그인이 필요해."}, status_code=401)
+    try:
+        item = showcase_store.update_showcase_item(
+            item_id=item_id,
+            user_id=user["id"],
+            category=req.category,
+            name=req.name,
+            pitch=req.pitch,
+        )
+    except LookupError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+    except PermissionError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=403)
+    except ValueError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+    return {"item": item}
+
+
+@app.delete("/api/showcase/{item_id}")
+async def delete_showcase_item(item_id: int, request: Request):
+    admin_env = (os.getenv("ANTIHERO_ADMIN_KEY") or "").strip()
+    admin_hdr = (request.headers.get("x-admin-key") or "").strip()
+    is_admin = bool(admin_env and admin_hdr and hmac.compare_digest(admin_hdr, admin_env))
+    user = _get_current_user(request)
+    if not is_admin and not user:
+        return JSONResponse({"detail": "로그인이 필요해."}, status_code=401)
+    try:
+        showcase_store.delete_showcase_item(item_id, user_id=user["id"] if user else None, is_admin=is_admin)
+    except LookupError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+    except PermissionError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=403)
+    return {"ok": True}
+
+
+@app.post("/api/showcase/{item_id}/upvote")
+async def toggle_showcase_upvote(item_id: int, request: Request):
+    user = _get_current_user(request)
+    if not user:
+        return JSONResponse({"detail": "응원을 누르려면 로그인해줘."}, status_code=401)
+    try:
+        count, upvoted = showcase_store.toggle_upvote(item_id, user["id"])
+    except LookupError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+    return {"item_id": item_id, "upvotes": count, "upvoted": upvoted}
 
 
 # --- Built-in Buggy Demo Sandbox (/demo-target) ---

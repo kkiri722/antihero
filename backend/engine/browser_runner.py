@@ -345,7 +345,7 @@ async def _run_scan_inner(
     policy: ScanPolicy = PUBLIC_WEB_POLICY,
     browser=None,
     on_stage: Optional[Callable[[str, int], None]] = None,
-    target_platform: str = "hybrid",
+    target_platform: str = "desktop",
 ) -> tuple[ModulesResult, Verdict, float, int, list[str], dict]:
     ctx = ScanContext(
         target_url=target_url,
@@ -388,7 +388,7 @@ async def _scan_with_browser(
     js_tasks: list[asyncio.Task],
     growth_task: asyncio.Task,
     on_stage: Optional[Callable[[str, int], None]] = None,
-    target_platform: str = "hybrid",
+    target_platform: str = "desktop",
 ) -> tuple[ModulesResult, Verdict, float, int, list[str], dict]:
         ctx_kwargs: dict = {
             "viewport": {"width": 1440, "height": 900},
@@ -966,7 +966,7 @@ async def _scan_with_browser(
                 _notify_stage(on_stage, "탭 순회·'시작하기' 진입으로 실제 기능 써보는 중...", 58)
                 ctx.current_step = "CR-05"
                 writes_before_cr05 = len(ctx.intercepted_writes)
-                cr05_budget = min(7.5, max(2.5, ctx.remaining() - 6.5))
+                cr05_budget = min(6.0, max(2.2, ctx.remaining() - 7.5))
                 cr05, mutated_dom = await mod_functional.check_cr05_happy_path(page, ctx, budget_sec=cr05_budget)
                 writes_in_cr05 = len(ctx.intercepted_writes) > writes_before_cr05
                 attack_url = ctx.active_app_url or target_url
@@ -1008,7 +1008,7 @@ async def _scan_with_browser(
             if ctx.remaining() > 1.2:
                 ctx.current_step = "CR-02"
                 cr02 = await mod_crash.check_cr02_input_bomb(page, ctx)
-                monkey_budget = min(2.0, max(0.0, ctx.remaining() - 3.8))
+                monkey_budget = min(1.8, max(0.0, ctx.remaining() - 4.5))
                 if cr02.passed and monkey_budget > 0.5:
                     monkey_res = await mod_monkey.run_seeded_monkey_burst(
                         page,
@@ -1127,7 +1127,7 @@ async def _run_pooled_scan(
     demo_origin: str,
     policy: ScanPolicy,
     on_stage: Optional[Callable[[str, int], None]] = None,
-    target_platform: str = "hybrid",
+    target_platform: str = "desktop",
 ) -> tuple[ModulesResult, Verdict, float, int, list[str], dict]:
     browser = await _BROWSER_POOL.acquire()
     try:
@@ -1150,7 +1150,7 @@ async def run_one_pass_scan(
     demo_origin: str = "",
     policy: ScanPolicy = PUBLIC_WEB_POLICY,
     on_stage: Optional[Callable[[str, int], None]] = None,
-    target_platform: str = "hybrid",
+    target_platform: str = "desktop",
 ) -> tuple[ModulesResult, Verdict, float, int, list[str], dict]:
     pool_loop = _BROWSER_POOL.ensure_loop()
     cfut = asyncio.run_coroutine_threadsafe(

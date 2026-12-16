@@ -106,35 +106,64 @@ _SEMVER_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 _SKIP_SPEC_TOKENS = ("*", "latest", "next", "canary", "workspace:", "git+", "file:", "link:")
 
 
-def parse_semver(spec: str) -> Optional[tuple[int, int, int]]:
+def parse_semver_range(
+    spec: str,
+) -> Optional[tuple[tuple[int, int, int], Optional[tuple[int, int, int]]]]:
+    """Parse npm/PyPI spec into (lower_ver, exclusive_upper_bound_or_None_if_exact)."""
     raw = (spec or "").strip()
     if not raw:
         return None
     low = raw.lower()
     if any(tok in low for tok in _SKIP_SPEC_TOKENS):
         return None
-    # Skip open-ended upper bounds like ">=0.110.0" without a pin
     first_clause = raw.split(",")[0].strip()
     if first_clause.startswith(">") and "<" not in raw:
         return None
     m = _SEMVER_RE.search(first_clause)
     if not m:
         return None
-    return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+    maj, min_v, pat = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+    ver = (maj, min_v, pat)
+
+    prefix = first_clause[: m.start()].strip()
+    if "^" in prefix:
+        if maj > 0:
+            return ver, (maj + 1, 0, 0)
+        if min_v > 0:
+            return ver, (0, min_v + 1, 0)
+        return ver, (0, 0, pat + 1)
+    if "~" in prefix:
+        return ver, (maj, min_v + 1, 0)
+    # Open range like ">=14.0.0 <14.2.25" or exact pin ("14.2.20", "==14.2.20")
+    if "<" in raw and "," in raw:
+        right = raw.split(",", 1)[1].strip()
+        rm = _SEMVER_RE.search(right)
+        if rm:
+            rver = (int(rm.group(1)), int(rm.group(2)), int(rm.group(3) or 0))
+            return ver, rver
+    return ver, None
+
+
+def parse_semver(spec: str) -> Optional[tuple[int, int, int]]:
+    parsed = parse_semver_range(spec)
+    return parsed[0] if parsed else None
 
 
 def _fmt_ver(v: tuple[int, int, int]) -> str:
     return f"{v[0]}.{v[1]}.{v[2]}"
 
 
-def match_dependencies(
+def match_dependencies_detailed(
     npm_deps: dict[str, str],
     py_deps: dict[str, str],
-) -> tuple[list[dict], list[dict]]:
-    """Match parsed npm & PyPI dependency specs against local CVE & typosquat catalog."""
+    locked_npm: Optional[dict[str, str]] = None,
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """Match dependencies into (confirmed_critical, confirmed_warning, unverified_range_hits)."""
     critical_hits: list[dict] = []
     warning_hits: list[dict] = []
+    unverified_hits: list[dict] = []
     seen_keys: set[tuple[str, str, str]] = set()
+    locked_map = {k.strip().lower(): v for k, v in (locked_npm or {}).items()}
 
     for eco, deps in (("npm", npm_deps), ("pypi", py_deps)):
         typos = TYPOSQUAT_PACKAGES.get(eco, {})
@@ -152,9 +181,13 @@ def match_dependencies(
                 critical_hits.append(hit)
                 continue
 
-            ver = parse_semver(raw_spec)
-            if ver is None:
+            if eco == "npm" and pkg in locked_map:
+                parsed = parse_semver_range(locked_map[pkg])
+            else:
+                parsed = parse_semver_range(raw_spec)
+            if parsed is None:
                 continue
+            ver, range_upper = parsed
 
             for entry in CURATED_CVES:
                 if entry.ecosystem != eco or entry.package != pkg:
@@ -164,16 +197,29 @@ def match_dependencies(
                     if key in seen_keys:
                         continue
                     seen_keys.add(key)
+                    confirmed = range_upper is None or range_upper <= entry.fixed_ver
                     hit = {
                         "package": raw_name.strip(),
-                        "version": _fmt_ver(ver),
+                        "version": locked_map[pkg] if (eco == "npm" and pkg in locked_map) else _fmt_ver(ver),
                         "cve_id": entry.cve_id,
                         "summary": entry.summary,
                         "fixed_ver": f">={_fmt_ver(entry.fixed_ver)}",
                     }
-                    if entry.severity == "critical":
+                    if not confirmed:
+                        unverified_hits.append(hit)
+                    elif entry.severity == "critical":
                         critical_hits.append(hit)
                     else:
                         warning_hits.append(hit)
 
-    return critical_hits, warning_hits
+    return critical_hits, warning_hits, unverified_hits
+
+
+def match_dependencies(
+    npm_deps: dict[str, str],
+    py_deps: dict[str, str],
+    locked_npm: Optional[dict[str, str]] = None,
+) -> tuple[list[dict], list[dict]]:
+    """Backward-compatible dependency matcher returning (confirmed_critical, confirmed_warning)."""
+    crit, warn, _ = match_dependencies_detailed(npm_deps, py_deps, locked_npm=locked_npm)
+    return crit, warn

@@ -363,7 +363,7 @@ export function VerdictCard({
   verdict,
   modules,
   scanMode = 'quick',
-  targetPlatform = 'hybrid',
+  targetPlatform = 'desktop',
   beforeAfter = null,
 }: VerdictCardProps) {
   const gradeMeta = GRADE_LABEL[verdict.grade]
@@ -427,9 +427,9 @@ export function VerdictCard({
               <span className="font-mono text-[11px] text-on-surface-muted bg-surface border border-hairline px-2 py-0.5 rounded-xs">
                 {scanMode === 'repo' ? '코드' : scanMode === 'deep' ? '정밀' : '빠른'}
               </span>
-              {targetPlatform !== 'hybrid' && scanMode !== 'repo' && (
+              {scanMode !== 'repo' && (
                 <span className="font-mono text-[11px] text-on-surface-muted bg-surface border border-hairline px-2 py-0.5 rounded-xs">
-                  {targetPlatform === 'desktop' ? 'PC 전용' : '모바일 전용'}
+                  {targetPlatform === 'mobile' ? '모바일' : 'PC'}
                 </span>
               )}
             </div>

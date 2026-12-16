@@ -1510,6 +1510,44 @@ def _extract_raw_dependencies(snapshot: RepoSnapshot) -> tuple[dict[str, str], d
     return npm_deps, py_deps, first_manifest
 
 
+def _extract_locked_npm_versions(snapshot: RepoSnapshot, target_pkgs: set[str]) -> dict[str, str]:
+    """Read exact installed versions from package-lock.json or pnpm-lock.yaml if present."""
+    locked: dict[str, str] = {}
+    targets = {p.lower() for p in target_pkgs}
+    if not targets:
+        return locked
+
+    for path, text in snapshot.text_files.items():
+        if path.count("/") > 2:
+            continue
+        base = posixpath.basename(path).lower()
+        if base == "package-lock.json":
+            try:
+                data = json.loads(text)
+            except Exception:
+                continue
+            pkgs_map = data.get("packages")
+            if isinstance(pkgs_map, dict):
+                for pkg in targets:
+                    entry = pkgs_map.get(f"node_modules/{pkg}")
+                    if isinstance(entry, dict) and isinstance(entry.get("version"), str):
+                        locked.setdefault(pkg, entry["version"])
+            deps_map = data.get("dependencies")
+            if isinstance(deps_map, dict):
+                for pkg in targets:
+                    entry = deps_map.get(pkg)
+                    if isinstance(entry, dict) and isinstance(entry.get("version"), str):
+                        locked.setdefault(pkg, entry["version"])
+        elif base == "pnpm-lock.yaml":
+            for pkg in targets:
+                if pkg in locked:
+                    continue
+                m = re.search(rf"(?:['\"]?/?{re.escape(pkg)}@|^\s*{re.escape(pkg)}:\s*\n\s+version:\s*)(\d+\.\d+\.\d+)", text, re.MULTILINE)
+                if m:
+                    locked[pkg] = m.group(1)
+    return locked
+
+
 def _check_gh06_cve_and_typosquat(snapshot: RepoSnapshot) -> CheckFinding:
     """GH-06: Match extracted repo dependencies against local curated CVE 50 + typosquatting catalog."""
     npm_deps, py_deps, first_manifest = _extract_raw_dependencies(snapshot)
@@ -1523,7 +1561,10 @@ def _check_gh06_cve_and_typosquat(snapshot: RepoSnapshot) -> CheckFinding:
             detail="검사할 package.json 또는 Python 의존성 매니페스트가 없습니다.",
         )
 
-    critical_hits, warning_hits = cve_catalog.match_dependencies(npm_deps, py_deps)
+    locked_npm = _extract_locked_npm_versions(snapshot, set(npm_deps.keys()))
+    critical_hits, warning_hits, unverified_hits = cve_catalog.match_dependencies_detailed(
+        npm_deps, py_deps, locked_npm=locked_npm
+    )
     if critical_hits:
         formatted = [f"{h['package']}({h['version']}) [{h['cve_id']}: {h['summary']}]" for h in critical_hits[:3]]
         return CheckFinding(
@@ -1546,6 +1587,22 @@ def _check_gh06_cve_and_typosquat(snapshot: RepoSnapshot) -> CheckFinding:
             title="고위험 CVE·오타(Typosquatting) 패키지",
             detail="고위험 CVE 패키지: " + ", ".join(formatted),
             metric=f"취약 패키지 {len(warning_hits)}건",
+            evidence_selector=first_manifest,
+        )
+    if unverified_hits:
+        formatted = [
+            f"{h['package']}(^{h['version']} · {h['cve_id']} {h['fixed_ver']} 권장)"
+            for h in unverified_hits[:2]
+        ]
+        return CheckFinding(
+            code="GH-06",
+            passed=False,
+            status="fail",
+            axis="hygiene",
+            severity="info",
+            title="CVE 범위 확인 권장 (lockfile 미확인)",
+            detail="범위 지정(^/~) 상 구버전이 포함될 수 있으나 실제 설치 버전은 패치됐을 수 있습니다: " + ", ".join(formatted),
+            metric=f"범위 확인 {len(unverified_hits)}건",
             evidence_selector=first_manifest,
         )
     return CheckFinding(

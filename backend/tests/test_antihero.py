@@ -126,10 +126,12 @@ def test_headline_and_key_stats_follow_failures():
     v1 = compute_verdict(
         bn_only, slop_score=45, extra_api_calls=0, wasted_bandwidth_gb=0.0,
         seed="https://chongmubot.vercel.app/", duration_sec=7.8, intercepted_writes=0,
+        target_platform="mobile",
     )
     v2 = compute_verdict(
         bn_only, slop_score=45, extra_api_calls=0, wasted_bandwidth_gb=0.0,
         seed="https://chongmubot.vercel.app/", duration_sec=7.8, intercepted_writes=0,
+        target_platform="mobile",
     )
     assert v1.grade == "BLEEDING"
     assert v1.headline in grader.HEADLINE_POOL["BN-01"]
@@ -873,7 +875,7 @@ def test_repo_calibrations_referenced_models_cors_and_monster_files():
     assert v_kkiri.grade == "SPARED"
     assert v_kkiri.headline in grader.SPARED_HYGIENE
     assert "상용" in v_kkiri.benchmark_tier and "정리 권장" in v_kkiri.benchmark_tier
-    assert [p.score for p in v_kkiri.pillar_scores] == [30, 25, 20, 14, 9]
+    assert [p.score for p in v_kkiri.pillar_scores] == [30, 30, 15, 14, 9]
     assert v_kkiri.total_score == 95
 
     fb = build_fallback_hero_turn(
@@ -1941,17 +1943,53 @@ def test_gh06_cve_and_typosquat_matching():
     from backend.engine.mod_repo import RepoSnapshot, run_repo_checks
     from backend.models import ModulesResult
 
+    # Confirmed exact pin -> critical DOA
     vuln_snap = RepoSnapshot(
         owner="vibe",
         repo="vuln-next",
         all_paths=[("package.json", 200)],
-        text_files={"package.json": '{"dependencies":{"next":"^14.2.20","react":"^18.3.1"}}'},
+        text_files={"package.json": '{"dependencies":{"next":"14.2.20","react":"^18.3.1"}}'},
     )
     res_vuln = {f.code: f for f in run_repo_checks(vuln_snap)}
     assert res_vuln["GH-06"].passed is False and res_vuln["GH-06"].severity == "critical"
     assert "CVE-2025-29927" in res_vuln["GH-06"].detail
     verdict = compute_verdict(ModulesResult(repo=[res_vuln["GH-06"]]), slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="repo")
     assert verdict.total_score <= 24
+
+    # Unpatchable caret range (^8.5.1 has upper bound 9.0.0 == fixed_ver) -> confirmed critical
+    unpatchable_caret = RepoSnapshot(
+        owner="vibe",
+        repo="vuln-jwt",
+        all_paths=[("package.json", 200)],
+        text_files={"package.json": '{"dependencies":{"jsonwebtoken":"^8.5.1"}}'},
+    )
+    res_jwt = {f.code: f for f in run_repo_checks(unpatchable_caret)}
+    assert res_jwt["GH-06"].passed is False and res_jwt["GH-06"].severity == "critical"
+
+    # Open caret (^14.2.20 can resolve to 14.2.28) without lockfile -> non-blocking hygiene info (no DOA cap!)
+    caret_snap = RepoSnapshot(
+        owner="vibe",
+        repo="caret-next",
+        all_paths=[("package.json", 200)],
+        text_files={"package.json": '{"dependencies":{"next":"^14.2.20","react":"^18.3.1"}}'},
+    )
+    res_caret = {f.code: f for f in run_repo_checks(caret_snap)}
+    assert res_caret["GH-06"].passed is False
+    assert res_caret["GH-06"].axis == "hygiene" and res_caret["GH-06"].severity == "info"
+    v_caret = compute_verdict(ModulesResult(repo=[res_caret["GH-06"]]), slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="repo")
+    assert v_caret.grade == "SPARED" and v_caret.total_score >= 90
+
+    # Open caret + package-lock.json pinned to patched 14.2.28 -> pass!
+    locked_safe_snap = RepoSnapshot(
+        owner="vibe",
+        repo="locked-safe",
+        all_paths=[("package.json", 200), ("package-lock.json", 400)],
+        text_files={
+            "package.json": '{"dependencies":{"next":"^14.2.20"}}',
+            "package-lock.json": '{"packages":{"node_modules/next":{"version":"14.2.28"}}}',
+        },
+    )
+    assert {f.code: f for f in run_repo_checks(locked_safe_snap)}["GH-06"].passed is True
 
     safe_snap = RepoSnapshot(
         owner="vibe",
@@ -2289,6 +2327,7 @@ def test_bn01_mobile_occlusion_hamburger_and_scoring():
                 v_bad = grader.compute_verdict(
                     ModulesResult(bounce=[bn01_bad]),
                     slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick",
+                    target_platform="mobile",
                 )
                 assert "고정 바에 가려지거나 햄버거" in v_bad.headline
 
@@ -2604,7 +2643,7 @@ def test_self_scan_easter_egg_guard(monkeypatch):
     assert d_local.easter_egg_message == LOCAL_MSG
 
 
-def test_target_platform_desktop_hybrid_mobile_scoring():
+def test_target_platform_pc_and_mobile_scoring():
     from backend.engine.grader import compute_verdict
     from backend.models import CheckFinding, ModulesResult
 
@@ -2625,52 +2664,276 @@ def test_target_platform_desktop_hybrid_mobile_scoring():
             slop=[],
         )
 
-    # 1. Major overflow (+60px) across desktop / hybrid / mobile (quick & deep)
+    # 1. PC (desktop, default): weights 35/35/20 (quick) & 30/30/15/15 (deep); non-critical BN-01 demoted to hygiene
     m_desk = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
     v_desk_q = compute_verdict(m_desk, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="desktop")
     assert v_desk_q.grade == "SPARED" and v_desk_q.total_score >= 90
     assert m_desk.bounce[0].axis == "hygiene" and m_desk.bounce[0].severity == "info"
-    assert next(p for p in v_desk_q.pillar_scores if p.key == "crash").max_score == 35
+    assert [p.max_score for p in v_desk_q.pillar_scores] == [35, 35, 20, 10]
 
     m_desk_d = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
     v_desk_d = compute_verdict(m_desk_d, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="deep", target_platform="desktop")
-    assert next(p for p in v_desk_d.pillar_scores if p.key == "crash").max_score == 30
+    assert [p.max_score for p in v_desk_d.pillar_scores] == [30, 30, 15, 15, 10]
 
-    m_hyb = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
-    v_hyb_q = compute_verdict(m_hyb, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="hybrid")
-    assert v_hyb_q.grade == "BLEEDING" and v_hyb_q.total_score <= 89
-    assert next(p for p in v_hyb_q.pillar_scores if p.key == "bounce").max_score == 25
+    # Legacy "hybrid" gracefully maps to desktop defaults
+    m_legacy = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
+    v_legacy = compute_verdict(m_legacy, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="hybrid")
+    assert v_legacy.grade == "SPARED" and v_legacy.total_score >= 90
+    assert m_legacy.bounce[0].axis == "hygiene"
+    assert [p.max_score for p in v_legacy.pillar_scores] == [35, 35, 20, 10]
 
-    m_hyb_d = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
-    v_hyb_d = compute_verdict(m_hyb_d, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="deep", target_platform="hybrid")
-    assert next(p for p in v_hyb_d.pillar_scores if p.key == "bounce").max_score == 20
-
+    # 2. Mobile: weights 30/25/35 (quick) & 25/25/30/10 (deep); strict BN-01..03 release scoring with 1.5x deduction
     m_mob = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
     v_mob_q = compute_verdict(m_mob, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="mobile")
-    assert v_mob_q.grade == "BLEEDING"
-    mob_bounce = next(p for p in v_mob_q.pillar_scores if p.key == "bounce")
-    hyb_bounce = next(p for p in v_hyb_q.pillar_scores if p.key == "bounce")
-    assert mob_bounce.max_score == 35
-    assert (mob_bounce.max_score - mob_bounce.score) > (hyb_bounce.max_score - hyb_bounce.score)
+    assert v_mob_q.grade == "BLEEDING" and v_mob_q.total_score <= 89
+    assert [p.max_score for p in v_mob_q.pillar_scores] == [30, 25, 35, 10]
 
-    # Compare uncapped total scores when mobile + perf issues bring total below 89 cap
     m_mob2 = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
     m_mob2.bounce.append(CheckFinding(code="BN-03", passed=False, severity="warning", title="저속망", detail="심각 FCP 지연"))
-    m_hyb2 = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
-    m_hyb2.bounce.append(CheckFinding(code="BN-03", passed=False, severity="warning", title="저속망", detail="심각 FCP 지연"))
+    m_desk2 = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
+    m_desk2.bounce.append(CheckFinding(code="BN-03", passed=False, severity="warning", title="저속망", detail="심각 FCP 지연"))
     v_mob2 = compute_verdict(m_mob2, slop_score=30, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="mobile")
-    v_hyb2 = compute_verdict(m_hyb2, slop_score=30, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="hybrid")
-    assert v_mob2.total_score < v_hyb2.total_score < 89
+    v_desk2 = compute_verdict(m_desk2, slop_score=30, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="desktop")
+    assert v_mob2.total_score < v_desk2.total_score
 
     m_mob_d = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
     v_mob_d = compute_verdict(m_mob_d, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="deep", target_platform="mobile")
-    assert next(p for p in v_mob_d.pillar_scores if p.key == "bounce").max_score == 30
+    assert [p.max_score for p in v_mob_d.pillar_scores] == [25, 25, 30, 10, 10]
 
-    # 2. Strictly minor BN-01 (+12px overflow only) demotes to SPARED in hybrid mode
-    m_minor = make_mods("390px 모바일 가로 넘침(+12px)", "가로 넘침(+12px)")
-    v_minor = compute_verdict(m_minor, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="hybrid")
-    assert v_minor.grade == "SPARED" and v_minor.total_score >= 90
-    assert m_minor.bounce[0].axis == "hygiene" and m_minor.bounce[0].severity == "info"
+
+def test_auth_and_showcase_board_flow(monkeypatch, tmp_path):
+    import asyncio
+    import backend.main as main_mod
+    from backend.guards.rate_cache import RateCacheStore
+    from backend.showcase_store import ShowcaseAuthStore
+
+    db_file = tmp_path / "showcase_test.db"
+    temp_rate = RateCacheStore(db_path=db_file)
+    temp_showcase = ShowcaseAuthStore(db_path=db_file)
+    monkeypatch.setattr(main_mod, "rate_cache", temp_rate)
+    monkeypatch.setattr(main_mod, "showcase_store", temp_showcase)
+
+    # Seed one failing (<70 / DOA) report and two passing (>=70) reports
+    temp_rate.save_report(
+        "low70",
+        {
+            "scan_id": "low70",
+            "target_url": "https://low-app.example.com",
+            "verdict": {"grade": "DOA", "total_score": 38, "benchmark_tier": "긴급 대피"},
+            "detected_stack": ["Vite"],
+        },
+        owner_token="tok_low",
+    )
+    temp_rate.save_report(
+        "pass82",
+        {
+            "scan_id": "pass82",
+            "target_url": "https://my-web.example.com",
+            "github_url": "https://github.com/kkiri722/my-web",
+            "verdict": {"grade": "BLEEDING", "total_score": 82, "benchmark_tier": "오픈 베타급 B+"},
+            "detected_stack": ["Next.js", "Supabase"],
+        },
+        owner_token="tok_pass82",
+    )
+    temp_rate.save_report(
+        "pass94",
+        {
+            "scan_id": "pass94",
+            "target_url": "https://my-web.example.com/",
+            "verdict": {"grade": "SPARED", "total_score": 94, "benchmark_tier": "상용 출시 가능 A+"},
+            "detected_stack": ["Next.js", "Supabase", "Tailwind CSS"],
+        },
+        owner_token="tok_pass94",
+    )
+
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://antihero.local") as c1:
+            # 1. Register user 1 -> cookie auto-set -> /api/auth/me
+            reg = await c1.post(
+                "/api/auth/register",
+                json={"email": "Alpha@Example.com", "password": "password123", "nickname": "알파빌더"},
+            )
+            assert reg.status_code == 200
+            assert reg.json()["user"]["email"] == "alpha@example.com"
+            assert reg.json()["user"]["nickname"] == "알파빌더"
+
+            me1 = await c1.get("/api/auth/me")
+            assert me1.json()["user"]["nickname"] == "알파빌더"
+
+            # Logout & login again
+            await c1.post("/api/auth/logout")
+            assert (await c1.get("/api/auth/me")).json()["user"] is None
+
+            login_bad = await c1.post(
+                "/api/auth/login",
+                json={"email": "alpha@example.com", "password": "wrongpass"},
+            )
+            assert login_bad.status_code == 401
+
+            login_ok = await c1.post(
+                "/api/auth/login",
+                json={"email": "alpha@example.com", "password": "password123"},
+            )
+            assert login_ok.status_code == 200
+
+            # 2. Reject <70 / DOA report (400)
+            bad_low = await c1.post(
+                "/api/showcase",
+                json={
+                    "scan_id": "low70",
+                    "owner_token": "tok_low",
+                    "category": "app",
+                    "name": "실패앱",
+                    "pitch": "테스트용 실패 앱 강점 소개입니다.",
+                },
+            )
+            assert bad_low.status_code == 400
+
+            # 3. Reject invalid owner_token on >=70 report (403)
+            bad_tok = await c1.post(
+                "/api/showcase",
+                json={
+                    "scan_id": "pass82",
+                    "owner_token": "wrong_token",
+                    "category": "web",
+                    "name": "남의웹",
+                    "pitch": "남의 스캔 결과를 가로채는 시도입니다.",
+                },
+            )
+            assert bad_tok.status_code == 403
+
+            # 4. Publish >=70 report into 'web' category
+            pub1 = await c1.post(
+                "/api/showcase",
+                json={
+                    "scan_id": "pass82",
+                    "owner_token": "tok_pass82",
+                    "category": "web",
+                    "name": "마이웹 서비스",
+                    "pitch": "3초 만에 견적을 뽑아주는 바이브코딩 SaaS입니다.",
+                },
+            )
+            assert pub1.status_code == 200
+            item = pub1.json()["item"]
+            item_id = item["id"]
+            assert item["category"] == "web"
+            assert item["total_score"] == 82
+            assert item["is_mine"] is True
+
+            assert len((await c1.get("/api/showcase?category=web")).json()["items"]) == 1
+            assert len((await c1.get("/api/showcase?category=app")).json()["items"]) == 0
+
+            # 5. Same user re-submitting canonical URL updates existing row cleanly (82 -> 94)
+            pub2 = await c1.post(
+                "/api/showcase",
+                json={
+                    "scan_id": "pass94",
+                    "owner_token": "tok_pass94",
+                    "category": "web",
+                    "name": "마이웹 Pro",
+                    "pitch": "보안 패치 완료 후 94점 달성한 서비스입니다.",
+                },
+            )
+            assert pub2.status_code == 200
+            assert pub2.json()["item"]["id"] == item_id
+            assert pub2.json()["item"]["total_score"] == 94
+
+            # 6. Second user blocked from hijacking same canonical URL (409), can toggle upvote
+            async with httpx.AsyncClient(transport=transport, base_url="http://antihero.local") as c2:
+                reg2 = await c2.post(
+                    "/api/auth/register",
+                    json={"email": "beta@example.com", "password": "password123", "nickname": "베타유저"},
+                )
+                assert reg2.status_code == 200
+
+                hijack = await c2.post(
+                    "/api/showcase",
+                    json={
+                        "scan_id": "pass94",
+                        "owner_token": "tok_pass94",
+                        "category": "app",
+                        "name": "가로채기",
+                        "pitch": "다른 계정이 같은 URL을 등록 시도합니다.",
+                    },
+                )
+                assert hijack.status_code == 409
+
+                up1 = await c2.post(f"/api/showcase/{item_id}/upvote")
+                assert up1.status_code == 200 and up1.json() == {"item_id": item_id, "upvotes": 1, "upvoted": True}
+                up2 = await c2.post(f"/api/showcase/{item_id}/upvote")
+                assert up2.status_code == 200 and up2.json() == {"item_id": item_id, "upvotes": 0, "upvoted": False}
+
+                # Forbidden edit/delete by non-owner
+                assert (
+                    await c2.patch(
+                        f"/api/showcase/{item_id}",
+                        json={"category": "app", "name": "해킹", "pitch": "권한 없는 수정 시도입니다."},
+                    )
+                ).status_code == 403
+                assert (await c2.delete(f"/api/showcase/{item_id}")).status_code == 403
+
+            # 7. Author PATCH & DELETE
+            upd = await c1.patch(
+                f"/api/showcase/{item_id}",
+                json={"category": "app", "name": "마이앱", "pitch": "웹에서 앱 분야로 변경해 홍보합니다."},
+            )
+            assert upd.status_code == 200
+            assert upd.json()["item"]["category"] == "app"
+            assert upd.json()["item"]["name"] == "마이앱"
+
+            dele = await c1.delete(f"/api/showcase/{item_id}")
+            assert dele.status_code == 200
+            assert (await c1.get("/api/showcase")).json()["items"] == []
+
+    asyncio.run(_run())
+
+
+def test_monkey_benign_error_filter_and_minimal_slop_fairness():
+    import asyncio
+    from playwright.async_api import async_playwright
+    from backend.engine import mod_monkey, mod_slop
+
+    assert mod_monkey.is_benign_monkey_error("ResizeObserver loop limit exceeded") is True
+    assert mod_monkey.is_benign_monkey_error("Script error.") is True
+    assert mod_monkey.is_benign_monkey_error("TypeError at https://www.googletagmanager.com/gtag/js") is True
+    assert mod_monkey.is_benign_monkey_error("TypeError: MonkeyBoom is not a function") is False
+
+    async def _run_slop():
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True, args=["--no-sandbox"])
+            page = await browser.new_page(viewport={"width": 1280, "height": 800})
+            try:
+                await page.set_content("""
+                    <!doctype html>
+                    <html lang="ko">
+                    <head>
+                      <link rel="icon" href="/favicon.ico" />
+                      <style>
+                        body { font-family: 'Pretendard', sans-serif; font-size: 16px; margin: 0; }
+                        h1 { font-size: 36px; word-break: keep-all; }
+                        p { word-break: keep-all; }
+                      </style>
+                    </head>
+                    <body>
+                      <main>
+                        <h1>군더더기 없는 깔끔한 실무형 대시보드입니다</h1>
+                        <p>장식용 배지나 보라색 그라데이션 없이 핵심 기능만 제공합니다.</p>
+                      </main>
+                    </body>
+                    </html>
+                """)
+                findings, slop_score = await mod_slop.run_slop_checks(page)
+                dscore = mod_slop.extract_design_score(findings, slop_score)
+                assert dscore >= 7
+                sl05 = next(f for f in findings if f.code == "SL-05")
+                assert "절제된 미니멀 마감" in sl05.detail
+            finally:
+                await browser.close()
+
+    asyncio.run(_run_slop())
+
+
 
 
 

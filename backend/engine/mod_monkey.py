@@ -9,6 +9,32 @@ _VENDOR_JS_PATH = Path(__file__).resolve().parent / "vendor" / "gremlins.min.js"
 _GREMLINS_JS_CACHE: Optional[str] = None
 
 
+_BENIGN_MONKEY_ERROR_MARKERS = (
+    "resizeobserver loop",
+    "script error.",
+    "aborterror",
+    "play() request was interrupted",
+    "googletagmanager",
+    "google-analytics",
+    "clarity.ms",
+    "channel.io",
+    "intercom",
+    "crisp.chat",
+    "posthog",
+    "hotjar",
+    "facebook.net",
+    "doubleclick",
+)
+
+
+def is_benign_monkey_error(msg: str) -> bool:
+    """Filter ResizeObserver, AbortError, and third-party analytics noise during monkey testing."""
+    low = (msg or "").lower()
+    if not low:
+        return True
+    return any(tok in low for tok in _BENIGN_MONKEY_ERROR_MARKERS)
+
+
 def _load_gremlins_bundle() -> str:
     global _GREMLINS_JS_CACHE
     if _GREMLINS_JS_CACHE is None:
@@ -133,12 +159,12 @@ async def run_seeded_monkey_burst(
 
         res = await asyncio.wait_for(_unleash(), timeout=duration_cap_sec)
         await asyncio.sleep(0.12)
-        new_errs = list(getattr(ctx, "page_errors", [])[err_before:])
+        new_errs = [e for e in getattr(ctx, "page_errors", [])[err_before:] if not is_benign_monkey_error(e)]
         return {
             "ran": bool(res.get("ran")),
             "actions": int(res.get("actions") or 0),
             "new_page_errors": new_errs,
         }
     except Exception:
-        new_errs = list(getattr(ctx, "page_errors", [])[err_before:])
+        new_errs = [e for e in getattr(ctx, "page_errors", [])[err_before:] if not is_benign_monkey_error(e)]
         return {"ran": False, "actions": 0, "new_page_errors": new_errs}
