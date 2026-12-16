@@ -20,6 +20,7 @@ export function PatchPrompt({
   const [hasCopiedOnce, setHasCopiedOnce] = useState(false)
   const [copiedCleanup, setCopiedCleanup] = useState(false)
   const [includeSlop, setIncludeSlop] = useState(false)
+  const [showPreview, setShowPreview] = useState(false)
 
   const failedSlop = slopItems.filter((s) => !s.passed)
   const effectivePrompt =
@@ -53,8 +54,8 @@ export function PatchPrompt({
 
   return (
     <section
-      aria-label="저승사자 요약 및 수정 프롬프트"
-      className="w-full flex flex-col gap-6 pt-4 border-t border-hairline"
+      aria-label="저승사자 요약 및 수정 지시서"
+      className="w-full flex flex-col gap-5 pt-4 border-t border-hairline"
     >
       <ul className="flex flex-col gap-2">
         {heroTurn.briefing_lines.map((line, i) => (
@@ -70,7 +71,7 @@ export function PatchPrompt({
                 i < 2 ? 'text-on-surface' : 'text-on-surface-muted'
               }`}
             >
-              {line}
+              {line.replace(/^\[[A-Z]{2}-\d{2}\]\s*/, '')}
             </span>
           </li>
         ))}
@@ -82,12 +83,13 @@ export function PatchPrompt({
         </p>
       )}
 
-      <div className="w-full bg-code-surface border border-hairline rounded-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-4 bg-card">
-          <span className="font-body text-sm text-on-surface-muted keep-all">
-            1단계: 출시 필수 패치 프롬프트 — Cursor / Antigravity / Claude Code에 바로 붙여넣기
+      <div className="w-full bg-card border border-hairline rounded-xs overflow-hidden">
+        <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
+          <span className="font-headline text-sm font-bold text-on-surface keep-all">
+            에이전트 전달용 점검·수정 지시서
           </span>
-          <div className="flex items-center gap-4 shrink-0">
+
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
             {failedSlop.length > 0 && (
               <label className="inline-flex items-center gap-2 font-body text-xs text-on-surface-muted cursor-pointer select-none keep-all">
                 <input
@@ -96,23 +98,58 @@ export function PatchPrompt({
                   onChange={(e) => setIncludeSlop(e.target.checked)}
                   className="accent-primary cursor-pointer"
                 />
-                AI 티 개선 포함
+                AI 티 포함
               </label>
             )}
+
             <button
               type="button"
               onClick={handleCopy}
               className="min-h-[36px] bg-primary text-on-primary px-4 py-1 rounded-xs font-headline text-[13px] font-bold hover:bg-on-surface hover:text-surface transition-colors cursor-pointer shrink-0 keep-all"
             >
-              {copied ? '복사됨' : '프롬프트 복사'}
+              {copied ? '복사됨' : '지시서 복사'}
+            </button>
+
+            {heroTurn.cleanup_fix_prompt && (
+              <button
+                type="button"
+                onClick={handleCopyCleanup}
+                className="min-h-[36px] border border-hairline bg-surface text-on-surface px-3.5 py-1 rounded-xs font-headline text-xs font-bold hover:border-primary hover:text-primary transition-colors cursor-pointer shrink-0 keep-all"
+              >
+                {copiedCleanup ? '복사됨' : '정리 조사 복사'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowPreview((v) => !v)}
+              className="font-mono text-xs text-on-surface-dim hover:text-on-surface cursor-pointer underline underline-offset-4 px-1"
+            >
+              {showPreview ? '내용 접기' : '내용 보기'}
             </button>
           </div>
         </div>
-        <pre className="p-4 font-mono text-[13px] text-on-surface overflow-x-auto leading-relaxed whitespace-pre-wrap">
-          {effectivePrompt}
-        </pre>
+
+        {showPreview && (
+          <div className="border-t border-hairline bg-code-surface flex flex-col divide-y divide-hairline">
+            <pre className="p-4 font-mono text-[12px] text-on-surface overflow-x-auto leading-relaxed whitespace-pre-wrap">
+              {effectivePrompt}
+            </pre>
+            {heroTurn.cleanup_fix_prompt && (
+              <div className="p-4 flex flex-col gap-2">
+                <span className="font-mono text-[11px] text-on-surface-dim">
+                  [2단계: 선택 코드 정리 조사 (_trash_quarantine/)]
+                </span>
+                <pre className="font-mono text-[12px] text-on-surface-muted overflow-x-auto leading-relaxed whitespace-pre-wrap">
+                  {heroTurn.cleanup_fix_prompt}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
+
         {hasCopiedOnce && canRescan && onRescanAfterFix && (
-          <div className="px-4 py-3 border-t border-hairline bg-card flex flex-wrap items-center justify-between gap-3">
+          <div className="px-4 py-3 border-t border-hairline bg-surface/60 flex flex-wrap items-center justify-between gap-3">
             <span className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
               수정 완료했으면 캐시 무시하고 바로 재검문해봐.
             </span>
@@ -126,26 +163,6 @@ export function PatchPrompt({
           </div>
         )}
       </div>
-
-      {heroTurn.cleanup_fix_prompt && (
-        <div className="w-full bg-code-surface border border-hairline rounded-sm overflow-hidden">
-          <div className="px-4 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-4 bg-card">
-            <span className="font-body text-sm text-on-surface-muted keep-all">
-              2단계: 선택 코드 정리 프롬프트 — git grep 교차 확인 후 <code className="font-mono text-xs">_trash_quarantine/</code> 안전 격리
-            </span>
-            <button
-              type="button"
-              onClick={handleCopyCleanup}
-              className="min-h-[36px] border border-hairline bg-surface text-on-surface px-4 py-1 rounded-xs font-headline text-[13px] font-bold hover:border-primary hover:text-primary transition-colors cursor-pointer shrink-0 keep-all"
-            >
-              {copiedCleanup ? '복사됨' : '정리 프롬프트 복사'}
-            </button>
-          </div>
-          <pre className="p-4 font-mono text-[13px] text-on-surface-muted overflow-x-auto leading-relaxed whitespace-pre-wrap">
-            {heroTurn.cleanup_fix_prompt}
-          </pre>
-        </div>
-      )}
     </section>
   )
 }

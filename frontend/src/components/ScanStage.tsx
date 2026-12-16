@@ -87,12 +87,12 @@ export function ScanStage({ targetUrl, scanMode = 'quick', liveStep = null, live
 
       <main className="flex-1 flex flex-col items-center justify-center py-6">
         <div className="w-full max-w-[560px] flex flex-col items-center">
-          <div className="w-full max-w-[340px] h-[220px] flex items-center justify-center mb-6">
+          <div className="w-full max-w-[420px] h-[250px] sm:h-[290px] flex items-center justify-center mb-5">
             <img
               key={activeMascotIdx}
               src={mascotSrc}
               alt="anti-hero 검사 중"
-              className="w-full h-full max-h-[220px] object-contain select-none"
+              className="w-full h-full max-h-[290px] object-contain select-none"
             />
           </div>
 

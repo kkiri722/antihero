@@ -352,6 +352,16 @@ async def _execute_scan(
     emit: Optional[Callable[[str, int], Awaitable[None]]] = None,
 ) -> ScanResponse:
     now_iso = _now_iso()
+    main_loop = asyncio.get_running_loop()
+
+    def _stage_bridge(step: str, pct: int) -> None:
+        if emit is None:
+            return
+        try:
+            main_loop.call_soon_threadsafe(lambda: asyncio.create_task(_emit(emit, step, pct)))
+        except Exception:
+            pass
+
     await _emit(emit, "검문소 게이트 확인 중...", 8)
 
     if req.is_demo:
@@ -365,9 +375,12 @@ async def _execute_scan(
                 internal_url,
                 allow_internal_demo=True,
                 demo_origin=base_url,
+                on_stage=_stage_bridge,
             )
         await _emit(emit, "AI 처방 프롬프트 생성 중...", 85)
         hero = await generate_hero_turn(DEMO_DISPLAY_URL, verdict, modules, detected_stack=detected_stack)
+        if hero.headline:
+            verdict.headline = hero.headline
         resp = ScanResponse(
             status="completed",
             target_url=DEMO_DISPLAY_URL,
@@ -537,7 +550,7 @@ async def _execute_scan(
         async with SCAN_SEMAPHORE:
             if parsed_repo:
                 await _emit(emit, "라이브 URL + GitHub 레포 병렬 대조 분석 중...", 52)
-                scan_task = run_one_pass_scan(guard.normalized_url, allow_internal_demo=False)
+                scan_task = run_one_pass_scan(guard.normalized_url, allow_internal_demo=False, on_stage=_stage_bridge)
                 repo_task = mod_repo.fetch_repo_snapshot(parsed_repo[0], parsed_repo[1])
                 scan_res, repo_res = await asyncio.gather(scan_task, repo_task, return_exceptions=True)
                 if isinstance(scan_res, BaseException):
@@ -626,6 +639,7 @@ async def _execute_scan(
                 modules, verdict, elapsed, intercepted_writes, detected_stack, _ = await run_one_pass_scan(
                     guard.normalized_url,
                     allow_internal_demo=False,
+                    on_stage=_stage_bridge,
                 )
 
         await _emit(emit, "판정 및 수정 프롬프트 생성 중...", 86)
@@ -636,6 +650,8 @@ async def _execute_scan(
             detected_stack=detected_stack,
             protected_assets=protected_assets,
         )
+        if hero.headline:
+            verdict.headline = hero.headline
         resp = ScanResponse(
             status="completed",
             target_url=guard.normalized_url,

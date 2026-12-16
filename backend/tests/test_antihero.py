@@ -172,6 +172,26 @@ def test_headline_and_key_stats_follow_failures():
     assert v_slop.grade == "SPARED"
     assert v_slop.headline in grader.SPARED_SLOP
 
+    # Multi-defect dynamic 3-4 line stacking + LLM newline preservation
+    multi = ModulesResult(
+        crash=[
+            CheckFinding(code="CR-01", passed=False, severity="critical", title="광클 중복", detail="d"),
+            CheckFinding(code="CR-02", passed=False, severity="warning", title="입력 폭탄", detail="d"),
+        ],
+        leak=[CheckFinding(code="LK-06", passed=False, severity="warning", title="보안 헤더", detail="d")],
+        bounce=[CheckFinding(code="BN-01", passed=False, severity="warning", title="모바일", detail="d")],
+    )
+    v_multi = compute_verdict(multi, slop_score=20, extra_api_calls=0, wasted_bandwidth_gb=0.0, seed="https://m.dev")
+    multi_lines = v_multi.headline.splitlines()
+    assert 3 <= len(multi_lines) <= 4
+    assert "배포 금지" in multi_lines[-1]
+
+    from backend.reporter import hero_patch
+    parsed_4 = hero_patch._parse_copy_json(
+        '{"headline":"1줄 팩트\\n2줄 타격\\n3줄 경고\\n4줄 봉인 각\\n5줄 컷","briefing_lines":["a","b","c"]}'
+    )
+    assert parsed_4 is not None and len(parsed_4["headline"].splitlines()) == 4
+
 
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -179,7 +199,9 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def test_live_e2e_demo_scan_and_write_interception():
+def test_live_e2e_demo_scan_and_write_interception(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     port = _free_port()
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     server = uvicorn.Server(config)
@@ -209,7 +231,8 @@ def test_live_e2e_demo_scan_and_write_interception():
 
             from backend.engine import grader
             assert data["verdict"]["key_stats"]
-            assert data["verdict"]["headline"] in grader.HEADLINE_POOL["LK-03"]
+            hl = data["verdict"]["headline"]
+            assert (hl in grader.HEADLINE_POOL["LK-03"]) or (len(hl.splitlines()) >= 3 and "API 키" in hl)
 
             by_code = {}
             for group in ("crash", "leak", "bounce", "slop"):
@@ -725,12 +748,16 @@ def test_repo_static_checks_and_zero_llm_budget(monkeypatch):
     assert v_ok.grade == "SPARED" and "상용" in v_ok.benchmark_tier and v_ok.total_score == 99
 
     # Zero-LLM guarantee: generate_hero_turn must NOT include modules.repo in Gemini facts JSON
+    hero_patch._COPY_CACHE.clear()
+    hero_patch._GEMINI_COOLDOWN_UNTIL = 0.0
+    hero_patch._OPENAI_COOLDOWN_UNTIL = 0.0
     captured_facts: list[str] = []
 
     def fake_gemini(fact_json: str):
         captured_facts.append(fact_json)
-        return HeroTurn(briefing_lines=["1", "2", "3"], agent_fix_prompt="BASE_PROMPT")
+        return {"headline": "퍼블릭 레포에 비밀 키가 뚫려 있어.", "briefing_lines": ["1", "2", "3"]}
 
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "dummy-key")
     monkeypatch.setattr(hero_patch, "_call_gemini_sync", fake_gemini)
 
@@ -745,10 +772,13 @@ def test_repo_static_checks_and_zero_llm_budget(monkeypatch):
     assert len(captured_facts) == 1
     assert "GH-01" not in captured_facts[0]
     assert "GH-02" not in captured_facts[0]
+    assert turn.headline == "퍼블릭 레포에 비밀 키가 뚫려 있어."
+    assert turn.briefing_lines == ["1", "2", "3"]
     assert "GH-01" in turn.agent_fix_prompt
     assert "DO_NOT_TOUCH" in turn.agent_fix_prompt
     assert "best_catboost_regressor.cbm" in turn.agent_fix_prompt
-    assert "BASE_PROMPT" in turn.agent_fix_prompt
+    assert "바로 코드 수정 금지" in turn.agent_fix_prompt
+    assert "영역별 점수" in turn.agent_fix_prompt
     assert turn.cleanup_fix_prompt is not None
     assert "GH-02" in turn.cleanup_fix_prompt
     assert "_trash_quarantine/" in turn.cleanup_fix_prompt
@@ -1133,6 +1163,8 @@ def test_phase2_runtime_darkmode_og_crawl_legal_and_console():
         t.join(timeout=2.0)
 
 
+
+
 def test_phase3_permalink_og_badge_force_rescan_and_sse(monkeypatch, tmp_path):
     import asyncio
     import json
@@ -1435,6 +1467,8 @@ def test_false_positive_fixes_lk08_gr02_gh02():
         t.join(timeout=2.0)
 
 
+
+
 def test_v2_weighted_scoring_slop_and_fair_budgets():
     import asyncio
     from playwright.async_api import async_playwright
@@ -1610,6 +1644,8 @@ def test_cr01_proper_loading_lock_passes():
         t.join(timeout=2.0)
 
 
+
+
 def test_cr01_no_debounce_fails_critical():
     import asyncio
     from fastapi import FastAPI
@@ -1662,6 +1698,8 @@ def test_cr01_no_debounce_fails_critical():
     finally:
         srv.should_exit = True
         t.join(timeout=2.0)
+
+
 
 
 def test_gh01_triggers_24_point_security_cap():
@@ -1808,6 +1846,8 @@ def test_v2_1_fp_fixes_rsc_spa_admin_sourcemap_and_gh04():
     finally:
         srv.should_exit = True
         t.join(timeout=2.0)
+
+
 
 
 def test_ws_selective_block_and_runtime_lk07_pii():
@@ -2040,6 +2080,8 @@ def test_sl05_svg_complex_threshold_and_dropin_snippets():
     assert "next.config.ts 보안 헤더" in turn.agent_fix_prompt
     assert "Supabase RLS 정책" in turn.agent_fix_prompt
     assert "Next.js 'use server' 액션 세션 가드" in turn.agent_fix_prompt
+    assert "바로 코드 수정 금지" in turn.agent_fix_prompt
+    assert "어떤 번호를 수정할까요" in turn.agent_fix_prompt
 
 
 def test_gr01_demoted_to_hygiene_no_headline_hijack():
@@ -2088,6 +2130,8 @@ def test_gr01_demoted_to_hygiene_no_headline_hijack():
     finally:
         srv.should_exit = True
         t.join(timeout=2.0)
+
+
 
 
 def test_owner_token_masking_and_before_after_og(monkeypatch, tmp_path):
@@ -2173,6 +2217,370 @@ def test_owner_token_masking_and_before_after_og(monkeypatch, tmp_path):
             assert len(og2.content) < 300_000
 
     asyncio.run(_run())
+
+
+def test_bn02_popup_real_dismissal_and_unclosable_scoring():
+    import asyncio
+    from playwright.async_api import async_playwright
+    from backend.engine import grader, mod_bounce
+    from backend.models import ModulesResult
+
+    async def _run():
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True, args=["--no-sandbox"])
+            page = await browser.new_page(viewport={"width": 1280, "height": 720})
+            try:
+                # 1. Closable popup: caught as warning AND closed so underlying button is uncovered
+                await page.set_content("""
+                    <button id="bg-btn">Behind CTA</button>
+                    <div id="promo-modal" style="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,0.9);">
+                        <button aria-label="Close" onclick="document.getElementById('promo-modal').style.display='none'">X</button>
+                    </div>
+                """)
+                bn02_closable = await mod_bounce.check_bn02_popup(page, threshold=0.35, label="데스크톱")
+                assert bn02_closable.passed is False and bn02_closable.severity == "warning"
+                assert "닫기 동작 확인" in bn02_closable.detail
+                still_vis = await page.evaluate("() => getComputedStyle(document.getElementById('promo-modal')).display")
+                assert still_vis == "none"
+
+                # 2. Unclosable >=50% popup: triggers critical DOA + <=39 score cap + unclosable headline
+                await page.set_content("""
+                    <div id="trap-modal" style="position:fixed;inset:0;z-index:99;background:#111;">
+                        <button aria-label="Close">Broken X</button>
+                    </div>
+                """)
+                bn02_trap = await mod_bounce.check_bn02_popup(page, threshold=0.35, label="데스크톱")
+                assert bn02_trap.passed is False and bn02_trap.severity == "critical"
+                assert "탈출 불가" in bn02_trap.detail
+                v = grader.compute_verdict(
+                    ModulesResult(bounce=[bn02_trap]),
+                    slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick",
+                )
+                assert v.grade == "DOA" and v.total_score <= 39
+                assert "닫기 버튼도 안 먹는" in v.headline
+            finally:
+                await browser.close()
+
+    asyncio.run(_run())
+
+
+def test_bn01_mobile_occlusion_hamburger_and_scoring():
+    import asyncio
+    from playwright.async_api import async_playwright
+    from backend.engine import grader, mod_bounce
+    from backend.models import ModulesResult
+
+    async def _run():
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True, args=["--no-sandbox"])
+            page = await browser.new_page(viewport={"width": 390, "height": 844})
+            try:
+                # 1. Fixed bar occluding CTA + dead mobile hamburger button -> BN-01 warning (-7)
+                await page.set_content("""
+                    <header style="height:56px;"><button aria-label="메뉴" style="width:40px;height:40px;">☰</button></header>
+                    <button id="buy-cta" style="position:fixed;bottom:0;left:0;width:200px;height:48px;">주문하기</button>
+                    <div id="bottom-bar" style="position:fixed;bottom:0;left:0;right:0;height:60px;background:#000;z-index:20;">배너</div>
+                """)
+                ctx_dummy = type("C", (), {"page_errors": []})()
+                bn01_bad = await mod_bounce.check_bn01_mobile(page, ctx=ctx_dummy)
+                assert bn01_bad.passed is False
+                assert "가려 터치 불가" in bn01_bad.detail
+                assert "무반응" in bn01_bad.detail
+                v_bad = grader.compute_verdict(
+                    ModulesResult(bounce=[bn01_bad]),
+                    slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick",
+                )
+                assert "고정 바에 가려지거나 햄버거" in v_bad.headline
+
+                # 2. Hamburger click throws uncaught pageerror -> BN-01 critical (DOA <=39)
+                await page.set_content("""
+                    <header style="height:56px;"><button id="hb" aria-label="menu" onclick="setTimeout(() => { throw new Error('MenuCrash'); }, 0)" style="width:40px;height:40px;">☰</button></header>
+                """)
+                errs = []
+                page.on("pageerror", lambda e: errs.append(str(e)))
+                ctx_err = type("C", (), {"page_errors": errs})()
+                bn01_crash = await mod_bounce.check_bn01_mobile(page, ctx=ctx_err)
+                assert bn01_crash.passed is False and bn01_crash.severity == "critical"
+                v_crash = grader.compute_verdict(
+                    ModulesResult(bounce=[bn01_crash]),
+                    slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick",
+                )
+                assert v_crash.grade == "DOA" and v_crash.total_score <= 39
+
+                # 3. Working hamburger drawer + clean mobile layout -> BN-01 pass
+                await page.set_content("""
+                    <header style="height:56px;">
+                        <button id="hb2" aria-label="menu" aria-expanded="false" onclick="const d=document.getElementById('drw');const open=d.style.display==='block';d.style.display=open?'none':'block';this.setAttribute('aria-expanded',String(!open));" style="width:40px;height:40px;">☰</button>
+                    </header>
+                    <nav id="drw" style="display:none;"><a href="/about" style="display:inline-block;padding:12px;">About</a></nav>
+                    <main><button style="min-width:120px;min-height:40px;">Action</button></main>
+                """)
+                bn01_ok = await mod_bounce.check_bn01_mobile(page, ctx=type("C", (), {"page_errors": []})())
+                assert bn01_ok.passed is True
+            finally:
+                await browser.close()
+
+    asyncio.run(_run())
+
+
+def test_deep_explorer_cta_entry_tabs_and_gremlins_monkey():
+    import asyncio
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse
+    from playwright.async_api import async_playwright
+    from backend.engine import mod_monkey
+    from backend.engine.browser_runner import ScanPolicy, _run_scan_inner
+
+    app_ex = FastAPI()
+
+    @app_ex.get("/")
+    def landing():
+        return HTMLResponse("""<!doctype html><html><head><title>Studio</title></head><body>
+            <div role="tablist">
+                <button role="tab" aria-selected="true" onclick="document.getElementById('tabout').textContent='T1'">Tab1</button>
+                <button role="tab" aria-selected="false" onclick="document.getElementById('tabout').textContent='T2';this.setAttribute('aria-selected','true')">Tab2</button>
+            </div>
+            <div id="tabout">T1</div>
+            <a href="/app" style="display:inline-block;padding:12px 24px;">시작하기</a>
+        </body></html>""")
+
+    @app_ex.get("/app")
+    def inner_app():
+        return HTMLResponse("""<!doctype html><html><head><title>App Workspace</title></head><body>
+            <main>
+                <input id="q" type="text" placeholder="query" />
+                <button id="boom-btn" style="width:180px;height:48px;" onclick="setTimeout(() => { throw new Error('MonkeyBoom'); }, 0)">실행하기</button>
+            </main>
+        </body></html>""")
+
+    port = _free_port()
+    srv = uvicorn.Server(uvicorn.Config(app_ex, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        with httpx.Client(trust_env=False) as c:
+            for _ in range(30):
+                try:
+                    if c.get(f"{base}/", timeout=0.3).status_code == 200:
+                        break
+                except Exception:
+                    time.sleep(0.05)
+
+        policy = ScanPolicy(allow_private_ip=True, max_duration_sec=20.0)
+        stages: list[tuple[str, int]] = []
+        modules, verdict, _, _, _, fp = asyncio.run(
+            _run_scan_inner(
+                f"{base}/",
+                allow_internal_demo=True,
+                demo_origin=base,
+                policy=policy,
+                on_stage=lambda s, p: stages.append((s, p)),
+            )
+        )
+        cr05 = next(f for f in modules.crash if f.code == "CR-05")
+        cr02 = next(f for f in modules.crash if f.code == "CR-02")
+        assert len(stages) >= 4
+        assert fp["_meta"]["has_backend"] is True
+        # Explorer enters /app via '시작하기' and gremlins.js or CR-01/CR-02/CR-05 catches MonkeyBoom crash
+        assert (not cr05.passed and "시작하기" in cr05.detail) or (not cr02.passed and "MonkeyBoom" in cr02.detail)
+        assert verdict.grade == "DOA" and verdict.total_score <= 39
+
+        # Direct deterministic seeded gremlins.js test
+        async def _direct_monkey():
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(headless=True, args=["--no-sandbox"])
+                page = await browser.new_page()
+                errs: list[str] = []
+                page.on("pageerror", lambda e: errs.append(str(e)))
+                try:
+                    await page.goto(f"{base}/app", wait_until="domcontentloaded")
+                    res = await mod_monkey.run_seeded_monkey_burst(
+                        page, type("C", (), {"page_errors": errs})(), seed_str="seed-1", duration_cap_sec=1.6, max_actions=20
+                    )
+                    assert res["ran"] is True
+                    assert any("MonkeyBoom" in e for e in res["new_page_errors"])
+                finally:
+                    await browser.close()
+
+        asyncio.run(_direct_monkey())
+    finally:
+        srv.should_exit = True
+        t.join(timeout=2.0)
+
+
+def test_gemini_copy_429_fallback_cooldown_and_cache(monkeypatch):
+    import asyncio
+    from backend.engine.grader import compute_verdict
+    from backend.models import CheckFinding, ModulesResult
+    from backend.reporter import hero_patch
+
+    mods = ModulesResult(
+        crash=[
+            CheckFinding(code="CR-01", passed=True, severity="critical", title="광클 중복 발사", detail="ok"),
+        ],
+        leak=[
+            CheckFinding(
+                code="LK-06",
+                passed=False,
+                severity="warning",
+                title="보안 헤더·CORS·쿠키 플래그",
+                detail="보안 헤더 누락 확인됨.",
+                metric="보안 헤더 2종 누락",
+                evidence_selector="HTTP Response Headers",
+            )
+        ],
+        bounce=[],
+        slop=[],
+    )
+    verdict = compute_verdict(
+        mods,
+        slop_score=24,
+        extra_api_calls=0,
+        wasted_bandwidth_gb=0.0,
+        seed="https://app.test",
+        scan_mode="quick",
+    )
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-key")
+    hero_patch._COPY_CACHE.clear()
+    hero_patch._GEMINI_COOLDOWN_UNTIL = 0.0
+    hero_patch._OPENAI_COOLDOWN_UNTIL = 0.0
+
+    err_calls = 0
+
+    def raise_429(_fact_json: str):
+        nonlocal err_calls
+        err_calls += 1
+        raise RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded")
+
+    monkeypatch.setattr(hero_patch, "_call_gemini_sync", raise_429)
+
+    t1 = asyncio.run(hero_patch.generate_hero_turn("https://app.test", verdict, mods, detected_stack=["Next.js"]))
+    t2 = asyncio.run(hero_patch.generate_hero_turn("https://app.test", verdict, mods, detected_stack=["Next.js"]))
+    assert err_calls == 1
+    assert t1.headline is None and t2.headline is None
+    assert "클릭재킹" in t1.briefing_lines[1]
+    assert "보안 헤더 2종 누락" in t1.agent_fix_prompt
+    assert "광클 중복 발사" in t1.agent_fix_prompt
+    assert "영역별 점수" in t1.agent_fix_prompt
+    assert "next.config.ts 보안 헤더" in t1.agent_fix_prompt
+
+    hero_patch._COPY_CACHE.clear()
+    hero_patch._GEMINI_COOLDOWN_UNTIL = 0.0
+    ok_calls = 0
+
+    def succeed_copy(_fact_json: str):
+        nonlocal ok_calls
+        ok_calls += 1
+        return {
+            "headline": "헤더 2종 빠져서 클릭재킹에 뚫렸어.",
+            "briefing_lines": ["a", "b", "c"],
+        }
+
+    monkeypatch.setattr(hero_patch, "_call_gemini_sync", succeed_copy)
+
+    hit1 = asyncio.run(hero_patch.generate_hero_turn("https://app.test", verdict, mods, detected_stack=["Next.js"]))
+    hit2 = asyncio.run(hero_patch.generate_hero_turn("https://app.test", verdict, mods, detected_stack=["Next.js"]))
+    assert ok_calls == 1
+    assert hit1.headline == "헤더 2종 빠져서 클릭재킹에 뚫렸어."
+    assert hit2.headline == "헤더 2종 빠져서 클릭재킹에 뚫렸어."
+    assert hit1.briefing_lines == ["a", "b", "c"]
+    assert hit2.briefing_lines == ["a", "b", "c"]
+    assert "보안 헤더 2종 누락" in hit1.agent_fix_prompt
+    assert "next.config.ts 보안 헤더" in hit1.agent_fix_prompt
+
+
+def test_openai_primary_then_gemini_then_local_fallback(monkeypatch):
+    import asyncio
+    from backend.engine.grader import compute_verdict
+    from backend.models import CheckFinding, ModulesResult
+    from backend.reporter import hero_patch
+
+    mods = ModulesResult(
+        crash=[CheckFinding(code="CR-01", passed=True, severity="critical", title="광클 중복 발사", detail="ok")],
+        leak=[
+            CheckFinding(
+                code="LK-06",
+                passed=False,
+                severity="warning",
+                title="보안 헤더·CORS·쿠키 플래그",
+                detail="보안 헤더 누락 확인됨.",
+                metric="보안 헤더 2종 누락",
+            )
+        ],
+    )
+    verdict = compute_verdict(mods, slop_score=20, extra_api_calls=0, wasted_bandwidth_gb=0.0, seed="https://chain.test")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-dummy")
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-dummy")
+
+    # 1. Both keys set, OpenAI succeeds -> Gemini not called
+    hero_patch._COPY_CACHE.clear()
+    hero_patch._OPENAI_COOLDOWN_UNTIL = 0.0
+    hero_patch._GEMINI_COOLDOWN_UNTIL = 0.0
+    oa_calls = 0
+    gm_calls = 0
+
+    def oa_ok(_fact_json: str):
+        nonlocal oa_calls
+        oa_calls += 1
+        return {"headline": "오픈AI가 쓴 직설 헤드라인.", "briefing_lines": ["o1", "o2", "o3"]}
+
+    def gm_ok(_fact_json: str):
+        nonlocal gm_calls
+        gm_calls += 1
+        return {"headline": "제미나이 백업 헤드라인.", "briefing_lines": ["g1", "g2", "g3"]}
+
+    monkeypatch.setattr(hero_patch, "_call_openai_sync", oa_ok)
+    monkeypatch.setattr(hero_patch, "_call_gemini_sync", gm_ok)
+
+    t_oa = asyncio.run(hero_patch.generate_hero_turn("https://chain.test", verdict, mods, detected_stack=["Next.js"]))
+    assert oa_calls == 1 and gm_calls == 0
+    assert t_oa.headline == "오픈AI가 쓴 직설 헤드라인."
+    assert t_oa.briefing_lines == ["o1", "o2", "o3"]
+    assert "보안 헤더 2종 누락" in t_oa.agent_fix_prompt
+
+    # 2. OpenAI 429 -> sets OpenAI cooldown & immediately falls back to Gemini; second call skips OpenAI
+    hero_patch._COPY_CACHE.clear()
+    hero_patch._OPENAI_COOLDOWN_UNTIL = 0.0
+    hero_patch._GEMINI_COOLDOWN_UNTIL = 0.0
+    oa_calls = 0
+    gm_calls = 0
+
+    def oa_429(_fact_json: str):
+        nonlocal oa_calls
+        oa_calls += 1
+        raise RuntimeError("OpenAI 429 rate limit")
+
+    monkeypatch.setattr(hero_patch, "_call_openai_sync", oa_429)
+
+    t_fb1 = asyncio.run(hero_patch.generate_hero_turn("https://chain.test", verdict, mods, detected_stack=["Next.js"]))
+    assert oa_calls == 1 and gm_calls == 1
+    assert t_fb1.headline == "제미나이 백업 헤드라인."
+    assert t_fb1.briefing_lines == ["g1", "g2", "g3"]
+
+    hero_patch._COPY_CACHE.clear()
+    t_fb2 = asyncio.run(hero_patch.generate_hero_turn("https://chain.test", verdict, mods, detected_stack=["Next.js"]))
+    assert oa_calls == 1 and gm_calls == 2
+    assert t_fb2.headline == "제미나이 백업 헤드라인."
+
+    # 3. Both OpenAI and Gemini fail -> deterministic local fallback without raising
+    hero_patch._COPY_CACHE.clear()
+    hero_patch._OPENAI_COOLDOWN_UNTIL = 0.0
+    hero_patch._GEMINI_COOLDOWN_UNTIL = 0.0
+
+    def gm_err(_fact_json: str):
+        raise RuntimeError("500 backend down")
+
+    monkeypatch.setattr(hero_patch, "_call_gemini_sync", gm_err)
+    t_local = asyncio.run(hero_patch.generate_hero_turn("https://chain.test", verdict, mods, detected_stack=["Next.js"]))
+    assert t_local.headline is None
+    assert "클릭재킹" in t_local.briefing_lines[1]
+    assert "보안 헤더 2종 누락" in t_local.agent_fix_prompt
+
+
 
 
 

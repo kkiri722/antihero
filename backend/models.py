@@ -85,6 +85,7 @@ class ModulesResult(BaseModel):
 
 
 class HeroTurn(BaseModel):
+    headline: Optional[str] = None
     briefing_lines: list[str]
     agent_fix_prompt: str
     cleanup_fix_prompt: Optional[str] = None

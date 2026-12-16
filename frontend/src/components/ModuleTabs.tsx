@@ -165,7 +165,6 @@ function FindingRow({
           <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-xs shrink-0 ${badgeClass}`}>
             {badgeText}
           </span>
-          <span className="font-mono text-xs text-on-surface-dim">{item.code}</span>
           <h3 className="font-body text-base font-semibold text-on-surface keep-all">
             {item.title}
           </h3>
@@ -207,7 +206,21 @@ function FindingRow({
   )
 }
 
+const IMPORTANCE_ORDER = [
+  'LK-04', 'LK-05', 'LK-03', 'LK-07', 'LK-11', 'LK-09', 'LK-10', 'LK-08', 'GH-01', 'GH-06',
+  'CR-01', 'CR-02', 'CR-03', 'CR-05', 'CR-04',
+  'BN-02', 'BN-01', 'BN-03', 'BN-04',
+  'GH-05', 'LK-06', 'LK-01', 'LK-02',
+  'LG-01', 'GR-02', 'GH-02', 'GH-03', 'GH-04', 'GR-01',
+]
+
+function importanceRank(code: string): number {
+  const idx = IMPORTANCE_ORDER.indexOf(code)
+  return idx === -1 ? 999 : idx
+}
+
 export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
+  const [showHygiene, setShowHygiene] = useState(false)
   const [showPassed, setShowPassed] = useState(false)
   const [showSlop, setShowSlop] = useState(false)
   const [zoomShot, setZoomShot] = useState<string | null>(null)
@@ -216,9 +229,14 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
   const coreItems = [...modules.crash, ...modules.leak, ...modules.bounce, ...repoItems]
   const failedReleaseItems = coreItems
     .filter((i) => !i.passed && (i.axis ?? 'release') === 'release')
-    .sort((a, b) => (a.severity === 'critical' ? 0 : 1) - (b.severity === 'critical' ? 0 : 1))
+    .sort((a, b) => {
+      const sevDiff = (a.severity === 'critical' ? 0 : 1) - (b.severity === 'critical' ? 0 : 1)
+      if (sevDiff !== 0) return sevDiff
+      return importanceRank(a.code) - importanceRank(b.code)
+    })
   const hygieneItems = coreItems.filter((i) => !i.passed && i.axis === 'hygiene')
   const passedOrNeutralItems = coreItems.filter((i) => i.passed)
+  const realPassedItems = passedOrNeutralItems.filter((i) => (i.status ?? 'pass') === 'pass')
   const designScore =
     typeof result.verdict?.design_score === 'number'
       ? result.verdict.design_score
@@ -251,14 +269,36 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
       </div>
 
       <div className="flex flex-col gap-8">
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-headline text-base font-bold text-on-surface keep-all tabular-nums">
-              {failedReleaseItems.length > 0
-                ? `지금 고쳐야 할 결함 ${failedReleaseItems.length}건`
-                : '배포를 막는 실서비스 결함이 없어.'}
+        {realPassedItems.length > 0 && (
+          <div className="flex flex-col gap-3">
+            <h2 className="font-headline text-base font-bold text-success keep-all tabular-nums">
+              잘 막아낸 항목 {realPassedItems.length}건
             </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+              {realPassedItems.map((item) => (
+                <div
+                  key={item.code}
+                  className="flex items-center gap-2 bg-success/5 border border-success/25 px-3 py-2 rounded-xs min-w-0"
+                >
+                  <span className="font-mono text-xs font-bold shrink-0 text-success" aria-hidden="true">
+                    ✓
+                  </span>
+                  <span className="font-body text-xs text-on-surface keep-all truncate">
+                    {item.title}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
+        )}
+
+        <div className="flex flex-col gap-3 pt-4 border-t border-hairline">
+          <h2 className="font-headline text-base font-bold text-on-surface keep-all tabular-nums">
+            {failedReleaseItems.length > 0
+              ? `지금 꼭 고쳐야 할 결함 ${failedReleaseItems.length}건`
+              : '배포를 막는 필수 결함이 없어. 그대로 열어도 돼.'}
+          </h2>
 
           {failedReleaseItems.length > 0 && (
             <div className="flex flex-col gap-3">
@@ -272,36 +312,25 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
           )}
         </div>
 
-        {hygieneItems.length > 0 && (
-          <div className="flex flex-col gap-3 pt-4 border-t border-hairline">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-headline text-sm font-bold text-on-surface keep-all tabular-nums">
-                코드 정리 추천 {hygieneItems.length}건{' '}
-                <span className="font-body text-xs font-normal text-on-surface-dim">
-                  (출시 등급·상용 체급에는 감점 없음)
-                </span>
-              </h3>
-            </div>
-            <div className="flex flex-col gap-3">
-              {hygieneItems.map((item) => (
-                <FindingRow key={item.code} item={item} isSlop={false} isHygiene vibePlain onZoom={setZoomShot} />
-              ))}
-            </div>
-          </div>
-        )}
+        <div className="flex flex-col gap-4 pt-4 border-t border-hairline">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-4">
+              {hygieneItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowHygiene((v) => !v)}
+                  className="font-body text-xs text-on-surface-muted hover:text-on-surface cursor-pointer keep-all tabular-nums underline underline-offset-4"
+                >
+                  코드 정리 추천 {hygieneItems.length}건 {showHygiene ? '접기' : '보기'}
+                </button>
+              )}
 
-        <div className="flex flex-col gap-3 pt-4 border-t border-hairline">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <h3 className="font-headline text-sm font-bold text-on-surface-muted keep-all tabular-nums">
-                통과 · 미적용 항목 {passedOrNeutralItems.length}건
-              </h3>
               <button
                 type="button"
                 onClick={() => setShowPassed((v) => !v)}
-                className="font-mono text-xs text-on-surface-dim hover:text-on-surface cursor-pointer underline underline-offset-4"
+                className="font-body text-xs text-on-surface-muted hover:text-on-surface cursor-pointer keep-all tabular-nums underline underline-offset-4"
               >
-                {showPassed ? '상세 접기' : '상세 보기'}
+                통과·미적용 상세 {passedOrNeutralItems.length}건 {showPassed ? '접기' : '보기'}
               </button>
             </div>
 
@@ -328,51 +357,30 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-            {passedOrNeutralItems.map((item) => {
-              const st = item.status ?? 'pass'
-              const icon = st === 'na' ? '—' : st === 'skipped' ? '◷' : '✓'
-              const iconCls = st === 'pass' ? 'text-success' : 'text-on-surface-dim'
-              const tagText = st === 'na' ? '대상 없음' : st === 'skipped' ? '미검증' : null
-              return (
-                <div
-                  key={item.code}
-                  className="flex items-center justify-between gap-2 bg-card/50 border border-hairline/70 px-3 py-2 rounded-xs"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={`font-mono text-xs font-bold shrink-0 ${iconCls}`} aria-hidden="true">
-                      {icon}
-                    </span>
-                    <span className="font-body text-xs text-on-surface-muted keep-all truncate">
-                      {item.title}
-                    </span>
-                  </div>
-                  {tagText && (
-                    <span className="font-mono text-[10px] text-on-surface-dim shrink-0">
-                      {tagText}
-                    </span>
-                  )}
-                </div>
-              )
-            })}
-          </div>
+          {showHygiene && hygieneItems.length > 0 && (
+            <div className="flex flex-col gap-3 pt-2">
+              {hygieneItems.map((item) => (
+                <FindingRow key={item.code} item={item} isSlop={false} isHygiene vibePlain onZoom={setZoomShot} />
+              ))}
+            </div>
+          )}
 
           {showPassed && (
-            <div className="flex flex-col divide-y divide-hairline border-t border-hairline mt-2">
+            <div className="flex flex-col divide-y divide-hairline border-t border-hairline mt-1">
               {passedOrNeutralItems.map((item) => (
                 <FindingRow key={item.code} item={item} isSlop={false} onZoom={setZoomShot} />
               ))}
             </div>
           )}
-        </div>
 
-        {showSlop && (
-          <div className="flex flex-col divide-y divide-hairline border-t border-hairline">
-            {modules.slop.map((item) => (
-              <FindingRow key={item.code} item={item} isSlop onZoom={setZoomShot} />
-            ))}
-          </div>
-        )}
+          {showSlop && (
+            <div className="flex flex-col divide-y divide-hairline border-t border-hairline mt-1">
+              {modules.slop.map((item) => (
+                <FindingRow key={item.code} item={item} isSlop onZoom={setZoomShot} />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {zoomShot && (

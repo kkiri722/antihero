@@ -63,7 +63,6 @@ const ownerTokenKey = (scanId: string) => `ah_owner_${scanId}`
 
 export function App() {
   const [view, setView] = useState<ViewState>('landing')
-  const [inputMode, setInputMode] = useState<InputMode>('deep')
   const [urlInput, setUrlInput] = useState('')
   const [githubInput, setGithubInput] = useState('')
   const [activeTarget, setActiveTarget] = useState('')
@@ -72,6 +71,23 @@ export function App() {
   const [livePct, setLivePct] = useState<number | null>(null)
   const [bannerMsg, setBannerMsg] = useState<string | null>(null)
   const [result, setResult] = useState<ScanResponse | null>(null)
+  const [isIdleSleeping, setIsIdleSleeping] = useState(false)
+
+  useEffect(() => {
+    for (const src of ['/mascot/sleep.webp', '/mascot/angry2.webp']) {
+      const img = new Image()
+      img.src = src
+    }
+  }, [])
+
+  useEffect(() => {
+    if (view !== 'landing' || bannerMsg || urlInput.trim() || githubInput.trim()) {
+      setIsIdleSleeping(false)
+      return
+    }
+    const timer = window.setTimeout(() => setIsIdleSleeping(true), 8000)
+    return () => window.clearTimeout(timer)
+  }, [view, bannerMsg, urlInput, githubInput])
 
   useEffect(() => {
     const loadPermalink = (scanId: string) => {
@@ -187,22 +203,19 @@ export function App() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    const trimmed = inputMode === 'repo' ? '' : urlInput.trim()
-    const ghTrimmed = inputMode === 'quick' ? '' : githubInput.trim()
+    const trimmed = urlInput.trim()
+    const ghTrimmed = githubInput.trim()
 
     if (!trimmed && !ghTrimmed) {
-      setBannerMsg(
-        inputMode === 'repo'
-          ? 'GitHub 레포 주소 하나는 넣어야 코드를 털지.'
-          : '배포 URL이나 GitHub 레포 주소 중 하나는 넣어야 검문을 시작하지.'
-      )
+      setBannerMsg('배포 URL이나 GitHub 레포 주소 중 하나는 넣어야 검문을 시작하지.')
       return
     }
 
+    const isGithubInUrl = /^https?:\/\/(?:www\.)?github\.com\/|^github\.com\//i.test(trimmed)
     const mode: InputMode =
-      trimmed && ghTrimmed
+      trimmed && ghTrimmed && !isGithubInUrl
         ? 'deep'
-        : ghTrimmed || /^https?:\/\/(?:www\.)?github\.com\/|^github\.com\//i.test(trimmed)
+        : ghTrimmed || isGithubInUrl
         ? 'repo'
         : 'quick'
 
@@ -251,7 +264,6 @@ export function App() {
     } else if (result?.target_url) {
       setUrlInput(result.target_url)
     }
-    setInputMode('deep')
     setResult(null)
     setBannerMsg(null)
     if (window.location.pathname.startsWith('/r/')) {
@@ -389,18 +401,22 @@ export function App() {
             className="h-16 sm:h-20 w-auto object-contain select-none"
           />
         </a>
-        <span className="font-body text-xs text-on-surface-dim keep-all text-right">
-          GitHub 코드 실행 없이 0토큰 정적 분석
-        </span>
       </header>
 
       <main className="flex-1 flex flex-col items-center justify-center pb-16 pt-4">
         <div className="w-full max-w-[560px] flex flex-col items-center text-center">
-          <div className="w-full max-w-[380px] flex items-center justify-center mb-6">
+          <div className="w-full max-w-[440px] h-[240px] sm:h-[290px] flex items-center justify-center mb-5">
             <img
-              src={bannerMsg ? '/mascot/angry.webp' : '/mascot/basic.webp'}
+              src={
+                bannerMsg
+                  ? '/mascot/angry2.webp'
+                  : isIdleSleeping
+                  ? '/mascot/sleep.webp'
+                  : '/mascot/basic.webp'
+              }
               alt="anti-hero 404 부적 저승사자 마스코트"
-              className="w-full h-auto max-h-[250px] object-contain select-none"
+              onClick={() => setIsIdleSleeping(false)}
+              className="w-full h-full object-contain select-none cursor-pointer"
             />
           </div>
 
@@ -412,123 +428,65 @@ export function App() {
             바이브코딩 앱, 배포 전에 나를 찾아
           </p>
 
-          <div
-            role="tablist"
-            aria-label="검사 방식 선택"
-            className="w-full grid grid-cols-3 gap-1.5 bg-card border border-hairline rounded-sm p-1 mb-4"
-          >
-            {(
-              [
-                { key: 'deep', label: '정밀분석' },
-                { key: 'quick', label: 'URL주소' },
-                { key: 'repo', label: 'GitHub' },
-              ] as const
-            ).map((tab) => {
-              const active = inputMode === tab.key
-              return (
-                <button
-                  key={tab.key}
-                  role="tab"
-                  type="button"
-                  aria-selected={active}
-                  onClick={() => {
-                    setInputMode(tab.key)
-                    setBannerMsg(null)
-                  }}
-                  className={`min-h-[38px] rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all ${
-                    active
-                      ? 'bg-primary text-on-primary'
-                      : 'text-on-surface-muted hover:text-on-surface'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              )
-            })}
-          </div>
-
           <form onSubmit={handleSubmit} className="w-full mb-4 flex flex-col gap-3" noValidate>
-            {inputMode !== 'repo' && (
-              <div className="w-full flex items-center bg-input-surface border border-input-border rounded-sm p-1 focus-within:border-primary transition-colors">
-                <label htmlFor="minimal-url-input" className="sr-only">
-                  검사할 사이트 URL
-                </label>
-                <input
-                  id="minimal-url-input"
-                  type="url"
-                  value={urlInput}
-                  onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="https://your-site.com"
-                  inputMode="url"
-                  className="flex-1 bg-transparent border-0 px-4 py-3 font-mono text-[15px] text-on-surface placeholder:text-on-surface-muted focus:outline-none min-w-0"
-                />
-                {inputMode === 'quick' && (
-                  <button
-                    type="submit"
-                    className="min-h-[44px] bg-primary text-on-primary px-5 py-2.5 rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer shrink-0 keep-all"
-                  >
-                    빠른 검사
-                  </button>
-                )}
-              </div>
-            )}
+            <div className="w-full flex flex-col gap-1.5 text-left">
+              <label
+                htmlFor="minimal-url-input"
+                className="font-body text-xs text-on-surface-muted keep-all px-1"
+              >
+                배포 URL
+              </label>
+              <input
+                id="minimal-url-input"
+                type="url"
+                value={urlInput}
+                onFocus={() => setIsIdleSleeping(false)}
+                onChange={(e) => {
+                  setIsIdleSleeping(false)
+                  setUrlInput(e.target.value)
+                }}
+                placeholder="https://your-site.com"
+                inputMode="url"
+                className="w-full bg-input-surface border border-input-border rounded-sm px-4 py-3 font-mono text-[15px] text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none transition-colors"
+              />
+            </div>
 
-            {inputMode === 'repo' && (
-              <div className="w-full flex items-center bg-input-surface border border-input-border rounded-sm p-1 focus-within:border-primary transition-colors">
-                <label htmlFor="repo-only-github-input" className="sr-only">
-                  검사할 GitHub 레포 URL
-                </label>
-                <input
-                  id="repo-only-github-input"
-                  type="url"
-                  value={githubInput}
-                  onChange={(e) => setGithubInput(e.target.value)}
-                  placeholder="https://github.com/kkiri722/antihero"
-                  inputMode="url"
-                  className="flex-1 bg-transparent border-0 px-4 py-3 font-mono text-[14px] text-on-surface placeholder:text-on-surface-muted focus:outline-none min-w-0"
-                />
-                <button
-                  type="submit"
-                  className="min-h-[44px] bg-primary text-on-primary px-5 py-2.5 rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer shrink-0 keep-all"
-                >
-                  코드 검사
-                </button>
-              </div>
-            )}
+            <div className="w-full flex flex-col gap-1.5 text-left">
+              <label
+                htmlFor="optional-github-input"
+                className="font-body text-xs text-on-surface-muted keep-all px-1"
+              >
+                GitHub 레포 주소
+              </label>
+              <input
+                id="optional-github-input"
+                type="url"
+                value={githubInput}
+                onFocus={() => setIsIdleSleeping(false)}
+                onChange={(e) => {
+                  setIsIdleSleeping(false)
+                  setGithubInput(e.target.value)
+                }}
+                placeholder="https://github.com/kkiri722/antihero"
+                inputMode="url"
+                className="w-full bg-input-surface border border-input-border/80 rounded-sm px-4 py-3 font-mono text-[14px] text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
+              />
+            </div>
 
-            {inputMode === 'deep' && (
-              <>
-                <div className="w-full flex flex-col gap-1.5 text-left">
-                  <label
-                    htmlFor="optional-github-input"
-                    className="font-body text-xs text-on-surface-muted keep-all px-1"
-                  >
-                    GitHub 레포 주소
-                  </label>
-                  <input
-                    id="optional-github-input"
-                    type="url"
-                    value={githubInput}
-                    onChange={(e) => setGithubInput(e.target.value)}
-                    placeholder="https://github.com/kkiri722/antihero"
-                    inputMode="url"
-                    className="w-full bg-input-surface border border-input-border/80 rounded-sm px-4 py-2.5 font-mono text-[13px] text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="w-full min-h-[46px] bg-primary text-on-primary px-5 py-2.5 rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer keep-all"
-                >
-                  {urlInput.trim() && githubInput.trim()
-                    ? '정밀분석 (URL + GitHub)'
-                    : githubInput.trim()
-                    ? 'GitHub 코드 검사'
-                    : urlInput.trim()
-                    ? 'URL 빠른 검사'
-                    : '정밀분석 시작'}
-                </button>
-              </>
-            )}
+            <button
+              type="submit"
+              className="w-full min-h-[46px] bg-primary text-on-primary px-5 py-2.5 rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer keep-all mt-1"
+            >
+              {(() => {
+                const u = urlInput.trim()
+                const g = githubInput.trim()
+                const isGhUrl = /^https?:\/\/(?:www\.)?github\.com\/|^github\.com\//i.test(u)
+                if (u && g && !isGhUrl) return '정밀분석 시작 (URL + GitHub)'
+                if (g || isGhUrl) return 'GitHub 코드 검사'
+                if (u) return 'URL 검문 시작'
+                return '검문 시작'
+              })()}
+            </button>
           </form>
 
           <button

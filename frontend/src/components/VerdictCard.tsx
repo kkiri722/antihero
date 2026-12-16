@@ -8,6 +8,13 @@ interface VerdictCardProps {
   beforeAfter?: BeforeAfterDelta | null
 }
 
+function getVerdictMascot(grade: Verdict['grade'], totalScore: number): string {
+  if (totalScore >= 85 && grade !== 'DOA') return '/mascot/angel.webp'
+  if (grade === 'DOA') return '/mascot/sosoangry.webp'
+  if (grade === 'BLEEDING') return totalScore >= 70 ? '/mascot/angry2.webp' : '/mascot/angry.webp'
+  return '/mascot/basic.webp'
+}
+
 const GRADE_LABEL: Record<
   Verdict['grade'],
   { text: string; colorClass: string; hex: string; mascot: string }
@@ -97,29 +104,37 @@ function _drawWrappedText(
   startY: number,
   maxWidth: number,
   lineHeight: number,
-  maxLines = 3
+  maxLines = 4
 ) {
-  const words = text.split(' ')
-  let line = ''
   let y = startY
   let count = 0
-  for (const w of words) {
-    const test = line ? `${line} ${w}` : w
-    if (ctx.measureText(test).width > maxWidth && line) {
+  const paragraphs = text.split('\n')
+  for (const para of paragraphs) {
+    if (count >= maxLines) break
+    const words = para.trim().split(/\s+/).filter(Boolean)
+    if (words.length === 0) continue
+    let line = ''
+    for (const w of words) {
+      const test = line ? `${line} ${w}` : w
+      if (ctx.measureText(test).width > maxWidth && line) {
+        ctx.fillText(line, x, y)
+        count++
+        y += lineHeight
+        if (count >= maxLines) {
+          line = ''
+          break
+        }
+        line = w
+      } else {
+        line = test
+      }
+    }
+    if (line && count < maxLines) {
       ctx.fillText(line, x, y)
       count++
-      if (count >= maxLines - 1) {
-        line = w
-        y += lineHeight
-        break
-      }
-      line = w
       y += lineHeight
-    } else {
-      line = test
     }
   }
-  if (line) ctx.fillText(line, x, y)
 }
 
 function _loadOptionalImage(src: string): Promise<HTMLImageElement | null> {
@@ -274,8 +289,8 @@ export function downloadVerdictPng(
     ctx.fillText(tier, padX, cy + 468)
 
     ctx.fillStyle = '#E4E4E7'
-    ctx.font = 'bold 26px "Noto Sans KR", sans-serif'
-    _drawWrappedText(ctx, verdict.headline, padX, cy + 516, innerW, 38, 3)
+    ctx.font = 'bold 24px "Noto Sans KR", sans-serif'
+    _drawWrappedText(ctx, verdict.headline, padX, cy + 516, innerW, 34, 4)
 
     // Divider before pillar gauges
     const barStartY = cy + 656
@@ -377,17 +392,17 @@ export function VerdictCard({
       aria-label="배포 판정 요약"
       className="w-full bg-card border border-hairline rounded-sm p-7 sm:p-10 flex flex-col gap-7"
     >
-      <div className="grid grid-cols-1 md:grid-cols-[1.55fr_1fr] gap-10 items-center">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
-          <div className="w-28 h-24 sm:w-32 sm:h-28 shrink-0 flex items-center justify-center overflow-hidden">
+      <div className="grid grid-cols-1 md:grid-cols-[1.65fr_1fr] gap-8 lg:gap-10 items-center">
+        <div className="flex flex-col sm:flex-row items-center gap-5 sm:gap-6">
+          <div className="w-48 h-40 sm:w-56 sm:h-44 lg:w-64 lg:h-48 shrink-0 flex items-center justify-center overflow-hidden">
             <img
-              src={gradeMeta.mascot}
+              src={getVerdictMascot(verdict.grade, totalScore)}
               alt="anti-hero 404 부적 저승사자"
               className="w-full h-full object-contain select-none"
             />
           </div>
-          <div className="flex flex-col gap-2 min-w-0">
-            <h1 className="font-headline text-2xl sm:text-[28px] lg:text-[30px] sm:leading-[40px] lg:leading-[42px] font-bold text-on-surface keep-all text-balance tracking-tight">
+          <div className="flex flex-col gap-2 min-w-0 text-center sm:text-left">
+            <h1 className="font-headline text-2xl sm:text-[26px] lg:text-[28px] leading-snug sm:leading-[36px] lg:leading-[38px] font-bold text-on-surface keep-all whitespace-pre-line tracking-tight">
               {verdict.headline}
             </h1>
             <span className="font-mono text-xs text-on-surface-dim sm:hidden truncate max-w-[260px]">
