@@ -345,6 +345,7 @@ async def _run_scan_inner(
     policy: ScanPolicy = PUBLIC_WEB_POLICY,
     browser=None,
     on_stage: Optional[Callable[[str, int], None]] = None,
+    target_platform: str = "hybrid",
 ) -> tuple[ModulesResult, Verdict, float, int, list[str], dict]:
     ctx = ScanContext(
         target_url=target_url,
@@ -358,12 +359,23 @@ async def _run_scan_inner(
     )
 
     if browser is not None:
-        return await _scan_with_browser(browser, ctx, target_url, policy, js_tasks, growth_task, on_stage=on_stage)
+        return await _scan_with_browser(
+            browser, ctx, target_url, policy, js_tasks, growth_task, on_stage=on_stage, target_platform=target_platform
+        )
 
     async with async_playwright() as p:
         owned_browser = await p.chromium.launch(headless=True, args=_CHROMIUM_ARGS)
         try:
-            return await _scan_with_browser(owned_browser, ctx, target_url, policy, js_tasks, growth_task, on_stage=on_stage)
+            return await _scan_with_browser(
+                owned_browser,
+                ctx,
+                target_url,
+                policy,
+                js_tasks,
+                growth_task,
+                on_stage=on_stage,
+                target_platform=target_platform,
+            )
         finally:
             await owned_browser.close()
 
@@ -376,6 +388,7 @@ async def _scan_with_browser(
     js_tasks: list[asyncio.Task],
     growth_task: asyncio.Task,
     on_stage: Optional[Callable[[str, int], None]] = None,
+    target_platform: str = "hybrid",
 ) -> tuple[ModulesResult, Verdict, float, int, list[str], dict]:
         ctx_kwargs: dict = {
             "viewport": {"width": 1440, "height": 900},
@@ -1098,6 +1111,7 @@ async def _scan_with_browser(
                 has_backend=has_backend,
                 auth_wall_detected=bool(profile_flags.get("auth_wall")) or ctx.cta_hit_auth_wall,
                 scan_mode="quick",
+                target_platform=target_platform,
             )
             return modules, verdict, elapsed, len(ctx.intercepted_writes), ctx.detected_stack, site_fingerprint
         finally:
@@ -1113,6 +1127,7 @@ async def _run_pooled_scan(
     demo_origin: str,
     policy: ScanPolicy,
     on_stage: Optional[Callable[[str, int], None]] = None,
+    target_platform: str = "hybrid",
 ) -> tuple[ModulesResult, Verdict, float, int, list[str], dict]:
     browser = await _BROWSER_POOL.acquire()
     try:
@@ -1123,6 +1138,7 @@ async def _run_pooled_scan(
             policy=policy,
             browser=browser,
             on_stage=on_stage,
+            target_platform=target_platform,
         )
     finally:
         await _BROWSER_POOL.release()
@@ -1134,11 +1150,19 @@ async def run_one_pass_scan(
     demo_origin: str = "",
     policy: ScanPolicy = PUBLIC_WEB_POLICY,
     on_stage: Optional[Callable[[str, int], None]] = None,
+    target_platform: str = "hybrid",
 ) -> tuple[ModulesResult, Verdict, float, int, list[str], dict]:
     pool_loop = _BROWSER_POOL.ensure_loop()
     cfut = asyncio.run_coroutine_threadsafe(
         asyncio.wait_for(
-            _run_pooled_scan(target_url, allow_internal_demo, demo_origin, policy, on_stage=on_stage),
+            _run_pooled_scan(
+                target_url,
+                allow_internal_demo,
+                demo_origin,
+                policy,
+                on_stage=on_stage,
+                target_platform=target_platform,
+            ),
             timeout=policy.max_duration_sec + 2.5,
         ),
         pool_loop,

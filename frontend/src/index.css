@@ -32,3 +32,59 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+@keyframes talisman-slam {
+  0% {
+    opacity: 0;
+    transform: scale(2.2) rotate(calc(var(--tilt, -3deg) * 3)) translateY(-8%);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.96) rotate(var(--tilt, -3deg)) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(var(--tilt, -3deg)) translateY(0);
+  }
+}
+
+@keyframes talisman-peel {
+  0% {
+    opacity: 1;
+    transform: scale(1) rotate(var(--tilt, -3deg)) translate(0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.85) rotate(16deg) translate(30%, -85%);
+  }
+}
+
+@keyframes screen-impact-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-10px, 6px, 0); }
+  40% { transform: translate3d(9px, -6px, 0); }
+  60% { transform: translate3d(-6px, 4px, 0); }
+  80% { transform: translate3d(4px, -3px, 0); }
+}
+
+.animate-talisman-slam {
+  animation: talisman-slam 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-talisman-peel {
+  animation: talisman-peel 300ms cubic-bezier(0.55, 0, 1, 0.45) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-impact-shake {
+  animation: screen-impact-shake 220ms linear 110ms 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-talisman-slam,
+  .animate-talisman-peel,
+  .animate-impact-shake {
+    animation-duration: 1ms !important;
+  }
+}

@@ -8,6 +8,7 @@ class ScanRequest(BaseModel):
     github_url: Optional[str] = None
     force: bool = False
     prev_scan_id: Optional[str] = None
+    target_platform: Literal["hybrid", "desktop", "mobile"] = "hybrid"
 
 
 class BeforeAfterDelta(BaseModel):
@@ -93,12 +94,14 @@ class HeroTurn(BaseModel):
 
 class ScanResponse(BaseModel):
     status: Literal["completed", "blocked_easter_egg", "rate_limited", "repo_mismatch", "error"]
+    easter_egg_type: Optional[str] = None
     easter_egg_message: Optional[str] = None
     scan_id: Optional[str] = None
     target_url: str
     scanned_at: str
     cached: bool = False
     scan_mode: Literal["quick", "deep", "repo"] = "quick"
+    target_platform: Literal["hybrid", "desktop", "mobile"] = "hybrid"
     github_url: Optional[str] = None
     duration_sec: float = 0.0
     intercepted_writes_count: int = 0

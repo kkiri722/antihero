@@ -2,8 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ModuleTabs } from './components/ModuleTabs'
 import { PatchPrompt } from './components/PatchPrompt'
 import { ScanStage } from './components/ScanStage'
+import { SelfScanTalismanOverlay } from './components/SelfScanTalismanOverlay'
 import { downloadVerdictPng, VerdictCard } from './components/VerdictCard'
-import type { ScanResponse } from './types/scan'
+import type { ScanResponse, TargetPlatform } from './types/scan'
 
 type ViewState = 'landing' | 'scanning' | 'report'
 type InputMode = 'quick' | 'repo' | 'deep'
@@ -14,7 +15,14 @@ interface ScanPayload {
   github_url?: string
   force?: boolean
   prev_scan_id?: string
+  target_platform?: TargetPlatform
 }
+
+const PLATFORM_OPTIONS: ReadonlyArray<{ value: TargetPlatform; label: string }> = [
+  { value: 'hybrid', label: '하이브리드' },
+  { value: 'desktop', label: 'PC 전용' },
+  { value: 'mobile', label: '모바일 전용' },
+]
 
 async function consumeScanSse(
   resp: Response,
@@ -61,6 +69,63 @@ async function consumeScanSse(
 
 const ownerTokenKey = (scanId: string) => `ah_owner_${scanId}`
 
+const SELF_DOMAINS = ['anti-hero.kr', 'antihero.kr'] as const
+
+const BIGTECH_DOMAINS = [
+  'naver.com',
+  'google.com',
+  'youtube.com',
+  'kakao.com',
+  'daum.net',
+  'coupang.com',
+  'instagram.com',
+  'facebook.com',
+  'apple.com',
+  'amazon.com',
+  'github.com',
+  'x.com',
+  'twitter.com',
+  'netflix.com',
+  'microsoft.com',
+  'linkedin.com',
+  'tiktok.com',
+] as const
+
+function normalizeHost(host: string): string {
+  return host.trim().toLowerCase().replace(/\.$/, '').replace(/^www\./, '')
+}
+
+function isSelfScanUrl(raw: string): boolean {
+  const s = raw.trim()
+  if (!s) return false
+  try {
+    const parsed = new URL(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s) ? s : `https://${s}`)
+    const host = normalizeHost(parsed.hostname)
+    if (!host) return false
+    const currentHost = normalizeHost(window.location.hostname || '')
+    if (currentHost && host === currentHost) return true
+    return SELF_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))
+  } catch {
+    return false
+  }
+}
+
+function isBigtechUrl(raw: string): boolean {
+  const s = raw.trim()
+  if (!s) return false
+  try {
+    const parsed = new URL(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s) ? s : `https://${s}`)
+    const host = normalizeHost(parsed.hostname)
+    if (!host) return false
+    if (host === 'github.com' && /^\/[^/]+\/[^/]+/.test(parsed.pathname)) {
+      return false
+    }
+    return BIGTECH_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))
+  } catch {
+    return false
+  }
+}
+
 export function App() {
   const [view, setView] = useState<ViewState>('landing')
   const [urlInput, setUrlInput] = useState('')
@@ -71,23 +136,38 @@ export function App() {
   const [livePct, setLivePct] = useState<number | null>(null)
   const [bannerMsg, setBannerMsg] = useState<string | null>(null)
   const [result, setResult] = useState<ScanResponse | null>(null)
-  const [isIdleSleeping, setIsIdleSleeping] = useState(false)
+  const [selfScanCount, setSelfScanCount] = useState(0)
+  const [talismanOpen, setTalismanOpen] = useState(false)
+  const [strikeSec, setStrikeSec] = useState(0)
+  const [bigtechRage, setBigtechRage] = useState(false)
+  const [bigtechPulse, setBigtechPulse] = useState(0)
+  const [targetPlatform, setTargetPlatform] = useState<TargetPlatform>('hybrid')
 
   useEffect(() => {
-    for (const src of ['/mascot/sleep.webp', '/mascot/angry2.webp']) {
+    for (const src of [
+      '/mascot/sleep.webp',
+      '/mascot/angry2.webp',
+      '/mascot/sosoangry.webp',
+      '/mascot/talisman-404.webp',
+    ]) {
       const img = new Image()
       img.src = src
     }
   }, [])
 
   useEffect(() => {
-    if (view !== 'landing' || bannerMsg || urlInput.trim() || githubInput.trim()) {
-      setIsIdleSleeping(false)
-      return
-    }
-    const timer = window.setTimeout(() => setIsIdleSleeping(true), 8000)
-    return () => window.clearTimeout(timer)
-  }, [view, bannerMsg, urlInput, githubInput])
+    if (strikeSec <= 0) return
+    const id = window.setTimeout(() => {
+      if (strikeSec <= 1) {
+        setStrikeSec(0)
+        setSelfScanCount(0)
+        setBannerMsg(null)
+      } else {
+        setStrikeSec((prev) => prev - 1)
+      }
+    }, 1000)
+    return () => window.clearTimeout(id)
+  }, [strikeSec])
 
   useEffect(() => {
     const loadPermalink = (scanId: string) => {
@@ -193,6 +273,24 @@ export function App() {
         return
       }
 
+      if (data.status === 'blocked_easter_egg' && data.easter_egg_type === 'self_scan') {
+        setBannerMsg(null)
+        setBigtechRage(false)
+        setSelfScanCount((c) => c + 1)
+        setTalismanOpen(true)
+        setView('landing')
+        return
+      }
+
+      if (data.status === 'blocked_easter_egg' && data.easter_egg_type === 'bigtech') {
+        setBannerMsg(null)
+        setBigtechRage(true)
+        setBigtechPulse((p) => p + 1)
+        setView('landing')
+        return
+      }
+
+      setBigtechRage(false)
       setBannerMsg(data.easter_egg_message || '검문을 끝내지 못했어. 잠시 후 다시 시도해봐.')
       setView('landing')
     } catch {
@@ -203,11 +301,29 @@ export function App() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
+    if (strikeSec > 0) return
+
     const trimmed = urlInput.trim()
     const ghTrimmed = githubInput.trim()
 
     if (!trimmed && !ghTrimmed) {
+      setBigtechRage(false)
       setBannerMsg('배포 URL이나 GitHub 레포 주소 중 하나는 넣어야 검문을 시작하지.')
+      return
+    }
+
+    if (trimmed && isSelfScanUrl(trimmed)) {
+      setBannerMsg(null)
+      setBigtechRage(false)
+      setSelfScanCount((c) => c + 1)
+      setTalismanOpen(true)
+      return
+    }
+
+    if (trimmed && isBigtechUrl(trimmed)) {
+      setBannerMsg(null)
+      setBigtechRage(true)
+      setBigtechPulse((p) => p + 1)
       return
     }
 
@@ -220,7 +336,12 @@ export function App() {
         : 'quick'
 
     void runScan(
-      { url: trimmed, is_demo: false, github_url: ghTrimmed || undefined },
+      {
+        url: trimmed,
+        is_demo: false,
+        github_url: ghTrimmed || undefined,
+        target_platform: targetPlatform,
+      },
       trimmed || ghTrimmed,
       mode
     )
@@ -233,6 +354,9 @@ export function App() {
   const handleReset = () => {
     setResult(null)
     setBannerMsg(null)
+    setStrikeSec(0)
+    setSelfScanCount(0)
+    setBigtechRage(false)
     setUrlInput('')
     setGithubInput('')
     if (window.location.pathname !== '/') {
@@ -252,6 +376,7 @@ export function App() {
         github_url: result.github_url || undefined,
         force: true,
         prev_scan_id: result.scan_id || undefined,
+        target_platform: result.target_platform || targetPlatform,
       },
       mode === 'repo' ? result.github_url || result.target_url : result.target_url,
       mode
@@ -343,6 +468,7 @@ export function App() {
             verdict={result.verdict}
             modules={result.modules}
             scanMode={result.scan_mode}
+            targetPlatform={result.target_platform || 'hybrid'}
             beforeAfter={result.before_after}
           />
           {result.scan_mode !== 'deep' && result.target_url !== 'https://demo-target.anti-hero.kr' && (
@@ -408,24 +534,34 @@ export function App() {
           <div className="w-full max-w-[440px] h-[240px] sm:h-[290px] flex items-center justify-center mb-5">
             <img
               src={
-                bannerMsg
-                  ? '/mascot/angry2.webp'
-                  : isIdleSleeping
+                strikeSec > 0
                   ? '/mascot/sleep.webp'
+                  : bigtechRage
+                  ? '/mascot/angry2.webp'
+                  : bannerMsg
+                  ? '/mascot/angry.webp'
                   : '/mascot/basic.webp'
               }
               alt="anti-hero 404 부적 저승사자 마스코트"
-              onClick={() => setIsIdleSleeping(false)}
-              className="w-full h-full object-contain select-none cursor-pointer"
+              className="w-full h-full object-contain select-none"
             />
           </div>
 
-          <h1 className="font-headline text-[30px] leading-[38px] sm:text-[44px] sm:leading-[54px] font-bold tracking-tight text-on-surface keep-all text-balance mb-3">
-            배포 전에 내가 먼저 터뜨려줄게
+          <h1
+            key={bigtechRage ? `bigtech-${bigtechPulse}` : 'hero-normal'}
+            className={`font-headline text-[30px] leading-[38px] sm:text-[44px] sm:leading-[54px] font-bold tracking-tight keep-all text-balance mb-3 ${
+              bigtechRage ? 'text-[#B51218] animate-impact-shake' : 'text-on-surface'
+            }`}
+          >
+            {bigtechRage ? '내가 쫄아서 안간것같아??' : '배포 전에 내가 먼저 터뜨려줄게'}
           </h1>
 
-          <p className="font-body text-[18px] leading-[28px] font-medium text-on-surface/85 keep-all text-pretty mb-8">
-            바이브코딩 앱, 배포 전에 나를 찾아
+          <p
+            className={`font-body text-[18px] leading-[28px] font-medium keep-all text-pretty mb-8 ${
+              bigtechRage ? 'text-[#9E1A1E]' : 'text-on-surface/85'
+            }`}
+          >
+            {bigtechRage ? '나대지말고 네 사이트나 넣어' : '바이브코딩 앱, 배포 전에 나를 찾아'}
           </p>
 
           <form onSubmit={handleSubmit} className="w-full mb-4 flex flex-col gap-3" noValidate>
@@ -440,10 +576,9 @@ export function App() {
                 id="minimal-url-input"
                 type="url"
                 value={urlInput}
-                onFocus={() => setIsIdleSleeping(false)}
                 onChange={(e) => {
-                  setIsIdleSleeping(false)
                   setUrlInput(e.target.value)
+                  if (bigtechRage) setBigtechRage(false)
                 }}
                 placeholder="https://your-site.com"
                 inputMode="url"
@@ -462,10 +597,9 @@ export function App() {
                 id="optional-github-input"
                 type="url"
                 value={githubInput}
-                onFocus={() => setIsIdleSleeping(false)}
                 onChange={(e) => {
-                  setIsIdleSleeping(false)
                   setGithubInput(e.target.value)
+                  if (bigtechRage) setBigtechRage(false)
                 }}
                 placeholder="https://github.com/kkiri722/antihero"
                 inputMode="url"
@@ -473,20 +607,65 @@ export function App() {
               />
             </div>
 
-            <button
-              type="submit"
-              className="w-full min-h-[46px] bg-primary text-on-primary px-5 py-2.5 rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer keep-all mt-1"
+            <div
+              role="radiogroup"
+              aria-label="타깃 환경 선택"
+              className="w-full flex items-center justify-between gap-2 pt-0.5"
             >
-              {(() => {
-                const u = urlInput.trim()
-                const g = githubInput.trim()
-                const isGhUrl = /^https?:\/\/(?:www\.)?github\.com\/|^github\.com\//i.test(u)
-                if (u && g && !isGhUrl) return '정밀분석 시작 (URL + GitHub)'
-                if (g || isGhUrl) return 'GitHub 코드 검사'
-                if (u) return 'URL 검문 시작'
-                return '검문 시작'
-              })()}
-            </button>
+              <span className="font-body text-xs text-on-surface-dim keep-all px-1">
+                타깃 환경
+              </span>
+              <div className="inline-flex items-center gap-1.5">
+                {PLATFORM_OPTIONS.map((opt) => {
+                  const selected = targetPlatform === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setTargetPlatform(opt.value)}
+                      className={`px-2.5 py-1 rounded-xs font-body text-xs border transition-colors cursor-pointer keep-all ${
+                        selected
+                          ? 'bg-primary/15 border-primary/70 text-primary font-semibold'
+                          : 'bg-card border-hairline text-on-surface-muted hover:text-on-surface hover:border-input-border'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {(() => {
+              const u = urlInput.trim()
+              const g = githubInput.trim()
+              const isGhUrl = /^https?:\/\/(?:www\.)?github\.com\/|^github\.com\//i.test(u)
+              const isStrikeBlocked = strikeSec > 0
+              const label = isStrikeBlocked
+                ? `저승사자 파업 중... (${strikeSec}초)`
+                : u && g && !isGhUrl
+                ? '정밀분석 시작 (URL + GitHub)'
+                : g || isGhUrl
+                ? 'GitHub 코드 검사'
+                : u
+                ? 'URL 검문 시작'
+                : '검문 시작'
+              return (
+                <button
+                  type="submit"
+                  disabled={isStrikeBlocked}
+                  className={`w-full min-h-[46px] bg-primary text-on-primary px-5 py-2.5 rounded-xs font-headline text-[15px] font-bold transition-colors keep-all mt-1 ${
+                    isStrikeBlocked
+                      ? 'opacity-55 cursor-not-allowed'
+                      : 'hover:bg-on-surface cursor-pointer'
+                  }`}
+                >
+                  {label}
+                </button>
+              )
+            })()}
           </form>
 
           <button
@@ -508,6 +687,20 @@ export function App() {
           )}
         </div>
       </main>
+
+      <SelfScanTalismanOverlay
+        isOpen={talismanOpen}
+        attemptCount={selfScanCount}
+        onDismiss={() => {
+          setTalismanOpen(false)
+          if (selfScanCount >= 3) {
+            setStrikeSec(10)
+            setBannerMsg('3연속 자기 주소 입력 적발 — 10초 파업 후 복귀한다.')
+          }
+        }}
+        talismanSrc="/mascot/talisman-404.webp"
+        mascotSrc="/mascot/sosoangry.webp"
+      />
     </div>
   )
 }

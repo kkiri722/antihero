@@ -1,15 +1,14 @@
 import ipaddress
+import os
 import socket
 from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import urlparse
 
 LOCAL_MSG = "네 컴퓨터 안방 주소잖아. 거길 뚫으려면 웹 말고 내 로컬 MCP를 꽂아."
+SELF_SCAN_MSG = "감히 내 주소를 넣어??"
 GOV_FIN_MSG = "나 안티히어로지 범죄자는 아니야. 잡혀갈 데는 안 건드려."
-BIGTECH_MSG = (
-    "거긴 시니어 엔지니어 수천 명이 지키고 있는데 나보고 거길 털라고? "
-    "쫄아서 안 가는 게 아니라 시간 낭비라 안 가는 거야. 네가 만든 사이트 URL이나 가져와."
-)
+BIGTECH_MSG = "내가 쫄아서 안간것같아?? 나대지말고 너 사이트 넣어"
 BAD_URL_MSG = "URL 형식이 깨져 있어. https:// 로 시작하는 정상 주소를 넣어."
 DNS_FAIL_MSG = "없는 도메인이거나 아직 DNS가 안 열렸어. 주소 오타부터 확인해."
 
@@ -57,6 +56,19 @@ BIGTECH_DOMAINS = {
 }
 
 PAYMENT_TOKENS = ("toss", "stripe", "portone", "iamport", "paypal")
+SELF_DOMAINS = {"anti-hero.kr", "antihero.kr"}
+
+
+def _get_self_domains() -> set[str]:
+    extra = (os.getenv("ANTIHERO_SELF_DOMAINS") or "").strip()
+    if not extra:
+        return SELF_DOMAINS
+    parsed = {
+        part.strip().lower().strip(".").removeprefix("www.")
+        for part in extra.split(",")
+        if part.strip()
+    }
+    return SELF_DOMAINS | parsed
 
 
 @dataclass
@@ -170,6 +182,14 @@ def check_url_sync(raw_url: str) -> GuardDecision:
             )
     except ValueError:
         pass
+
+    if _matches_domain(host, _get_self_domains()):
+        return GuardDecision(
+            allowed=False,
+            normalized_url=normalized,
+            reason="self_scan",
+            easter_egg_message=SELF_SCAN_MSG,
+        )
 
     if any(host.endswith(sfx) for sfx in GOV_SUFFIXES) or _matches_domain(host, FINANCE_DOMAINS):
         return GuardDecision(

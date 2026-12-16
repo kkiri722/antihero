@@ -320,11 +320,17 @@ BASE_MAX_RISK: dict[str, int] = {
 
 
 def _base25_deduction(
-    f: CheckFinding, has_auth: bool = False, has_backend: bool = False
+    f: CheckFinding,
+    has_auth: bool = False,
+    has_backend: bool = False,
+    target_platform: str = "hybrid",
 ) -> int:
     """Fine-grained deduction in 25-point pillar units."""
     if f.severity == "critical":
-        return 18 if f.code in SECURITY_DOA_CODES else 14
+        base = 18 if f.code in SECURITY_DOA_CODES else 14
+        if target_platform == "mobile" and f.code in ("BN-01", "BN-02", "BN-03"):
+            return round(base * 1.5)
+        return base
 
     if f.code == "LK-03":
         return 7 if "단순 공개 노출" in (f.detail or "") else 9
@@ -346,47 +352,55 @@ def _base25_deduction(
         return 8
     if f.code in ("CR-04", "LK-08", "GH-04"):
         return 7
+
+    base = 5
     if f.code == "BN-02":
         d = f.detail or ""
         met = f.metric or ""
         if "탈출 불가" in d or "닫기 불가" in met:
-            return 9
-        m = re.search(r"(\d+)%", met or d)
-        return 7 if (m and int(m.group(1)) >= 50) else 5
-    if f.code in ("BN-03", "LK-02"):
+            base = 9
+        else:
+            m = re.search(r"(\d+)%", met or d)
+            base = 7 if (m and int(m.group(1)) >= 50) else 5
+    elif f.code in ("BN-03", "LK-02"):
         txt = f"{f.metric or ''} {f.detail or ''}"
         if "심각" in txt or "미렌더링" in txt:
-            return 7
-        if "경미" in txt:
-            return 3
-        return 5
-    if f.code == "BN-01":
+            base = 7
+        elif "경미" in txt:
+            base = 3
+        else:
+            base = 5
+    elif f.code == "BN-01":
         d = f.detail or ""
         if "가려 터치 불가" in d or "무반응" in d or "햄버거" in d:
-            return 7
-        if "넘침" in d or "이탈" in d:
-            return 6
-        m = re.search(r"(\d+)건", d)
-        return 5 if (m and int(m.group(1)) >= 3) else 3
-    if f.code == "CR-05":
+            base = 7
+        elif "넘침" in d or "이탈" in d:
+            base = 4
+        else:
+            m = re.search(r"(\d+)건", f.metric or d)
+            base = 4 if (m and int(m.group(1)) >= 3) else 3
+    elif f.code == "CR-05":
         txt = f"{f.metric or ''} {f.detail or ''}"
         if "오염" in txt or "NaN" in txt:
             return 8
         if "무반응" in txt or "데드" in txt:
             return 7
         return 5
-    if f.code == "CR-02":
+    elif f.code == "CR-02":
         return 6
-    if f.code == "LG-01":
+    elif f.code == "LG-01":
         return 6
-    if f.code == "BN-04":
+    elif f.code == "BN-04":
         m = re.search(r"(\d+)곳", f.detail or "")
         return 6 if (m and int(m.group(1)) >= 5) else 3
-    if f.code == "GR-02":
+    elif f.code == "GR-02":
         return 3 if "404" in (f.metric or f.detail or "") and "차단" not in (f.detail or "") else 5
-    if f.code == "GR-01":
+    elif f.code == "GR-01":
         return 4
-    return 5
+
+    if target_platform == "mobile" and f.code in ("BN-01", "BN-02", "BN-03"):
+        return round(base * 1.5)
+    return base
 
 
 def _score_pillar(
@@ -396,6 +410,7 @@ def _score_pillar(
     max_score: int,
     has_auth: bool = False,
     has_backend: bool = False,
+    target_platform: str = "hybrid",
 ) -> tuple[PillarScore, float]:
     """Compute pillar score using skipped-coverage re-normalization; returns (PillarScore, exact float S_p)."""
     executed = [f for f in items if (f.status or ("pass" if f.passed else "fail")) in ("pass", "fail")]
@@ -422,7 +437,11 @@ def _score_pillar(
             has_critical = True
         elif f.severity == "warning":
             has_warning = True
-        d_sum += float(_base25_deduction(f, has_auth=has_auth, has_backend=has_backend))
+        d_sum += float(
+            _base25_deduction(
+                f, has_auth=has_auth, has_backend=has_backend, target_platform=target_platform
+            )
+        )
 
     d_sum += hygiene_deduct
     if d_sum > 0:
@@ -442,6 +461,7 @@ def _compute_pillar_scores(
     has_auth: bool = False,
     has_backend: bool = False,
     scan_mode: str = "quick",
+    target_platform: str = "hybrid",
 ) -> tuple[list[PillarScore], float]:
     design_tone = "ok" if design_score >= 8 else ("info" if design_score >= 5 else ("warn" if design_score >= 3 else "danger"))
     design_pillar = PillarScore(key="design", label="디자인·개성", score=design_score, max_score=10, tone=design_tone)
@@ -449,30 +469,42 @@ def _compute_pillar_scores(
     if scan_mode == "repo":
         sec_items = [f for f in modules.repo if f.code in REPO_SEC_CODES]
         code_items = [f for f in modules.repo if f.code not in REPO_SEC_CODES]
-        p_sec, s_sec = _score_pillar("leak", "보안·시크릿", sec_items, 60, has_auth, has_backend)
-        p_code, s_code = _score_pillar("repo", "코드 품질", code_items, 40, has_auth, has_backend)
+        p_sec, s_sec = _score_pillar("leak", "보안·시크릿", sec_items, 60, has_auth, has_backend, target_platform)
+        p_code, s_code = _score_pillar("repo", "코드 품질", code_items, 40, has_auth, has_backend, target_platform)
         return [p_sec, p_code], round(s_sec + s_code, 1)
 
     if modules.repo or scan_mode == "deep":
         repo_sec = [f for f in modules.repo if f.code in REPO_SEC_CODES]
         repo_code = [f for f in modules.repo if f.code not in REPO_SEC_CODES]
+        if target_platform == "desktop":
+            w_leak, w_crash, w_bounce, w_repo = 30, 30, 15, 15
+        elif target_platform == "mobile":
+            w_leak, w_crash, w_bounce, w_repo = 25, 25, 30, 10
+        else:
+            w_leak, w_crash, w_bounce, w_repo = 30, 25, 20, 15
         specs = [
-            ("leak", "보안", modules.leak + repo_sec, 30),
-            ("crash", "안정성", modules.crash, 25),
-            ("bounce", "속도·UX", modules.bounce, 20),
-            ("repo", "소스·정리", repo_code, 15),
+            ("leak", "보안", modules.leak + repo_sec, w_leak),
+            ("crash", "안정성", modules.crash, w_crash),
+            ("bounce", "속도·UX", modules.bounce, w_bounce),
+            ("repo", "소스·정리", repo_code, w_repo),
         ]
     else:
+        if target_platform == "desktop":
+            w_leak, w_crash, w_bounce = 35, 35, 20
+        elif target_platform == "mobile":
+            w_leak, w_crash, w_bounce = 30, 25, 35
+        else:
+            w_leak, w_crash, w_bounce = 35, 30, 25
         specs = [
-            ("leak", "보안", modules.leak, 35),
-            ("crash", "안정성", modules.crash, 30),
-            ("bounce", "속도·UX", modules.bounce, 25),
+            ("leak", "보안", modules.leak, w_leak),
+            ("crash", "안정성", modules.crash, w_crash),
+            ("bounce", "속도·UX", modules.bounce, w_bounce),
         ]
 
     pillars: list[PillarScore] = []
     exact_sum = float(design_score)
     for k, lbl, items, w in specs:
-        ps, sp = _score_pillar(k, lbl, items, w, has_auth, has_backend)
+        ps, sp = _score_pillar(k, lbl, items, w, has_auth, has_backend, target_platform)
         pillars.append(ps)
         exact_sum += sp
     pillars.append(design_pillar)
@@ -604,7 +636,47 @@ def compute_verdict(
     has_backend: bool = False,
     auth_wall_detected: bool = False,
     scan_mode: str = "quick",
+    target_platform: str = "hybrid",
 ) -> Verdict:
+    platform = target_platform if target_platform in ("hybrid", "desktop", "mobile") else "hybrid"
+    bounce_adjusted: list[CheckFinding] = []
+    for f in modules.bounce:
+        if f.code == "BN-01" and not f.passed:
+            if platform == "desktop" and f.severity != "critical":
+                bounce_adjusted.append(
+                    f.model_copy(
+                        update={
+                            "axis": "hygiene",
+                            "severity": "info",
+                            "detail": f"{f.detail} (PC 전용 모드 — 모바일 참고)".strip(),
+                        }
+                    )
+                )
+                continue
+            if platform == "hybrid" and f.severity == "warning":
+                txt = f"{f.metric or ''} {f.detail or ''}"
+                has_major = any(tok in txt for tok in ("가려 터치 불가", "무반응", "햄버거", "이탈"))
+                if not has_major:
+                    m_ov = re.search(r"\+(\d+)px", txt)
+                    m_tiny = re.search(r"(\d+)건", txt)
+                    ov_px = int(m_ov.group(1)) if m_ov else 0
+                    tiny_n = int(m_tiny.group(1)) if m_tiny else 0
+                    minor_overflow_only = m_ov is not None and ov_px <= 20 and m_tiny is None
+                    minor_tiny_only = m_ov is None and m_tiny is not None and 1 <= tiny_n <= 2
+                    if minor_overflow_only or minor_tiny_only:
+                        bounce_adjusted.append(
+                            f.model_copy(
+                                update={
+                                    "axis": "hygiene",
+                                    "severity": "info",
+                                    "detail": f"{f.detail} (하이브리드 모드 — 경미한 모바일 참고)".strip(),
+                                }
+                            )
+                        )
+                        continue
+        bounce_adjusted.append(f)
+    modules.bounce = bounce_adjusted
+
     slop = max(0, min(100, slop_score))
     all_findings = modules.crash + modules.leak + modules.bounce + modules.repo
     release_findings = [f for f in all_findings if f.axis == "release"]
@@ -704,7 +776,12 @@ def compute_verdict(
     )
     design_score = extract_design_score(modules.slop, slop)
     pillar_scores, s_raw = _compute_pillar_scores(
-        modules, design_score=design_score, has_auth=has_auth, has_backend=has_backend, scan_mode=scan_mode
+        modules,
+        design_score=design_score,
+        has_auth=has_auth,
+        has_backend=has_backend,
+        scan_mode=scan_mode,
+        target_platform=platform,
     )
 
     core_items = [

@@ -1,10 +1,11 @@
-import type { BeforeAfterDelta, CheckFinding, ModulesResult, PillarScore, Verdict } from '../types/scan'
+import type { BeforeAfterDelta, CheckFinding, ModulesResult, PillarScore, TargetPlatform, Verdict } from '../types/scan'
 
 interface VerdictCardProps {
   targetUrl: string
   verdict: Verdict
   modules: ModulesResult
   scanMode?: 'quick' | 'deep' | 'repo'
+  targetPlatform?: TargetPlatform
   beforeAfter?: BeforeAfterDelta | null
 }
 
@@ -362,6 +363,7 @@ export function VerdictCard({
   verdict,
   modules,
   scanMode = 'quick',
+  targetPlatform = 'hybrid',
   beforeAfter = null,
 }: VerdictCardProps) {
   const gradeMeta = GRADE_LABEL[verdict.grade]
@@ -425,6 +427,11 @@ export function VerdictCard({
               <span className="font-mono text-[11px] text-on-surface-muted bg-surface border border-hairline px-2 py-0.5 rounded-xs">
                 {scanMode === 'repo' ? '코드' : scanMode === 'deep' ? '정밀' : '빠른'}
               </span>
+              {targetPlatform !== 'hybrid' && scanMode !== 'repo' && (
+                <span className="font-mono text-[11px] text-on-surface-muted bg-surface border border-hairline px-2 py-0.5 rounded-xs">
+                  {targetPlatform === 'desktop' ? 'PC 전용' : '모바일 전용'}
+                </span>
+              )}
             </div>
           </div>
 

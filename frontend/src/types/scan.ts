@@ -1,5 +1,6 @@
 export type Grade = 'DOA' | 'BLEEDING' | 'SPARED'
 export type Severity = 'critical' | 'warning' | 'info'
+export type TargetPlatform = 'hybrid' | 'desktop' | 'mobile'
 
 export type FindingStatus = 'pass' | 'fail' | 'na' | 'skipped'
 export type FindingAxis = 'release' | 'hygiene' | 'slop'
@@ -82,12 +83,14 @@ export interface BeforeAfterDelta {
 
 export interface ScanResponse {
   status: 'completed' | 'blocked_easter_egg' | 'rate_limited' | 'repo_mismatch' | 'error'
+  easter_egg_type?: string | null
   easter_egg_message?: string | null
   scan_id?: string | null
   target_url: string
   scanned_at: string
   cached: boolean
   scan_mode?: 'quick' | 'deep' | 'repo'
+  target_platform?: TargetPlatform
   github_url?: string | null
   duration_sec: number
   intercepted_writes_count: number

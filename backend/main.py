@@ -376,6 +376,7 @@ async def _execute_scan(
                 allow_internal_demo=True,
                 demo_origin=base_url,
                 on_stage=_stage_bridge,
+                target_platform=req.target_platform,
             )
         await _emit(emit, "AI 처방 프롬프트 생성 중...", 85)
         hero = await generate_hero_turn(DEMO_DISPLAY_URL, verdict, modules, detected_stack=detected_stack)
@@ -519,6 +520,7 @@ async def _execute_scan(
     if not guard.allowed:
         return ScanResponse(
             status="blocked_easter_egg",
+            easter_egg_type=guard.reason,
             easter_egg_message=guard.easter_egg_message,
             target_url=guard.normalized_url,
             scanned_at=now_iso,
@@ -526,7 +528,10 @@ async def _execute_scan(
             github_url=canonical_gh,
         )
 
-    cache_suffix = f"|gh:{parsed_repo[0].lower()}/{parsed_repo[1].lower()}" if parsed_repo else ""
+    cache_suffix = (
+        (f"|gh:{parsed_repo[0].lower()}/{parsed_repo[1].lower()}" if parsed_repo else "")
+        + f"|plat:{req.target_platform}"
+    )
     if not req.force:
         cached_payload = rate_cache.get_cached(guard.normalized_url, suffix=cache_suffix)
         if cached_payload:
@@ -550,7 +555,12 @@ async def _execute_scan(
         async with SCAN_SEMAPHORE:
             if parsed_repo:
                 await _emit(emit, "라이브 URL + GitHub 레포 병렬 대조 분석 중...", 52)
-                scan_task = run_one_pass_scan(guard.normalized_url, allow_internal_demo=False, on_stage=_stage_bridge)
+                scan_task = run_one_pass_scan(
+                    guard.normalized_url,
+                    allow_internal_demo=False,
+                    on_stage=_stage_bridge,
+                    target_platform=req.target_platform,
+                )
                 repo_task = mod_repo.fetch_repo_snapshot(parsed_repo[0], parsed_repo[1])
                 scan_res, repo_res = await asyncio.gather(scan_task, repo_task, return_exceptions=True)
                 if isinstance(scan_res, BaseException):
@@ -633,6 +643,7 @@ async def _execute_scan(
                     has_backend=bool(meta.get("has_backend", False)),
                     auth_wall_detected=bool(meta.get("auth_wall", False)),
                     scan_mode="deep",
+                    target_platform=req.target_platform,
                 )
             else:
                 await _emit(emit, "콘솔 에러·API 과호출·모바일 3초 이탈 분석 중...", 56)
@@ -640,6 +651,7 @@ async def _execute_scan(
                     guard.normalized_url,
                     allow_internal_demo=False,
                     on_stage=_stage_bridge,
+                    target_platform=req.target_platform,
                 )
 
         await _emit(emit, "판정 및 수정 프롬프트 생성 중...", 86)
@@ -658,6 +670,7 @@ async def _execute_scan(
             scanned_at=now_iso,
             cached=False,
             scan_mode="deep" if parsed_repo else "quick",
+            target_platform=req.target_platform,
             github_url=canonical_gh,
             duration_sec=elapsed,
             intercepted_writes_count=intercepted_writes,

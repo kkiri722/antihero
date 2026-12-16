@@ -2581,6 +2581,98 @@ def test_openai_primary_then_gemini_then_local_fallback(monkeypatch):
     assert "보안 헤더 2종 누락" in t_local.agent_fix_prompt
 
 
+def test_self_scan_easter_egg_guard(monkeypatch):
+    from backend.guards.domain_guard import LOCAL_MSG, SELF_SCAN_MSG, check_url_sync
+
+    d1 = check_url_sync("https://anti-hero.kr")
+    assert d1.allowed is False
+    assert d1.reason == "self_scan"
+    assert d1.easter_egg_message == SELF_SCAN_MSG
+
+    d2 = check_url_sync("https://www.antihero.kr/r/abc123")
+    assert d2.allowed is False
+    assert d2.reason == "self_scan"
+    assert d2.easter_egg_message == SELF_SCAN_MSG
+
+    monkeypatch.setenv("ANTIHERO_SELF_DOMAINS", "my-antihero.vercel.app")
+    d3 = check_url_sync("https://my-antihero.vercel.app")
+    assert d3.allowed is False and d3.reason == "self_scan"
+
+    d_local = check_url_sync("http://localhost:8000")
+    assert d_local.allowed is False
+    assert d_local.reason == "ssrf_local"
+    assert d_local.easter_egg_message == LOCAL_MSG
+
+
+def test_target_platform_desktop_hybrid_mobile_scoring():
+    from backend.engine.grader import compute_verdict
+    from backend.models import CheckFinding, ModulesResult
+
+    def make_mods(detail: str, metric: str) -> ModulesResult:
+        return ModulesResult(
+            crash=[CheckFinding(code="CR-01", passed=True, severity="critical", title="광클", detail="ok")],
+            leak=[CheckFinding(code="LK-03", passed=True, severity="critical", title="키", detail="ok")],
+            bounce=[
+                CheckFinding(
+                    code="BN-01",
+                    passed=False,
+                    severity="warning",
+                    title="모바일(390px) 넘침·잘림",
+                    detail=detail,
+                    metric=metric,
+                )
+            ],
+            slop=[],
+        )
+
+    # 1. Major overflow (+60px) across desktop / hybrid / mobile (quick & deep)
+    m_desk = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
+    v_desk_q = compute_verdict(m_desk, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="desktop")
+    assert v_desk_q.grade == "SPARED" and v_desk_q.total_score >= 90
+    assert m_desk.bounce[0].axis == "hygiene" and m_desk.bounce[0].severity == "info"
+    assert next(p for p in v_desk_q.pillar_scores if p.key == "crash").max_score == 35
+
+    m_desk_d = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
+    v_desk_d = compute_verdict(m_desk_d, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="deep", target_platform="desktop")
+    assert next(p for p in v_desk_d.pillar_scores if p.key == "crash").max_score == 30
+
+    m_hyb = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
+    v_hyb_q = compute_verdict(m_hyb, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="hybrid")
+    assert v_hyb_q.grade == "BLEEDING" and v_hyb_q.total_score <= 89
+    assert next(p for p in v_hyb_q.pillar_scores if p.key == "bounce").max_score == 25
+
+    m_hyb_d = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
+    v_hyb_d = compute_verdict(m_hyb_d, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="deep", target_platform="hybrid")
+    assert next(p for p in v_hyb_d.pillar_scores if p.key == "bounce").max_score == 20
+
+    m_mob = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
+    v_mob_q = compute_verdict(m_mob, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="mobile")
+    assert v_mob_q.grade == "BLEEDING"
+    mob_bounce = next(p for p in v_mob_q.pillar_scores if p.key == "bounce")
+    hyb_bounce = next(p for p in v_hyb_q.pillar_scores if p.key == "bounce")
+    assert mob_bounce.max_score == 35
+    assert (mob_bounce.max_score - mob_bounce.score) > (hyb_bounce.max_score - hyb_bounce.score)
+
+    # Compare uncapped total scores when mobile + perf issues bring total below 89 cap
+    m_mob2 = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
+    m_mob2.bounce.append(CheckFinding(code="BN-03", passed=False, severity="warning", title="저속망", detail="심각 FCP 지연"))
+    m_hyb2 = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
+    m_hyb2.bounce.append(CheckFinding(code="BN-03", passed=False, severity="warning", title="저속망", detail="심각 FCP 지연"))
+    v_mob2 = compute_verdict(m_mob2, slop_score=30, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="mobile")
+    v_hyb2 = compute_verdict(m_hyb2, slop_score=30, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="hybrid")
+    assert v_mob2.total_score < v_hyb2.total_score < 89
+
+    m_mob_d = make_mods("390px 모바일 가로 넘침(+60px)", "가로 넘침(+60px)")
+    v_mob_d = compute_verdict(m_mob_d, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="deep", target_platform="mobile")
+    assert next(p for p in v_mob_d.pillar_scores if p.key == "bounce").max_score == 30
+
+    # 2. Strictly minor BN-01 (+12px overflow only) demotes to SPARED in hybrid mode
+    m_minor = make_mods("390px 모바일 가로 넘침(+12px)", "가로 넘침(+12px)")
+    v_minor = compute_verdict(m_minor, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="quick", target_platform="hybrid")
+    assert v_minor.grade == "SPARED" and v_minor.total_score >= 90
+    assert m_minor.bounce[0].axis == "hygiene" and m_minor.bounce[0].severity == "info"
+
+
 
 
 
