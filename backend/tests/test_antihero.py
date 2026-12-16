@@ -63,13 +63,13 @@ def test_rate_cache_ttl_and_ip_quota(tmp_path: Path):
     url = "https://example-vibe.dev/"
     store.set_cached(url, {"status": "completed", "target_url": url}, now=1000.0)
 
-    # Normalizes trailing slash and hits within 30 min
-    hit = store.get_cached("https://example-vibe.dev", now=2000.0)
+    # Normalizes trailing slash and hits within 15s burst window
+    hit = store.get_cached("https://example-vibe.dev", now=1010.0)
     assert hit is not None
     assert hit["status"] == "completed"
 
-    # Expires after 30 min (1800s)
-    miss = store.get_cached("https://example-vibe.dev", now=2805.0)
+    # Expires after 15s
+    miss = store.get_cached("https://example-vibe.dev", now=1016.0)
     assert miss is None
 
     # 5/day IP quota
