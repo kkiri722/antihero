@@ -146,6 +146,10 @@ def build_fallback_hero_turn(
         line2 = "이 상태 그대로 열면 첫 유저 10명 안에 버튼 먹통·중복 요청·화면 깨짐 제보가 터진다."
     elif top.code == "GH-01":
         line2 = "GitHub 퍼블릭 레포에 비밀 키나 .env가 올라가 있어서 봇이 바로 긁어갈 상태야."
+    elif top.code == "LK-11":
+        line2 = "Next.js Server Action에 로그인 세션 검증이 빠져 있어서 외부 요청 한 번이면 DB가 변경돼."
+    elif top.code == "GH-06":
+        line2 = "패키지에 알려진 치명 CVE나 오타 악성 패키지 위험이 들어있어. 즉시 버전 업·교체가 필요해."
     elif top.code.startswith("GH-"):
         line2 = "배포 화면 말고 소스코드 안쪽에 안 쓰는 파일·잔재물·위험 패턴이 그대로 쌓여 있어."
     elif waste.extra_api_calls > 0 or waste.wasted_bandwidth_gb > 0:
@@ -194,6 +198,8 @@ def build_fallback_hero_turn(
         "GR-01": "JS 미실행 원본 HTML의 og:title/og:image(https://, 1MB 이하) 정상 노출 확인",
         "GR-02": "robots.txt Disallow:/ 해제, noindex 제거 및 404 상태 코드 확인",
         "LG-01": "개인정보처리방침/이용약관 링크 연결 및 마케팅 선택 동의 분리 확인",
+        "LK-11": "모든 변경 'use server' 액션 상단에서 auth()/getUser()로 세션 검증 후 401/throw 차단 확인",
+        "GH-06": "취약 패키지 안전 버전 업그레이드(npm audit/pip-audit) 및 오타 패키지 제거 확인",
     }
     dynamic_checks = "\n".join(
         f"- {check_hints[f.code]}" for f in must_fix if f.code in check_hints
@@ -208,6 +214,8 @@ def build_fallback_hero_turn(
             stack_hints.append("- Vercel: `vercel.json` headers 규칙으로 전역 보안 헤더 적용 가능")
         if "Supabase" in detected_stack and any(f.code in ("LK-03", "LK-05") for f in must_fix):
             stack_hints.append("- Supabase: `sb_secret_`/`service_role` 키는 서버(Route Handler/Edge Function)에서만 사용")
+
+    dropin_block = _build_dropin_snippets(must_fix, detected_stack or [])
 
     rotation_note = ""
     if any(f.code in ("LK-03", "LK-04", "LK-05", "LK-10", "GH-01") for f in must_fix):
@@ -232,10 +240,60 @@ def build_fallback_hero_turn(
         "1. 아래 필수 결함만 최소 변경으로 수정해:\n\n"
         + "\n".join(must_lines)
         + stack_hint_block
+        + dropin_block
         + "\n\n2. 수정 후 회귀 검증 (빌드/테스트 통과 + git status로 보호 자산 무결성 확인):\n"
         + dynamic_checks
     )
     return HeroTurn(briefing_lines=lines, agent_fix_prompt=prompt, cleanup_fix_prompt=cleanup_prompt)
+
+
+def _build_dropin_snippets(must_fix: list[CheckFinding], detected_stack: list[str]) -> str:
+    """Provide minimal stack-tailored drop-in templates for high-frequency failures."""
+    codes = {f.code for f in must_fix}
+    stack_low = " ".join(detected_stack).lower()
+    blocks: list[str] = []
+
+    if "LK-06" in codes:
+        if "next.js" in stack_low:
+            blocks.append(
+                "[참고 스니펫 — next.config.ts 보안 헤더]\n"
+                "async headers() { return [{ source: '/(.*)', headers: ["
+                "{ key: 'X-Content-Type-Options', value: 'nosniff' }, "
+                "{ key: 'X-Frame-Options', value: 'DENY' }, "
+                "{ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' }, "
+                "{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }"
+                "] }]; }"
+            )
+        elif "vercel" in stack_low or not stack_low:
+            blocks.append(
+                "[참고 스니펫 — vercel.json 보안 헤더]\n"
+                '{"headers":[{"source":"/(.*)","headers":[{"key":"X-Content-Type-Options","value":"nosniff"},{"key":"X-Frame-Options","value":"DENY"}]}]}'
+            )
+
+    if "LK-07" in codes:
+        blocks.append(
+            "[참고 스니펫 — Supabase RLS 정책 (user_metadata 사용 금지)]\n"
+            "ALTER TABLE public.<table_name> ENABLE ROW LEVEL SECURITY;\n"
+            "CREATE POLICY \"owner_only\" ON public.<table_name> FOR ALL TO authenticated "
+            "USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);\n"
+            "-- 관리자 판별은 app_metadata 또는 별도 server-side role 테이블 사용"
+        )
+
+    if "LK-11" in codes:
+        blocks.append(
+            "[참고 스니펫 — Next.js 'use server' 액션 세션 가드]\n"
+            "const { data: { user } } = await supabase.auth.getUser();\n"
+            "if (!user) throw new Error('Unauthorized');"
+        )
+
+    if "LG-01" in codes:
+        blocks.append(
+            "[참고 스니펫 — 개인정보 링크 + 선택 마케팅 동의]\n"
+            '<label><input type="checkbox" name="marketing_opt_in" /> [선택] 혜택 알림 수신 동의</label>\n'
+            '<a href="/privacy" target="_blank" rel="noopener">개인정보처리방침</a>'
+        )
+
+    return ("\n\n" + "\n\n".join(blocks)) if blocks else ""
 
 
 def _call_gemini_sync(fact_json: str) -> Optional[HeroTurn]:

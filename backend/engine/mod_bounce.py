@@ -230,13 +230,21 @@ async def check_bn01_mobile(page: Page) -> CheckFinding:
     )
 
 
+BN03_FCP_BUDGET_MS = {
+    "정적·랜딩 앱": (2200, 3200),
+    "데이터·폼 앱": (3000, 4200),
+    "인증·백엔드 앱": (3800, 5000),
+}
+
+
 async def check_bn03_slow_3g(
     browser: Browser,
     target_url: str,
     budget_sec: float,
     route_handler,
+    site_profile: str = "데이터·폼 앱",
 ) -> CheckFinding:
-    """BN-03: Isolated cold-cache Slow 4G CDP emulation — FCP > 3.0s or empty without skeleton."""
+    """BN-03: Isolated cold-cache Slow 4G CDP emulation with site-profile fair FCP budget."""
     if budget_sec < 3.5:
         return CheckFinding(
             code="BN-03",
@@ -247,6 +255,7 @@ async def check_bn03_slow_3g(
             detail="잔여 시간 부족으로 저속망 재측정을 생략했습니다.",
         )
 
+    mild_ms, severe_ms = BN03_FCP_BUDGET_MS.get(site_profile, (3000, 4200))
     cold_ctx = await browser.new_context(
         viewport={"width": 390, "height": 844},
         service_workers="block",
@@ -267,9 +276,9 @@ async def check_bn03_slow_3g(
             },
         )
 
-        timeout_ms = int(min(3.8, budget_sec - 0.3) * 1000)
+        timeout_ms = int(min(max(3.8, severe_ms / 1000.0 + 0.3), budget_sec - 0.3) * 1000)
         try:
-            await p3.goto(target_url, wait_until="domcontentloaded", timeout=timeout_ms)
+            await p3.goto(target_url, wait_until="domcontentloaded", timeout=max(1200, timeout_ms))
             await p3.wait_for_timeout(350)
         except Exception:
             pass
@@ -287,27 +296,39 @@ async def check_bn03_slow_3g(
         )
 
         fcp_ms = perf["fcpMs"]
-        if (fcp_ms is not None and fcp_ms > 3000) or (
-            fcp_ms is None and perf["textLen"] == 0 and not perf["hasSkeleton"]
+        # Rich/auth apps pass if a visible loading skeleton/shell renders quickly (<= 2.0s)
+        skeleton_early_ok = (
+            site_profile == "인증·백엔드 앱"
+            and perf["hasSkeleton"]
+            and (fcp_ms is None or fcp_ms <= 2000)
+        )
+        if not skeleton_early_ok and (
+            (fcp_ms is not None and fcp_ms > mild_ms)
+            or (fcp_ms is None and perf["textLen"] == 0 and not perf["hasSkeleton"])
         ):
+            is_severe = fcp_ms is None or fcp_ms > severe_ms
+            tier_tag = "심각 지연" if is_severe else "경미 지연"
             detail_fcp = f"{round(fcp_ms / 1000, 1)}초" if fcp_ms is not None else "3초 이상 미렌더링"
+            limit_s = round(mild_ms / 1000, 1)
             return CheckFinding(
                 code="BN-03",
                 passed=False,
                 severity="warning",
                 title="저속망 백지 지옥",
-                detail=f"콜드 캐시 Slow 4G 환경에서 FCP {detail_fcp} 지연 및 로딩 스켈레톤 부재가 확인되었습니다.",
-                metric=f"FCP {detail_fcp}",
+                detail=(
+                    f"콜드 캐시 Slow 4G({site_profile} 기준 {limit_s}초)에서 FCP {detail_fcp} {tier_tag} 및 로딩 스켈레톤 부재가 확인되었습니다."
+                ),
+                metric=f"FCP {detail_fcp} · {tier_tag}",
                 evidence_selector="body",
             )
 
-        fcp_label = f"{round(fcp_ms / 1000, 2)}초" if fcp_ms is not None else "3초 미만"
+        fcp_label = f"{round(fcp_ms / 1000, 2)}초" if fcp_ms is not None else "기준 이내"
         return CheckFinding(
             code="BN-03",
             passed=True,
             severity="warning",
             title="저속망 백지 지옥",
-            detail=f"콜드 캐시 Slow 4G 환경에서 FCP {fcp_label}로 백지 지연 없이 초기 화면이 렌더링됩니다.",
+            detail=f"콜드 캐시 Slow 4G({site_profile})에서 FCP {fcp_label}로 백지 지연 없이 초기 화면이 렌더링됩니다.",
         )
     except Exception:
         return CheckFinding(

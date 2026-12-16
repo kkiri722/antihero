@@ -84,7 +84,9 @@ def _decode_jwt_role(token: str) -> str:
 
 
 async def _probe_sourcemap(client: httpx.AsyncClient, map_url: str, ctx) -> tuple[str, str] | None:
-    allow_probe = ctx.allow_internal_demo and map_url.startswith(ctx.demo_origin)
+    allow_probe = (ctx.allow_internal_demo and map_url.startswith(ctx.demo_origin)) or getattr(
+        getattr(ctx, "policy", None), "allow_private_ip", False
+    )
     if not allow_probe:
         allow_probe = check_url_sync(map_url).allowed
     if not allow_probe:
@@ -98,7 +100,18 @@ async def _probe_sourcemap(client: httpx.AsyncClient, map_url: str, ctx) -> tupl
             return None
         data = json.loads(resp.text)
         if isinstance(data, dict) and data.get("version") == 3 and "mappings" in data:
-            return ("map", map_url)
+            sc_list = data.get("sourcesContent")
+            if isinstance(sc_list, list) and sc_list:
+                combined = "\n".join(s for s in sc_list if isinstance(s, str))[:512 * 1024]
+                for _, pat in SERVER_SECRET_PATTERNS:
+                    if pat.search(combined):
+                        return ("map_secret", map_url)
+                for jm in JWT_RE.finditer(combined):
+                    if _decode_jwt_role(jm.group(0)) == "service_role":
+                        return ("map_secret", map_url)
+                if GEMINI_CONTEXT_RE.search(combined) and AIZA_RE.search(combined):
+                    return ("map_secret", map_url)
+            return ("map_plain", map_url)
     except Exception:
         pass
     return None
@@ -154,8 +167,15 @@ def _scan_ssr_json_secrets(obj, depth: int = 0) -> list[str]:
     return hits
 
 
+_NEXT_RSC_PUSH_RE = re.compile(r"self\.__next_f\.push\(")
+_RSC_KV_SECRET_RE = re.compile(
+    r"""["']([A-Za-z0-9_]*(?:secret|private_key|service_role|password_hash|access_token|db_url|database_url|api_secret)[A-Za-z0-9_]*)["']\s*:\s*["']([^"']{12,})["']""",
+    re.IGNORECASE,
+)
+
+
 def check_lk05_payload_and_sdk(corpus: list[dict], next_data_json: str, target_url: str) -> CheckFinding:
-    """LK-05: Passive detection of dangerouslyAllowBrowser:true and secrets serialized in SSR payloads."""
+    """LK-05: Passive detection of dangerouslyAllowBrowser:true, __NEXT_DATA__, and App Router RSC secrets."""
     hits: list[str] = []
     sel = None
 
@@ -168,6 +188,28 @@ def check_lk05_payload_and_sdk(corpus: list[dict], next_data_json: str, target_u
             if re.search(r'"service_role"\s*:\s*"[^"]{16,}"', txt) or re.search(r'"private_key"\s*:\s*"-----BEGIN', txt):
                 hits.append("인라인 SSR 페이로드 비밀 키 노출")
                 sel = sel or bundle["url"]
+            if _NEXT_RSC_PUSH_RE.search(txt):
+                unescaped = txt.replace('\\"', '"')
+                found_rsc = False
+                for label, pat in SERVER_SECRET_PATTERNS:
+                    if pat.search(unescaped):
+                        hits.append(f"Next.js App Router RSC(self.__next_f) {label} 직렬화")
+                        found_rsc = True
+                        break
+                if not found_rsc:
+                    for jm in JWT_RE.finditer(unescaped):
+                        if _decode_jwt_role(jm.group(0)) == "service_role":
+                            hits.append("Next.js App Router RSC(self.__next_f) service_role JWT 직렬화")
+                            found_rsc = True
+                            break
+                if not found_rsc:
+                    for km in _RSC_KV_SECRET_RE.finditer(unescaped):
+                        if not PLACEHOLDER_VAL_RE.search(km.group(2).strip()):
+                            hits.append(f"Next.js App Router RSC(self.__next_f) 비밀 키 직렬화({km.group(1)})")
+                            found_rsc = True
+                            break
+                if found_rsc:
+                    sel = sel or f"{target_url} (self.__next_f)"
 
     if next_data_json:
         try:
@@ -267,7 +309,16 @@ def check_lk06_security_headers(ctx) -> CheckFinding:
     )
 
 
-async def run_leak_checks(page: Page, ctx) -> tuple[list[CheckFinding], int, float]:
+LK02_BUDGETS = {
+    "정적·랜딩 앱": (int(2.0 * 1024 * 1024), 500 * 1024, 350 * 1024),
+    "데이터·폼 앱": (4 * 1024 * 1024, 1024 * 1024, 600 * 1024),
+    "인증·백엔드 앱": (int(6.5 * 1024 * 1024), int(1.2 * 1024 * 1024), 900 * 1024),
+}
+
+
+async def run_leak_checks(
+    page: Page, ctx, site_profile: str = "데이터·폼 앱"
+) -> tuple[list[CheckFinding], int, float]:
     """Run LK-01..06 and return findings plus (extra_api_calls, wasted_bandwidth_gb)."""
     findings: list[CheckFinding] = []
 
@@ -339,12 +390,17 @@ async def run_leak_checks(page: Page, ctx) -> tuple[list[CheckFinding], int, flo
             )
         )
 
-    # LK-02: Oversized single image (>1.0MB) or initial transfer (>5.0MB) via CDP wire bytes
-    image_limit = 1024 * 1024
-    total_limit = 5 * 1024 * 1024
+    # LK-02: Site-profile fair budgets (total initial transfer, single image, single JS code-splitting)
+    total_limit, image_limit, js_limit = LK02_BUDGETS.get(
+        site_profile, (4 * 1024 * 1024, 1024 * 1024, 600 * 1024)
+    )
     bloated_imgs = [
         r for r in ctx.responses
         if r["resource_type"] == "image" and r["size_bytes"] > image_limit
+    ]
+    bloated_js = [
+        r for r in ctx.responses
+        if r["resource_type"] == "script" and r["size_bytes"] > js_limit
     ]
     total_bytes = ctx.total_bytes
     wasted_bytes = 0
@@ -352,33 +408,59 @@ async def run_leak_checks(page: Page, ctx) -> tuple[list[CheckFinding], int, flo
         wasted_bytes += sum(max(0, r["size_bytes"] - 300 * 1024) for r in bloated_imgs)
     if total_bytes > total_limit:
         wasted_bytes = max(wasted_bytes, total_bytes - total_limit)
+    if bloated_js:
+        wasted_bytes = max(wasted_bytes, sum(max(0, r["size_bytes"] - js_limit) for r in bloated_js))
 
     wasted_gb_1k = round((wasted_bytes * 1000) / (1024 ** 3), 2) if wasted_bytes > 0 else 0.0
 
-    if bloated_imgs or total_bytes > total_limit:
+    if bloated_imgs or total_bytes > total_limit or bloated_js:
         worst_img = max(bloated_imgs, key=lambda r: r["size_bytes"]) if bloated_imgs else None
+        worst_js = max(bloated_js, key=lambda r: r["size_bytes"]) if bloated_js else None
+        ratios = []
+        if worst_img:
+            ratios.append(worst_img["size_bytes"] / max(1, image_limit))
+        if total_bytes > total_limit:
+            ratios.append(total_bytes / max(1, total_limit))
+        if worst_js:
+            ratios.append(worst_js["size_bytes"] / max(1, js_limit))
+        is_severe = max(ratios, default=1.0) > 1.5 or (worst_img and worst_img["size_bytes"] >= 2 * 1024 * 1024)
+        tier_tag = "심각" if is_severe else "경미"
+
         if worst_img:
             mb = round(worst_img["size_bytes"] / (1024 * 1024), 2)
+            lim_mb = round(image_limit / (1024 * 1024), 2)
             msg = (
-                f"단일 이미지({mb}MB)가 1.0MB 한도를 초과했습니다. "
+                f"단일 이미지({mb}MB)가 {site_profile} 한도({lim_mb}MB)를 초과했습니다. "
                 f"(방문자 1,000명당 약 {wasted_gb_1k}GB 트래픽 낭비)"
             )
             sel = worst_img["url"]
-        else:
+            m_str = f"{mb}MB · {tier_tag} · 1천명당 {wasted_gb_1k}GB"
+        elif total_bytes > total_limit:
             mb = round(total_bytes / (1024 * 1024), 2)
+            lim_mb = round(total_limit / (1024 * 1024), 1)
             msg = (
-                f"초기 총 전송량({mb}MB)이 5.0MB 상한을 초과했습니다. "
+                f"초기 총 전송량({mb}MB)이 {site_profile} 한도({lim_mb}MB)를 초과했습니다. "
                 f"(방문자 1,000명당 약 {wasted_gb_1k}GB 트래픽 낭비)"
             )
             sel = "document"
+            m_str = f"{mb}MB · {tier_tag} · 1천명당 {wasted_gb_1k}GB"
+        else:
+            kb = round(worst_js["size_bytes"] / 1024)
+            lim_kb = round(js_limit / 1024)
+            msg = (
+                f"단일 JS 번들({kb}KB)이 코드 스플리팅 한도({lim_kb}KB)를 초과했습니다. "
+                f"(라우트/지연 로딩 분리 권장)"
+            )
+            sel = worst_js["url"]
+            m_str = f"JS {kb}KB · {tier_tag}"
         findings.append(
             CheckFinding(
                 code="LK-02",
                 passed=False,
                 severity="warning",
-                title="비만 에셋 트래픽 폭탄",
+                title="비만 에셋·번들 효율",
                 detail=msg,
-                metric=f"{mb}MB · 1천명당 {wasted_gb_1k}GB",
+                metric=m_str,
                 evidence_selector=sel,
             )
         )
@@ -388,8 +470,8 @@ async def run_leak_checks(page: Page, ctx) -> tuple[list[CheckFinding], int, flo
                 code="LK-02",
                 passed=True,
                 severity="warning",
-                title="비만 에셋 트래픽 폭탄",
-                detail="1.0MB 초과 이미지 및 5.0MB 초과 초기 전송량이 없습니다.",
+                title="비만 에셋·번들 효율",
+                detail=f"{site_profile} 기준 이미지·초기 전송량·JS 번들 분할 효율이 모두 적정 범위입니다.",
             )
         )
 
@@ -475,8 +557,11 @@ async def run_leak_checks(page: Page, ctx) -> tuple[list[CheckFinding], int, flo
         if not isinstance(res, tuple):
             continue
         kind, val = res
-        if kind == "map":
-            critical_leaks.append("소스맵(.js.map) 200 OK 공개 노출")
+        if kind == "map_secret":
+            critical_leaks.append("소스맵(.js.map) 내부 시크릿 키 노출")
+            leak_sel = leak_sel or val
+        elif kind == "map_plain":
+            warning_leaks.append("소스맵(.js.map) 200 OK 단순 공개 노출(시크릿 미검출)")
             leak_sel = leak_sel or val
         elif kind == "env":
             u_part, keys_part = val.split(":::", 1)
@@ -542,6 +627,20 @@ async def run_leak_checks(page: Page, ctx) -> tuple[list[CheckFinding], int, flo
     return findings, extra_api_calls_1k, wasted_gb_1k
 
 
+_SCRIPT_SRC_RE = re.compile(r'<script\b[^>]*\bsrc=["\']([^"\']+)["\']', re.IGNORECASE)
+
+
+def _is_spa_fallback_html(root_html: str, candidate_html: str, root_len: int, cand_bytes: int) -> bool:
+    if not root_html:
+        return abs(cand_bytes - root_len) <= 250 and root_len > 0
+    root_scripts = set(_SCRIPT_SRC_RE.findall(root_html))
+    cand_scripts = set(_SCRIPT_SRC_RE.findall(candidate_html))
+    has_shell = any(tok in candidate_html for tok in ('id="root"', "id='root'", 'id="__next"', "id='__next'", 'id="app"'))
+    if root_scripts and cand_scripts == root_scripts and has_shell:
+        return True
+    return abs(cand_bytes - root_len) <= 250 and root_len > 0
+
+
 async def check_lk09_hidden_admin(ctx) -> CheckFinding:
     """LK-09: Detect exposed unauthenticated /admin route or client-side admin role mutation."""
     corpus = list(getattr(ctx, "js_bundles", [])) + [
@@ -583,26 +682,34 @@ async def check_lk09_hidden_admin(ctx) -> CheckFinding:
 
     p = urlparse(ctx.target_url)
     origin = f"{p.scheme}://{p.netloc}"
+    root_html = getattr(ctx, "root_html", "")
     root_len = 0
     for r in getattr(ctx, "responses", []):
         if r.get("resource_type") == "document":
             root_len = r.get("size_bytes", 0)
             break
 
+    allow_priv = getattr(getattr(ctx, "policy", None), "allow_private_ip", False)
     async with httpx.AsyncClient(timeout=2.0, follow_redirects=False, trust_env=False) as client:
         for path in admin_paths[:2]:
-            ok, _ = await asyncio.to_thread(resolve_and_check_host, (p.hostname or "").lower())
-            if not ok:
-                break
+            if not allow_priv:
+                ok, _ = await asyncio.to_thread(resolve_and_check_host, (p.hostname or "").lower())
+                if not ok:
+                    break
             try:
                 resp = await client.get(f"{origin}{path}")
+                if 300 <= resp.status_code < 400:
+                    loc = (resp.headers.get("location") or "").lower()
+                    if any(tok in loc for tok in ("/login", "/signin", "/auth")) or loc.rstrip("/") in ("", origin.lower()):
+                        continue
                 ctype = resp.headers.get("content-type", "").lower()
                 if resp.status_code == 200 and "html" in ctype:
                     low_body = resp.text.lower()
+                    if _is_spa_fallback_html(root_html, resp.text, root_len, len(resp.content)):
+                        continue
                     is_login_gate = 'type="password"' in low_body or "type='password'" in low_body
                     looks_admin = any(tok in low_body for tok in ("admin", "관리자", "users", "dashboard"))
-                    differs_from_root = abs(len(resp.content) - root_len) > 250 or root_len == 0
-                    if looks_admin and not is_login_gate and differs_from_root:
+                    if looks_admin and not is_login_gate:
                         return CheckFinding(
                             code="LK-09",
                             passed=False,
@@ -676,4 +783,118 @@ def check_lk10_pg_keys_runtime(ctx) -> CheckFinding:
         severity="warning",
         title="결제(PG) 시크릿·테스트 키 결함",
         detail="결제(PG) 테스트 키나 시크릿 키 노출이 발견되지 않았습니다.",
+    )
+
+
+_PII_KEY_NAMES = {
+    "email", "user_email", "phone", "phone_number", "mobile", "tel",
+    "billing_key", "card_number", "ssn", "resident_number",
+    "password_hash", "hashed_password", "home_address",
+    "stripe_customer_id", "bank_account",
+}
+_EMAIL_VAL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+_PUBLIC_EMAIL_PREFIXES = (
+    "support@", "info@", "contact@", "help@", "noreply@", "no-reply@",
+    "hello@", "sales@", "press@", "privacy@", "legal@",
+)
+_BAAS_ORIGIN_RE = re.compile(r"(?:\.supabase\.co/rest/v1/|firestore\.googleapis\.com/|firebaseio\.com/)", re.IGNORECASE)
+
+
+def _unwrap_firestore_doc(doc: dict) -> dict:
+    fields = doc.get("fields")
+    if not isinstance(fields, dict):
+        return doc
+    flat: dict = {}
+    for k, v in fields.items():
+        if isinstance(v, dict):
+            for vk in ("stringValue", "integerValue", "doubleValue", "booleanValue"):
+                if vk in v:
+                    flat[k] = v[vk]
+                    break
+        else:
+            flat[k] = v
+    return flat
+
+
+def _extract_records(data) -> list[dict]:
+    if isinstance(data, list):
+        return [r for r in data if isinstance(r, dict)]
+    if isinstance(data, dict):
+        docs = data.get("documents")
+        if isinstance(docs, list):
+            return [_unwrap_firestore_doc(d) for d in docs if isinstance(d, dict)]
+        for key in ("data", "users", "items", "results", "records", "rows"):
+            val = data.get(key)
+            if isinstance(val, list):
+                return [r for r in val if isinstance(r, dict)]
+    return []
+
+
+def check_lk07_runtime_baas_pii(ctx) -> CheckFinding:
+    """LK-07 (Runtime Passive): Detect multi-record PII leaks in unauthenticated BaaS/API JSON."""
+    entries = getattr(ctx, "baas_json_bodies", []) or []
+    saw_baas = any(_BAAS_ORIGIN_RE.search(e.get("url", "")) for e in entries)
+
+    hits: list[tuple[str, list[str], int]] = []
+    for entry in entries:
+        raw_text = entry.get("text") or ""
+        if not raw_text:
+            continue
+        try:
+            parsed = json.loads(raw_text)
+        except Exception:
+            continue
+        records = _extract_records(parsed)
+        if len(records) < 2:
+            continue
+
+        distinct_by_key: dict[str, set[str]] = {}
+        for rec in records[:50]:
+            for k, v in rec.items():
+                k_low = str(k).lower()
+                if k_low not in _PII_KEY_NAMES or v is None:
+                    continue
+                sval = str(v).strip()
+                if len(sval) < 4:
+                    continue
+                if "email" in k_low:
+                    if not _EMAIL_VAL_RE.match(sval) or sval.lower().startswith(_PUBLIC_EMAIL_PREFIXES):
+                        continue
+                distinct_by_key.setdefault(k_low, set()).add(sval.lower())
+
+        leaked_keys = sorted(k for k, vals in distinct_by_key.items() if len(vals) >= 2)
+        if leaked_keys:
+            path = urlparse(entry.get("url", "")).path or entry.get("url", "")
+            hits.append((path, leaked_keys, len(records)))
+
+    if hits:
+        path, keys, cnt = hits[0]
+        return CheckFinding(
+            code="LK-07",
+            passed=False,
+            status="fail",
+            severity="critical",
+            title="BaaS(Supabase/Firebase) 비인증 데이터 노출",
+            detail=f"비로그인 초기 로드 응답에서 타인 개인정보({', '.join(keys[:3])}) 다건 노출 감지 ({path}, {cnt}건)",
+            metric=f"타인 PII {cnt}건 노출",
+            evidence_selector=path,
+        )
+
+    if saw_baas:
+        return CheckFinding(
+            code="LK-07",
+            passed=True,
+            status="pass",
+            severity="critical",
+            title="BaaS(Supabase/Firebase) 비인증 데이터 노출",
+            detail="비로그인 BaaS 응답에서 타인 개인정보 다건 노출이 감지되지 않았습니다.",
+        )
+
+    return CheckFinding(
+        code="LK-07",
+        passed=True,
+        status="na",
+        severity="critical",
+        title="BaaS(Supabase/Firebase) 비인증 데이터 노출",
+        detail="비로그인 초기 로드에서 BaaS/회원 JSON 응답이 감지되지 않았습니다.",
     )

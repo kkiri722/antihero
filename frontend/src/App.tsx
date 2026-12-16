@@ -59,16 +59,17 @@ async function consumeScanSse(
   return finalResult
 }
 
+const ownerTokenKey = (scanId: string) => `ah_owner_${scanId}`
+
 export function App() {
   const [view, setView] = useState<ViewState>('landing')
-  const [inputMode, setInputMode] = useState<InputMode>('repo')
+  const [inputMode, setInputMode] = useState<InputMode>('deep')
   const [urlInput, setUrlInput] = useState('')
   const [githubInput, setGithubInput] = useState('')
   const [activeTarget, setActiveTarget] = useState('')
   const [activeScanMode, setActiveScanMode] = useState<InputMode>('quick')
   const [liveStep, setLiveStep] = useState<string | null>(null)
   const [livePct, setLivePct] = useState<number | null>(null)
-  const [copiedToast, setCopiedToast] = useState<'link' | 'badge' | null>(null)
   const [bannerMsg, setBannerMsg] = useState<string | null>(null)
   const [result, setResult] = useState<ScanResponse | null>(null)
 
@@ -79,7 +80,15 @@ export function App() {
       setLivePct(65)
       setView('scanning')
 
-      fetch(`/api/reports/${scanId}`)
+      let ownerHeaders: Record<string, string> | undefined
+      try {
+        const stored = window.sessionStorage.getItem(ownerTokenKey(scanId))
+        if (stored) ownerHeaders = { 'X-Owner-Token': stored }
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+
+      fetch(`/api/reports/${scanId}`, ownerHeaders ? { headers: ownerHeaders } : undefined)
         .then((res) => {
           if (!res.ok) throw new Error('not_found')
           return res.json() as Promise<ScanResponse>
@@ -107,7 +116,6 @@ export function App() {
       }
       setResult(null)
       setBannerMsg(null)
-      setCopiedToast(null)
       setUrlInput('')
       setGithubInput('')
       setView('landing')
@@ -154,6 +162,13 @@ export function App() {
       }
 
       if (data.status === 'completed' && data.verdict && data.modules && data.hero_turn) {
+        if (data.scan_id && data.owner_token) {
+          try {
+            window.sessionStorage.setItem(ownerTokenKey(data.scan_id), data.owner_token)
+          } catch {
+            // Ignore sessionStorage restrictions
+          }
+        }
         setResult(data)
         setView('report')
         if (data.scan_id && window.location.pathname !== `/r/${data.scan_id}`) {
@@ -205,7 +220,6 @@ export function App() {
   const handleReset = () => {
     setResult(null)
     setBannerMsg(null)
-    setCopiedToast(null)
     setUrlInput('')
     setGithubInput('')
     if (window.location.pathname !== '/') {
@@ -216,38 +230,19 @@ export function App() {
 
   const handleForceRescan = () => {
     if (!result) return
-    const prevId = result.scan_id || undefined
-    if (result.target_url === 'https://demo-target.anti-hero.kr') {
-      void runScan(
-        { url: '', is_demo: true, force: true, prev_scan_id: prevId },
-        result.target_url,
-        'quick'
-      )
-      return
-    }
-    const mode: InputMode =
-      result.scan_mode === 'repo' ? 'repo' : result.scan_mode === 'deep' ? 'deep' : 'quick'
+    const isDemo = result.target_url === 'https://demo-target.anti-hero.kr'
+    const mode: InputMode = result.scan_mode || (result.github_url ? 'deep' : 'quick')
     void runScan(
       {
         url: mode === 'repo' ? '' : result.target_url,
-        github_url: result.github_url || (mode === 'repo' ? result.target_url : undefined),
-        is_demo: false,
+        is_demo: isDemo,
+        github_url: result.github_url || undefined,
         force: true,
-        prev_scan_id: prevId,
+        prev_scan_id: result.scan_id || undefined,
       },
-      result.target_url,
+      mode === 'repo' ? result.github_url || result.target_url : result.target_url,
       mode
     )
-  }
-
-  const copyTextWithToast = async (text: string, kind: 'link' | 'badge') => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopiedToast(kind)
-      window.setTimeout(() => setCopiedToast((prev) => (prev === kind ? null : prev)), 2200)
-    } catch {
-      setBannerMsg('클립보드 복사가 차단되었어. 주소창 URL을 직접 복사해줘.')
-    }
   }
 
   const handleNudgeDeepScan = () => {
@@ -277,11 +272,6 @@ export function App() {
   }
 
   if (view === 'report' && result?.verdict && result.modules && result.hero_turn) {
-    const permalinkUrl = result.scan_id ? `${window.location.origin}/r/${result.scan_id}` : null
-    const badgeMd = result.scan_id
-      ? `[![Anti-Hero](${window.location.origin}/api/badge/${result.scan_id}.svg)](${window.location.origin}/r/${result.scan_id})`
-      : null
-
     return (
       <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-6 sm:px-8">
         <header className="w-full py-6 flex items-center justify-between gap-4 flex-wrap">
@@ -309,31 +299,13 @@ export function App() {
             {result.cached && <span className="text-on-surface-dim">(캐시됨)</span>}
           </div>
 
-          <div className="flex items-center flex-wrap gap-3 sm:gap-5">
-            {permalinkUrl && (
-              <button
-                type="button"
-                onClick={() => void copyTextWithToast(permalinkUrl, 'link')}
-                className="min-h-[40px] px-2.5 py-1.5 rounded-xs border border-hairline font-body text-xs sm:text-sm text-on-surface hover:border-primary transition-colors cursor-pointer keep-all"
-              >
-                {copiedToast === 'link' ? '✓ 링크 복사됨' : '링크 복사'}
-              </button>
-            )}
-            {badgeMd && result.verdict.grade === 'SPARED' && (
-              <button
-                type="button"
-                onClick={() => void copyTextWithToast(badgeMd, 'badge')}
-                className="min-h-[40px] px-2.5 py-1.5 rounded-xs border border-success/60 font-body text-xs sm:text-sm text-success hover:bg-success/10 transition-colors cursor-pointer keep-all"
-              >
-                {copiedToast === 'badge' ? '✓ 뱃지 복사됨' : 'README 뱃지 복사'}
-              </button>
-            )}
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={handleForceRescan}
-              className="min-h-[40px] px-2.5 py-1.5 rounded-xs border border-primary/70 font-body text-xs sm:text-sm text-primary hover:bg-primary hover:text-on-primary transition-colors cursor-pointer keep-all"
+              onClick={handleReset}
+              className="min-h-[40px] px-3 py-1.5 rounded-xs border border-hairline font-body text-xs sm:text-sm text-on-surface-muted hover:text-on-surface hover:border-on-surface-muted transition-colors cursor-pointer keep-all"
             >
-              고치고 다시 검사
+              ← 뒤로가기
             </button>
             <button
               type="button"
@@ -342,19 +314,13 @@ export function App() {
                   result.target_url,
                   result.verdict!,
                   result.modules!,
-                  result.scan_mode
+                  result.scan_mode,
+                  result.before_after
                 )
               }
-              className="min-h-[40px] font-body text-xs sm:text-sm text-on-surface-muted hover:text-on-surface transition-colors cursor-pointer keep-all"
+              className="min-h-[40px] px-3.5 py-1.5 rounded-xs border border-primary/80 bg-primary/10 font-body text-xs sm:text-sm font-bold text-primary hover:bg-primary hover:text-on-primary transition-colors cursor-pointer keep-all"
             >
               이미지 저장
-            </button>
-            <button
-              type="button"
-              onClick={handleReset}
-              className="min-h-[40px] font-body text-xs sm:text-sm text-on-surface-muted hover:text-on-surface transition-colors cursor-pointer keep-all"
-            >
-              새로 검사
             </button>
           </div>
         </header>
@@ -394,7 +360,13 @@ export function App() {
             slopScore={result.verdict.slop_score}
             result={result}
           />
-          <PatchPrompt heroTurn={result.hero_turn} slopItems={result.modules.slop} />
+          <PatchPrompt
+            heroTurn={result.hero_turn}
+            slopItems={result.modules.slop}
+            onRescanAfterFix={handleForceRescan}
+            canRescan={!result.is_public_masked}
+            isPublicMasked={Boolean(result.is_public_masked)}
+          />
         </main>
       </div>
     )
@@ -447,9 +419,9 @@ export function App() {
           >
             {(
               [
-                { key: 'repo', label: 'GitHub만' },
-                { key: 'quick', label: '배포 URL' },
-                { key: 'deep', label: '둘 다 (정밀)' },
+                { key: 'deep', label: '정밀분석' },
+                { key: 'quick', label: 'URL주소' },
+                { key: 'repo', label: 'GitHub' },
               ] as const
             ).map((tab) => {
               const active = inputMode === tab.key
@@ -548,10 +520,12 @@ export function App() {
                   className="w-full min-h-[46px] bg-primary text-on-primary px-5 py-2.5 rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer keep-all"
                 >
                   {urlInput.trim() && githubInput.trim()
-                    ? '정밀 검사 (URL + GitHub)'
+                    ? '정밀분석 (URL + GitHub)'
                     : githubInput.trim()
                     ? 'GitHub 코드 검사'
-                    : '빠른 검사 (URL)'}
+                    : urlInput.trim()
+                    ? 'URL 빠른 검사'
+                    : '정밀분석 시작'}
                 </button>
               </>
             )}

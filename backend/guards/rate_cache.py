@@ -35,30 +35,44 @@ class RateCacheStore:
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db_path, timeout=5.0)
 
-    def save_report(self, scan_id: str, payload: dict, now: Optional[float] = None) -> None:
+    def save_report(
+        self,
+        scan_id: str,
+        payload: dict,
+        now: Optional[float] = None,
+        owner_token: Optional[str] = None,
+    ) -> None:
         ts = now if now is not None else time.time()
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO reports (scan_id, payload, created_at)
-                VALUES (?, ?, ?)
+                INSERT INTO reports (scan_id, payload, created_at, owner_token)
+                VALUES (?, ?, ?, ?)
                 ON CONFLICT(scan_id) DO UPDATE SET
                     payload = excluded.payload,
-                    created_at = excluded.created_at
+                    created_at = excluded.created_at,
+                    owner_token = COALESCE(excluded.owner_token, reports.owner_token)
                 """,
-                (scan_id, json.dumps(payload, ensure_ascii=False), ts),
+                (scan_id, json.dumps(payload, ensure_ascii=False), ts, owner_token),
             )
 
     def get_report(self, scan_id: str) -> Optional[tuple[dict, float]]:
+        res = self.get_report_with_owner(scan_id)
+        if not res:
+            return None
+        payload, created_at, _ = res
+        return payload, created_at
+
+    def get_report_with_owner(self, scan_id: str) -> Optional[tuple[dict, float, Optional[str]]]:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT payload, created_at FROM reports WHERE scan_id = ?",
+                "SELECT payload, created_at, owner_token FROM reports WHERE scan_id = ?",
                 (scan_id,),
             ).fetchone()
         if not row:
             return None
         try:
-            return json.loads(row[0]), float(row[1])
+            return json.loads(row[0]), float(row[1]), row[2]
         except Exception:
             return None
 
@@ -89,10 +103,14 @@ class RateCacheStore:
                 CREATE TABLE IF NOT EXISTS reports (
                     scan_id TEXT PRIMARY KEY,
                     payload TEXT NOT NULL,
-                    created_at REAL NOT NULL
+                    created_at REAL NOT NULL,
+                    owner_token TEXT
                 )
                 """
             )
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(reports)").fetchall()}
+            if "owner_token" not in cols:
+                conn.execute("ALTER TABLE reports ADD COLUMN owner_token TEXT;")
 
     def get_cached(self, url: str, now: Optional[float] = None, suffix: str = "") -> Optional[dict]:
         key = f"{CACHE_SCHEMA_VERSION}:{canonical_cache_key(url)}{suffix}"

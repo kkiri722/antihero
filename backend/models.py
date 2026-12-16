@@ -16,6 +16,7 @@ class BeforeAfterDelta(BaseModel):
     prev_tier: str = ""
     grade_improved: bool = False
     score_delta: int = 0
+    fixed_critical_count: int = 0
 
 
 class CheckFinding(BaseModel):
@@ -47,10 +48,10 @@ class KeyStat(BaseModel):
 
 
 class PillarScore(BaseModel):
-    key: Literal["crash", "leak", "bounce", "repo"]
+    key: Literal["crash", "leak", "bounce", "repo", "design"]
     label: str
-    score: int = Field(ge=0, le=25)
-    max_score: int = 25
+    score: int = Field(ge=0, le=100)
+    max_score: int = Field(default=25, ge=1, le=100)
     tone: Literal["ok", "info", "warn", "danger"] = "ok"
 
 
@@ -58,6 +59,7 @@ class Verdict(BaseModel):
     grade: Literal["DOA", "BLEEDING", "SPARED"]
     headline: str
     slop_score: int = Field(ge=0, le=100)
+    design_score: int = Field(default=6, ge=0, le=10)
     survival_score: int = Field(default=100, ge=0, le=100)
     top_percent: int = Field(default=1, ge=1, le=99)
     total_score: int = Field(default=100, ge=0, le=100)
@@ -104,3 +106,5 @@ class ScanResponse(BaseModel):
     modules: Optional[ModulesResult] = None
     hero_turn: Optional[HeroTurn] = None
     before_after: Optional[BeforeAfterDelta] = None
+    owner_token: Optional[str] = None
+    is_public_masked: bool = False

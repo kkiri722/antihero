@@ -135,22 +135,17 @@ export function downloadVerdictPng(
   targetUrl: string,
   verdict: Verdict,
   modules: ModulesResult,
-  scanMode: 'quick' | 'deep' | 'repo' = 'quick'
+  scanMode: 'quick' | 'deep' | 'repo' = 'quick',
+  beforeAfter?: BeforeAfterDelta | null
 ) {
   const renderAndSave = (mascotImg: HTMLImageElement | null, logoImg: HTMLImageElement | null) => {
+    const W = 1080
+    const H = 1350
     const canvas = document.createElement('canvas')
-    canvas.width = 1200
-    canvas.height = 630
+    canvas.width = W
+    canvas.height = H
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-
-    ctx.fillStyle = '#080808'
-    ctx.fillRect(0, 0, 1200, 630)
-    ctx.fillStyle = '#0E0E10'
-    ctx.fillRect(48, 48, 1104, 534)
-    ctx.strokeStyle = '#1F1F23'
-    ctx.lineWidth = 2
-    ctx.strokeRect(48, 48, 1104, 534)
 
     const gradeMeta = GRADE_LABEL[verdict.grade]
     const pillars = buildDisplayPillars(verdict, modules)
@@ -160,100 +155,180 @@ export function downloadVerdictPng(
         ? verdict.total_score
         : Math.round((pillars.reduce((s, p) => s + p.score, 0) / (pillars.length * 25)) * 100)
 
-    if (logoImg) {
-      const box = 44
-      const scale = Math.min(box / logoImg.width, box / logoImg.height)
-      const dw = logoImg.width * scale
-      const dh = logoImg.height * scale
-      ctx.drawImage(logoImg, 96 + (box - dw) / 2, 78 + (box - dh) / 2, dw, dh)
+    // 1. Matte black background + blurred mascot hero backdrop
+    ctx.fillStyle = '#080808'
+    ctx.fillRect(0, 0, W, H)
+
+    if (mascotImg) {
+      const mScale = Math.min(760 / mascotImg.width, 820 / mascotImg.height)
+      const mw = mascotImg.width * mScale
+      const mh = mascotImg.height * mScale
+      ctx.save()
+      ctx.filter = 'blur(16px)'
+      ctx.globalAlpha = 0.28
+      ctx.drawImage(mascotImg, (W - mw) / 2, H - mh - 60, mw, mh)
+      ctx.restore()
     }
+
+    // Subtle dark vignette over backdrop so foreground card stays crisp
+    const vig = ctx.createLinearGradient(0, 0, 0, H)
+    vig.addColorStop(0, 'rgba(8, 8, 8, 0.72)')
+    vig.addColorStop(0.5, 'rgba(8, 8, 8, 0.35)')
+    vig.addColorStop(1, 'rgba(8, 8, 8, 0.88)')
+    ctx.fillStyle = vig
+    ctx.fillRect(0, 0, W, H)
+
+    // 2. Central issued certificate card
+    const cx = 64
+    const cy = 72
+    const cw = W - 128
+    const ch = H - 144
+
+    ctx.fillStyle = 'rgba(14, 14, 16, 0.84)'
+    ctx.fillRect(cx, cy, cw, ch)
+    ctx.strokeStyle = '#27272A'
+    ctx.lineWidth = 2
+    ctx.strokeRect(cx, cy, cw, ch)
+
+    // Top accent bar in grade color
+    ctx.fillStyle = gradeMeta.hex
+    ctx.fillRect(cx, cy, cw, 6)
+
+    const padX = cx + 56
+    const innerW = cw - 112
+
+    // Header: logo + certificate title + date
+    if (logoImg) {
+      const box = 52
+      const lScale = Math.min(box / logoImg.width, box / logoImg.height)
+      const dw = logoImg.width * lScale
+      const dh = logoImg.height * lScale
+      ctx.drawImage(logoImg, padX + (box - dw) / 2, cy + 44 + (box - dh) / 2, dw, dh)
+    }
+    ctx.fillStyle = '#E4E4E7'
+    ctx.font = 'bold 20px "Space Grotesk", sans-serif'
+    ctx.fillText('ANTI-HERO // 출시 검문 발급증', logoImg ? padX + 68 : padX, cy + 78)
+
+    const now = new Date()
+    const dateStr = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`
+    ctx.fillStyle = '#71717A'
+    ctx.font = '16px "JetBrains Mono", monospace'
+    ctx.textAlign = 'right'
+    ctx.fillText(dateStr, cx + cw - 56, cy + 78)
+    ctx.textAlign = 'left'
+
+    // Target URL & site profile chip
+    const modeLabel = scanMode === 'repo' ? '코드 검사' : scanMode === 'deep' ? '정밀 검사' : '빠른 검사'
+    const profileLabel = verdict.site_profile ? `${verdict.site_profile} · ${modeLabel}` : modeLabel
+    ctx.fillStyle = '#A1A1AA'
+    ctx.font = '18px "JetBrains Mono", monospace'
+    const shortUrl = targetUrl.length > 44 ? targetUrl.slice(0, 41) + '...' : targetUrl
+    ctx.fillText(shortUrl, padX, cy + 144)
 
     ctx.fillStyle = '#9CA3AF'
-    ctx.font = 'bold 20px "Space Grotesk", sans-serif'
-    ctx.fillText('anti-hero // 살생부', logoImg ? 152 : 96, 108)
+    ctx.font = '15px "Noto Sans KR", sans-serif'
+    ctx.fillText(`체급 기준: ${profileLabel}`, padX, cy + 174)
 
-    ctx.fillStyle = '#787882'
-    ctx.font = '18px "JetBrains Mono", monospace'
-    ctx.fillText(targetUrl, 96, 144)
+    // Divider
+    ctx.strokeStyle = '#27272A'
+    ctx.beginPath()
+    ctx.moveTo(padX, cy + 204)
+    ctx.lineTo(cx + cw - 56, cy + 204)
+    ctx.stroke()
 
-    const textX = mascotImg ? 286 : 96
-    const maxHeadlineWidth = mascotImg ? 440 : 620
-    if (mascotImg) {
-      const boxW = 160
-      const boxH = 200
-      const scale = Math.min(boxW / mascotImg.width, boxH / mascotImg.height)
-      const dw = mascotImg.width * scale
-      const dh = mascotImg.height * scale
-      ctx.drawImage(mascotImg, 96 + (boxW - dw) / 2, 204 + (boxH - dh) / 2, dw, dh)
-    }
-
+    // 3. Hero Stamp + Giant Score + Tier + Grim Reaper Headline
     ctx.fillStyle = gradeMeta.hex
-    ctx.font = 'bold 24px "JetBrains Mono", monospace'
-    ctx.fillText(gradeMeta.text, textX, 224)
+    ctx.font = 'bold 22px "JetBrains Mono", monospace'
+    ctx.fillText(gradeMeta.text, padX, cy + 258)
 
     ctx.fillStyle = '#F4F4F5'
-    ctx.font = 'bold 32px "Noto Sans KR", sans-serif'
-    _drawWrappedText(ctx, verdict.headline, textX, 280, maxHeadlineWidth, 44, 3)
+    ctx.font = 'bold 124px "Space Grotesk", sans-serif'
+    const scoreTxt = `${totalScore}`
+    ctx.fillText(scoreTxt, padX, cy + 392)
+    const sW = ctx.measureText(scoreTxt).width
 
-    ctx.strokeStyle = '#1F1F23'
+    ctx.fillStyle = '#71717A'
+    ctx.font = 'bold 34px "Space Grotesk", sans-serif'
+    ctx.fillText('/ 100', padX + sW + 16, cy + 392)
+
+    if (beforeAfter && beforeAfter.score_delta > 0) {
+      const fixedPart =
+        (beforeAfter.fixed_critical_count ?? 0) > 0
+          ? ` · 치명 ${beforeAfter.fixed_critical_count}건 박멸`
+          : ''
+      const pillText = `BEFORE ${beforeAfter.prev_score}점 → AFTER ${totalScore}점 (+${beforeAfter.score_delta}점${fixedPart})`
+      ctx.font = 'bold 18px "Noto Sans KR", sans-serif'
+      const pW = Math.min(innerW, ctx.measureText(pillText).width + 32)
+      ctx.fillStyle = 'rgba(20, 83, 45, 0.85)'
+      ctx.fillRect(padX, cy + 402, pW, 32)
+      ctx.strokeStyle = '#4ADE80'
+      ctx.lineWidth = 1.5
+      ctx.strokeRect(padX, cy + 402, pW, 32)
+      ctx.fillStyle = '#86EFAC'
+      ctx.fillText(pillText, padX + 16, cy + 424)
+    }
+
+    const tier = verdict.benchmark_tier || (verdict.grade === 'SPARED' ? '상용 출시 가능 · A+' : '지인 단톡방 베타급 · B')
+    ctx.fillStyle = gradeMeta.hex
+    ctx.font = 'bold 36px "Noto Sans KR", sans-serif'
+    ctx.fillText(tier, padX, cy + 468)
+
+    ctx.fillStyle = '#E4E4E7'
+    ctx.font = 'bold 26px "Noto Sans KR", sans-serif'
+    _drawWrappedText(ctx, verdict.headline, padX, cy + 516, innerW, 38, 3)
+
+    // Divider before pillar gauges
+    const barStartY = cy + 656
+    ctx.strokeStyle = '#27272A'
     ctx.beginPath()
-    ctx.moveTo(760, 170)
-    ctx.lineTo(760, 450)
+    ctx.moveTo(padX, barStartY - 28)
+    ctx.lineTo(cx + cw - 56, barStartY - 28)
     ctx.stroke()
 
     ctx.fillStyle = '#9CA3AF'
     ctx.font = '15px "Noto Sans KR", sans-serif'
-    const modeLabel = scanMode === 'repo' ? '코드 검사' : scanMode === 'deep' ? '정밀 검사' : '빠른 검사'
-    const profileSuffix = verdict.site_profile ? ` · ${verdict.site_profile}` : ''
-    ctx.fillText(`상용 서비스 기준 · ${modeLabel}${profileSuffix}`, 800, 206)
+    ctx.fillText('영역별 검문 점수', padX, barStartY)
 
-    const tier = verdict.benchmark_tier || (verdict.grade === 'SPARED' ? '상용 출시 가능급' : '지인 단톡방 베타급')
-    const comment = verdict.benchmark_comment || ''
-    ctx.fillStyle = gradeMeta.hex
-    ctx.font = 'bold 26px "Noto Sans KR", sans-serif'
-    ctx.fillText(`${tier} · ${totalScore}점`, 800, 256)
-
-    ctx.fillStyle = '#D4D4D8'
-    ctx.font = '15px "Noto Sans KR", sans-serif'
-    _drawWrappedText(ctx, comment, 800, 290, 310, 22, 2)
-
-    ctx.strokeStyle = '#1F1F23'
-    ctx.beginPath()
-    ctx.moveTo(800, 344)
-    ctx.lineTo(1104, 344)
-    ctx.stroke()
-
-    const colStep = pillars.length >= 4 ? 78 : 104
+    // 4. Weighted pillar gauge bars
+    const rowStep = Math.min(72, Math.floor(380 / Math.max(1, pillars.length)))
     pillars.forEach((p, idx) => {
-      const px = 800 + idx * colStep
-      ctx.fillStyle = p.hex
-      ctx.beginPath()
-      ctx.arc(px + 5, 380, 4, 0, Math.PI * 2)
-      ctx.fill()
-
-      ctx.fillStyle = '#9CA3AF'
-      ctx.font = pillars.length >= 4 ? '12px "Noto Sans KR", sans-serif' : '14px "Noto Sans KR", sans-serif'
-      ctx.fillText(p.label, px + 14, 385)
+      const ry = barStartY + 42 + idx * rowStep
+      ctx.fillStyle = '#E4E4E7'
+      ctx.font = 'bold 18px "Noto Sans KR", sans-serif'
+      ctx.fillText(p.label, padX, ry)
 
       ctx.fillStyle = p.hex
       ctx.font = 'bold 18px "JetBrains Mono", monospace'
-      ctx.fillText(`${p.score}/${p.max_score}`, px, 418)
+      ctx.textAlign = 'right'
+      ctx.fillText(`${p.score} / ${p.max_score}`, cx + cw - 56, ry)
+      ctx.textAlign = 'left'
+
+      const trackY = ry + 12
+      const trackW = innerW
+      ctx.fillStyle = '#18181B'
+      ctx.fillRect(padX, trackY, trackW, 10)
+      const ratio = p.max_score > 0 ? Math.max(0, Math.min(1, p.score / p.max_score)) : 0
+      ctx.fillStyle = p.hex
+      ctx.fillRect(padX, trackY, Math.round(trackW * ratio), 10)
     })
 
-    ctx.strokeStyle = '#1F1F23'
+    // 5. Footer tagline
+    const footY = cy + ch - 48
+    ctx.strokeStyle = '#27272A'
     ctx.beginPath()
-    ctx.moveTo(96, 490)
-    ctx.lineTo(1104, 490)
+    ctx.moveTo(padX, footY - 38)
+    ctx.lineTo(cx + cw - 56, footY - 38)
     ctx.stroke()
 
-    const totalCore = verdict.total_core_count ?? 14
-    const applicable = verdict.applicable_count ?? totalCore
-    const hygieneCnt = verdict.hygiene_issue_count ?? 0
-    const authSuffix = verdict.auth_wall_detected ? ' · 로그인 벽 내부 미검증' : ''
-    const hygieneSuffix = hygieneCnt > 0 ? ` · 코드 정리 추천 ${hygieneCnt}건(등급 무관)` : ''
     ctx.fillStyle = '#9CA3AF'
     ctx.font = '18px "Noto Sans KR", sans-serif'
-    ctx.fillText(`핵심 검증 ${applicable}/${totalCore}건${authSuffix}${hygieneSuffix}`, 96, 536)
+    ctx.fillText('배포 전에 먼저 부숴줄게.', padX, footY)
+
+    ctx.fillStyle = '#F5C542'
+    ctx.font = 'bold 18px "Space Grotesk", sans-serif'
+    ctx.textAlign = 'right'
+    ctx.fillText('ANTI-HERO', cx + cw - 56, footY)
+    ctx.textAlign = 'left'
 
     const link = document.createElement('a')
     link.download = 'anti-hero-verdict.png'
@@ -276,7 +351,16 @@ export function VerdictCard({
 }: VerdictCardProps) {
   const gradeMeta = GRADE_LABEL[verdict.grade]
   const pillars = buildDisplayPillars(verdict, modules)
-  const hasRepo = pillars.length >= 4
+  const gridColsClass =
+    pillars.length === 1
+      ? 'grid-cols-1'
+      : pillars.length === 2
+      ? 'grid-cols-2'
+      : pillars.length >= 5
+      ? 'grid-cols-2 sm:grid-cols-3'
+      : pillars.length >= 4
+      ? 'grid-cols-2'
+      : 'grid-cols-3'
   const hasServerPillars = Boolean(verdict.pillar_scores && verdict.pillar_scores.length > 0)
   const totalScore =
     hasServerPillars && typeof verdict.total_score === 'number'
@@ -303,10 +387,7 @@ export function VerdictCard({
             />
           </div>
           <div className="flex flex-col gap-2 min-w-0">
-            <span className={`font-mono text-[13px] font-bold tracking-wide tabular-nums ${gradeMeta.colorClass}`}>
-              {gradeMeta.text}
-            </span>
-            <h1 className="font-headline text-xl sm:text-[24px] sm:leading-[34px] font-bold text-on-surface keep-all text-balance tracking-tight">
+            <h1 className="font-headline text-2xl sm:text-[28px] lg:text-[30px] sm:leading-[40px] lg:leading-[42px] font-bold text-on-surface keep-all text-balance tracking-tight">
               {verdict.headline}
             </h1>
             <span className="font-mono text-xs text-on-surface-dim sm:hidden truncate max-w-[260px]">
@@ -341,7 +422,7 @@ export function VerdictCard({
                 <strong className="text-lg font-bold text-on-surface">{totalScore}</strong> / 100점
               </span>
             </div>
-            {beforeAfter && (
+            {beforeAfter && (beforeAfter.score_delta !== 0 || beforeAfter.grade_improved) && (
               <div className="inline-flex items-center gap-2 font-mono text-xs bg-surface border border-hairline rounded-xs px-2.5 py-1 w-fit">
                 <span className="text-on-surface-dim">Before → After</span>
                 <span className="text-on-surface-muted">
@@ -367,22 +448,14 @@ export function VerdictCard({
             )}
           </div>
 
-          <div
-            className={`grid ${
-              pillars.length === 1
-                ? 'grid-cols-1'
-                : hasRepo
-                ? 'grid-cols-2 sm:grid-cols-4'
-                : 'grid-cols-3'
-            } gap-2 pt-3 border-t border-hairline`}
-          >
+          <div className={`grid ${gridColsClass} gap-x-4 gap-y-3 pt-3 border-t border-hairline`}>
             {pillars.map((p) => (
-              <div key={p.label} className="flex flex-col gap-0.5">
-                <span className="inline-flex items-center gap-1.5 font-body text-xs text-on-surface-muted keep-all">
+              <div key={p.label} className="flex flex-col gap-0.5 min-w-0">
+                <span className="inline-flex items-center gap-1.5 font-body text-xs text-on-surface-muted whitespace-nowrap">
                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${p.dotClass}`} aria-hidden="true" />
                   {p.label}
                 </span>
-                <span className={`font-mono text-sm font-bold tabular-nums ${p.textClass}`}>
+                <span className={`font-mono text-sm font-bold tabular-nums whitespace-nowrap ${p.textClass}`}>
                   {p.score}/{p.max_score}
                 </span>
               </div>

@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -17,13 +18,20 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw, ImageFont
 
 from backend.engine import grader, mod_repo
-from backend.engine.browser_runner import run_one_pass_scan
+from backend.engine.browser_runner import run_one_pass_scan, shutdown_browser_pool
 from backend.guards.domain_guard import check_url_sync
 from backend.guards.rate_cache import DAILY_IP_LIMIT, RATE_LIMIT_MSG, SCAN_SEMAPHORE, rate_cache
 from backend.models import BeforeAfterDelta, ModulesResult, ScanRequest, ScanResponse, Verdict
 from backend.reporter.hero_patch import build_fallback_hero_turn, generate_hero_turn
 
-app = FastAPI(title="Anti-Hero API", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    shutdown_browser_pool()
+
+
+app = FastAPI(title="Anti-Hero API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -82,7 +90,7 @@ async def health():
 
 
 _GRADE_RANK = {"DOA": 0, "BLEEDING": 1, "SPARED": 2}
-_SENSITIVE_MASK_CODES = {"LK-03", "LK-04", "LK-05", "LK-07", "LK-10", "GH-01"}
+_SENSITIVE_MASK_CODES = {"LK-03", "LK-04", "LK-05", "LK-07", "LK-10", "LK-11", "GH-01"}
 _SECRET_TOKEN_RE = re.compile(r"(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+|ghp_[A-Za-z0-9]{10,})")
 _FONT_CANDIDATES = [
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
@@ -110,7 +118,36 @@ def _redact_secret_tokens(text: Optional[str]) -> Optional[str]:
     return _SECRET_TOKEN_RE.sub("[MASKED_SECRET]", text)
 
 
-def _compute_before_after(prev_scan_id: Optional[str], verdict: Optional[Verdict]) -> Optional[BeforeAfterDelta]:
+_PUBLIC_PATH_SUFFIX_RE = re.compile(r"@\s+[^\s,)\]]+")
+
+
+def _count_critical_failures(modules_obj) -> int:
+    if not modules_obj:
+        return 0
+    if hasattr(modules_obj, "model_dump"):
+        modules_dict = modules_obj.model_dump()
+    elif isinstance(modules_obj, dict):
+        modules_dict = modules_obj
+    else:
+        return 0
+    count = 0
+    for grp in ("crash", "leak", "bounce", "repo"):
+        for item in modules_dict.get(grp) or []:
+            if (
+                isinstance(item, dict)
+                and not item.get("passed", True)
+                and item.get("axis", "release") == "release"
+                and item.get("severity") == "critical"
+            ):
+                count += 1
+    return count
+
+
+def _compute_before_after(
+    prev_scan_id: Optional[str],
+    verdict: Optional[Verdict],
+    current_modules: Optional[ModulesResult] = None,
+) -> Optional[BeforeAfterDelta]:
     if not prev_scan_id or not verdict:
         return None
     found = rate_cache.get_report(prev_scan_id.strip())
@@ -123,12 +160,15 @@ def _compute_before_after(prev_scan_id: Optional[str], verdict: Optional[Verdict
         return None
     prev_score = int(prev_verdict.get("total_score", 0))
     prev_tier = str(prev_verdict.get("benchmark_tier") or "")
+    prev_crit = _count_critical_failures(prev_payload.get("modules"))
+    curr_crit = _count_critical_failures(current_modules)
     return BeforeAfterDelta(
         prev_grade=prev_grade,
         prev_score=prev_score,
         prev_tier=prev_tier,
         grade_improved=_GRADE_RANK[verdict.grade] > _GRADE_RANK[prev_grade],
         score_delta=int(verdict.total_score) - prev_score,
+        fixed_critical_count=max(0, prev_crit - curr_crit),
     )
 
 
@@ -143,27 +183,42 @@ def _finalize_and_persist_scan(
         return resp
     if not resp.scan_id:
         resp.scan_id = secrets.token_urlsafe(6)
-    resp.before_after = _compute_before_after(prev_scan_id, resp.verdict)
-    rate_cache.save_report(resp.scan_id, resp.model_dump())
+    resp.before_after = _compute_before_after(prev_scan_id, resp.verdict, resp.modules)
+    owner_token = secrets.token_urlsafe(24)
+    persisted_dump = resp.model_copy(update={"owner_token": None, "is_public_masked": False}).model_dump()
+    rate_cache.save_report(resp.scan_id, persisted_dump, owner_token=owner_token)
     if cache_key:
-        cache_dump = resp.model_copy(update={"before_after": None}).model_dump()
+        cache_dump = resp.model_copy(
+            update={"before_after": None, "owner_token": None, "is_public_masked": False}
+        ).model_dump()
         rate_cache.set_cached(cache_key, cache_dump, suffix=cache_suffix)
+    resp.owner_token = owner_token
+    resp.is_public_masked = False
     return resp
 
 
 def _finalize_cached_hit(cached_payload: dict, prev_scan_id: Optional[str]) -> ScanResponse:
     cached_payload["cached"] = True
+    cached_payload["owner_token"] = None
+    cached_payload["is_public_masked"] = False
     if not cached_payload.get("scan_id"):
         cached_payload["scan_id"] = secrets.token_urlsafe(6)
     resp = ScanResponse(**cached_payload)
     if not rate_cache.get_report(resp.scan_id):
-        rate_cache.save_report(resp.scan_id, resp.model_copy(update={"before_after": None}).model_dump())
-    resp.before_after = _compute_before_after(prev_scan_id, resp.verdict)
+        rate_cache.save_report(
+            resp.scan_id,
+            resp.model_copy(update={"before_after": None, "owner_token": None, "is_public_masked": False}).model_dump(),
+        )
+    resp.before_after = _compute_before_after(prev_scan_id, resp.verdict, resp.modules)
+    resp.owner_token = None
     return resp
 
 
 def _mask_public_report(payload: dict) -> dict:
     masked = copy.deepcopy(payload)
+    masked["owner_token"] = None
+    masked["is_public_masked"] = True
+    had_sensitive_fail = False
     modules = masked.get("modules") or {}
     for group_name in ("crash", "leak", "bounce", "slop", "repo"):
         items = modules.get(group_name)
@@ -172,8 +227,12 @@ def _mask_public_report(payload: dict) -> dict:
         for item in items:
             if not isinstance(item, dict):
                 continue
-            if item.get("code") in _SENSITIVE_MASK_CODES and not item.get("passed", False):
+            is_sens_fail = item.get("code") in _SENSITIVE_MASK_CODES and not item.get("passed", False)
+            if is_sens_fail:
+                had_sensitive_fail = True
                 item["evidence_selector"] = "[공개 리포트에서 민감 증거 마스킹됨]"
+                if item.get("detail"):
+                    item["detail"] = _PUBLIC_PATH_SUFFIX_RE.sub("@ [공개 링크 마스킹됨]", item["detail"])
             if item.get("detail"):
                 item["detail"] = _redact_secret_tokens(item["detail"])
             if item.get("evidence_selector"):
@@ -181,7 +240,13 @@ def _mask_public_report(payload: dict) -> dict:
     hero = masked.get("hero_turn")
     if isinstance(hero, dict):
         if hero.get("agent_fix_prompt"):
-            hero["agent_fix_prompt"] = _redact_secret_tokens(hero["agent_fix_prompt"])
+            if had_sensitive_fail:
+                hero["agent_fix_prompt"] = (
+                    "공개 공유 링크에서는 보안상 원본 수정 프롬프트와 상세 경로가 숨겨져 있습니다.\n"
+                    "직접 검문을 실행한 본인 브라우저에서만 원본 프롬프트와 상세 증거를 확인할 수 있습니다."
+                )
+            else:
+                hero["agent_fix_prompt"] = _redact_secret_tokens(hero["agent_fix_prompt"])
         if hero.get("cleanup_fix_prompt"):
             hero["cleanup_fix_prompt"] = _redact_secret_tokens(hero["cleanup_fix_prompt"])
     return masked
@@ -193,6 +258,7 @@ def _render_og_png(payload: dict) -> bytes:
     score = int(verdict.get("total_score") or 0)
     tier = str(verdict.get("benchmark_tier") or "Anti-Hero Verdict")
     target = str(payload.get("target_url") or "")[:64]
+    ba = payload.get("before_after")
 
     palette = {
         "SPARED": ((22, 163, 74), (20, 83, 45), "#22c55e"),
@@ -212,17 +278,42 @@ def _render_og_png(payload: dict) -> bytes:
     f_sub = _load_og_font(32)
     f_meta = _load_og_font(24)
 
-    draw.text((68, 72), "ANTI-HERO // 404 CUT", fill=(234, 179, 8), font=f_brand)
-    draw.rounded_rectangle([68, 138, 430, 248], radius=12, fill=badge_bg_rgb, outline=accent_rgb, width=3)
-    draw.text((92, 152), grade, fill=accent_rgb, font=f_grade)
+    if isinstance(ba, dict) and int(ba.get("score_delta") or 0) > 0:
+        prev_grade = str(ba.get("prev_grade") or "DOA")
+        prev_score = int(ba.get("prev_score") or 0)
+        score_delta = int(ba.get("score_delta") or 0)
+        fixed_crit = int(ba.get("fixed_critical_count") or 0)
+        prev_accent, prev_bg, _ = palette.get(prev_grade, ((148, 163, 184), (30, 41, 59), "#94a3b8"))
 
-    draw.text((860, 148), f"{score} / 100", fill=(248, 250, 252), font=f_score)
-    draw.text((68, 296), tier, fill=(248, 250, 252), font=f_sub)
-    draw.text((68, 368), target, fill=(148, 163, 184), font=f_meta)
-    draw.text((68, 534), "anti-hero.kr  |  Vibe-Coded App Release Gate", fill=(100, 116, 139), font=f_meta)
+        draw.text((68, 70), "ANTI-HERO // 404 CUT  ·  BEFORE → AFTER", fill=(234, 179, 8), font=f_brand)
+        draw.rounded_rectangle([68, 130, 480, 260], radius=12, fill=prev_bg, outline=prev_accent, width=2)
+        draw.text((94, 146), f"BEFORE  {prev_grade}", fill=prev_accent, font=f_meta)
+        draw.text((94, 188), f"{prev_score}점", fill=(226, 232, 240), font=f_score)
+
+        draw.text((514, 174), "→", fill=(234, 179, 8), font=f_score)
+
+        draw.rounded_rectangle([588, 130, 1132, 260], radius=12, fill=badge_bg_rgb, outline=accent_rgb, width=3)
+        draw.text((614, 146), f"AFTER  {grade}", fill=accent_rgb, font=f_meta)
+        draw.text((614, 188), f"{score}점", fill=(248, 250, 252), font=f_score)
+
+        delta_msg = f"+{score_delta}점 수혈 완료" + (f"  ·  치명 결함 {fixed_crit}건 박멸" if fixed_crit > 0 else "")
+        draw.rounded_rectangle([68, 286, 1132, 344], radius=8, fill=(20, 46, 32), outline=(34, 197, 94), width=2)
+        draw.text((92, 298), delta_msg, fill=(134, 239, 172), font=f_sub)
+        draw.text((68, 378), tier, fill=(248, 250, 252), font=f_sub)
+        draw.text((68, 434), target, fill=(148, 163, 184), font=f_meta)
+        draw.text((68, 534), "anti-hero.kr  |  Vibe-Coded App Release Gate", fill=(100, 116, 139), font=f_meta)
+    else:
+        draw.text((68, 72), "ANTI-HERO // 404 CUT", fill=(234, 179, 8), font=f_brand)
+        draw.rounded_rectangle([68, 138, 430, 248], radius=12, fill=badge_bg_rgb, outline=accent_rgb, width=3)
+        draw.text((92, 152), grade, fill=accent_rgb, font=f_grade)
+
+        draw.text((860, 148), f"{score} / 100", fill=(248, 250, 252), font=f_score)
+        draw.text((68, 296), tier, fill=(248, 250, 252), font=f_sub)
+        draw.text((68, 368), target, fill=(148, 163, 184), font=f_meta)
+        draw.text((68, 534), "anti-hero.kr  |  Vibe-Coded App Release Gate", fill=(100, 116, 139), font=f_meta)
 
     buf = BytesIO()
-    img.save(buf, format="PNG")
+    img.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
 
 
@@ -474,13 +565,41 @@ async def _execute_scan(
                 all_repo_findings = mod_repo.run_repo_checks(repo_res)
                 # Deduplicate LK-09 / LK-10 between runtime leak_findings and repo static checks
                 leak_by_code = {f.code: f for f in modules.leak}
+                lk03 = leak_by_code.get("LK-03")
+                if lk03 and not lk03.passed and lk03.severity == "warning" and "단순 공개 노출" in lk03.detail:
+                    leak_by_code["LK-03"] = lk03.model_copy(
+                        update={
+                            "axis": "hygiene",
+                            "severity": "info",
+                            "detail": lk03.detail + " (퍼블릭 GitHub 연동 모드 — 정리 참고)",
+                        }
+                    )
+                lk01 = leak_by_code.get("LK-01")
+                live_lk01_clean = bool(lk01 and lk01.passed and lk01.status == "pass")
                 dedup_repo = []
                 for rf in all_repo_findings:
-                    if rf.code in ("LK-09", "LK-10") and rf.code in leak_by_code:
+                    if rf.code in ("LK-07", "LK-09", "LK-10") and rf.code in leak_by_code:
                         lf = leak_by_code[rf.code]
-                        if not rf.passed or lf.status == "na":
+                        if not lf.passed and not rf.passed:
+                            sev = "critical" if (lf.severity == "critical" or rf.severity == "critical") else lf.severity
+                            leak_by_code[rf.code] = lf.model_copy(
+                                update={
+                                    "severity": sev,
+                                    "detail": f"{lf.detail} · {rf.detail}",
+                                    "evidence_selector": lf.evidence_selector or rf.evidence_selector,
+                                }
+                            )
+                        elif not rf.passed or lf.status == "na":
                             leak_by_code[rf.code] = rf
                         continue
+                    if rf.code == "LK-08" and not rf.passed and rf.severity == "warning" and live_lk01_clean:
+                        rf = rf.model_copy(
+                            update={
+                                "axis": "hygiene",
+                                "severity": "info",
+                                "detail": rf.detail + " (라이브 API 반복 검사는 통과 — 코드 참고)",
+                            }
+                        )
                     dedup_repo.append(rf)
                 modules.leak = list(leak_by_code.values())
                 modules.repo = dedup_repo
@@ -597,11 +716,17 @@ async def scan_site_stream(req: ScanRequest, request: Request):
 
 
 @app.get("/api/reports/{scan_id}")
-async def get_public_report(scan_id: str):
-    found = rate_cache.get_report(scan_id)
+async def get_public_report(scan_id: str, request: Request):
+    found = rate_cache.get_report_with_owner(scan_id)
     if not found:
         return JSONResponse({"detail": "리포트를 찾을 수 없어."}, status_code=404)
-    payload, _ = found
+    payload, _, stored_owner_token = found
+    req_token = (request.headers.get("x-owner-token") or request.query_params.get("owner_token") or "").strip()
+    if stored_owner_token and req_token and secrets.compare_digest(req_token, stored_owner_token):
+        owner_view = copy.deepcopy(payload)
+        owner_view["owner_token"] = None
+        owner_view["is_public_masked"] = False
+        return JSONResponse(owner_view)
     return JSONResponse(_mask_public_report(payload))
 
 

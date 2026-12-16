@@ -1,13 +1,16 @@
+import math
+import re
 import zlib
 
+from backend.engine.mod_slop import extract_design_score
 from backend.models import CheckFinding, KeyStat, ModulesResult, PillarScore, Verdict, WasteEstimate
 
-DOA_CODES = {"CR-01", "CR-02", "CR-03", "LK-03", "LK-04", "LK-05", "LK-07", "LK-08", "LK-09", "LK-10", "GH-01"}
-BLEEDING_CODES = {"CR-04", "CR-05", "LK-01", "LK-02", "LK-06", "LK-08", "LK-10", "BN-01", "BN-02", "BN-03", "BN-04", "GR-01", "GR-02", "LG-01", "GH-02", "GH-03", "GH-04", "GH-05"}
+DOA_CODES = {"CR-01", "CR-02", "CR-03", "LK-03", "LK-04", "LK-05", "LK-07", "LK-08", "LK-09", "LK-10", "LK-11", "GH-01", "GH-06"}
+BLEEDING_CODES = {"CR-04", "CR-05", "LK-01", "LK-02", "LK-06", "LK-08", "LK-10", "BN-01", "BN-02", "BN-03", "BN-04", "GR-02", "LG-01", "GH-02", "GH-03", "GH-04", "GH-05", "GH-06"}
 
 CRITICAL_PENALTY = {
     "LK-04": 45, "LK-05": 45, "LK-03": 45, "LK-07": 45, "LK-08": 40, "LK-09": 40, "LK-10": 45,
-    "GH-01": 45, "GH-05": 35, "CR-01": 30, "CR-02": 30, "CR-03": 30, "CR-05": 30,
+    "LK-11": 45, "GH-01": 45, "GH-06": 40, "GH-05": 35, "CR-01": 30, "CR-02": 30, "CR-03": 30, "CR-05": 30,
 }
 WARNING_PENALTY = {
     "LK-03": 24,
@@ -19,6 +22,7 @@ WARNING_PENALTY = {
     "LK-02": 18,
     "CR-02": 16,
     "GH-05": 16,
+    "GH-06": 18,
     "LG-01": 15,
     "CR-03": 14,
     "BN-01": 14,
@@ -31,7 +35,7 @@ WARNING_PENALTY = {
     "GH-03": 14,
     "GH-04": 12,
 }
-SECURITY_DOA_CODES = {"LK-03", "LK-04", "LK-05", "LK-07", "LK-08", "LK-09", "LK-10", "GH-01"}
+SECURITY_DOA_CODES = {"LK-03", "LK-04", "LK-05", "LK-07", "LK-08", "LK-09", "LK-10", "LK-11", "GH-01", "GH-06"}
 SECURITY_DOA_SCORE_CAP = 30
 DOA_SCORE_CAP = 38
 SCORE_PERCENT_CURVE = [(100, 1), (92, 8), (82, 28), (70, 48), (55, 68), (40, 82), (25, 92), (0, 99)]
@@ -43,7 +47,7 @@ HEADLINES = {
 }
 
 PRIORITY = [
-    "LK-04", "LK-05", "LK-03", "LK-07", "LK-09", "LK-10", "LK-08", "GH-01",
+    "LK-04", "LK-05", "LK-03", "LK-07", "LK-11", "LK-09", "LK-10", "LK-08", "GH-01", "GH-06",
     "CR-01", "CR-02", "CR-03", "CR-05", "CR-04", "GH-05", "LK-06", "LK-01", "LK-02",
     "LG-01", "BN-04", "BN-02", "BN-01", "BN-03", "GR-01", "GR-02", "GH-02", "GH-03", "GH-04",
 ]
@@ -158,11 +162,24 @@ HEADLINE_POOL: dict[str, list[str]] = {
         "개인정보 받으면서 약관도 없고 마케팅 동의를 강제로 묶었네.",
         "회원가입 폼에 개인정보처리방침이나 실제 동작이 빠져 있어.",
     ],
+    "LK-11": [
+        "Server Action에 로그인 검사가 없네. 폼 요청만 날리면 DB가 그대로 바뀐다.",
+        "'use server' 변경 함수에 인증 잠금이 빠져 있어. 아무나 데이터 갈아엎는다.",
+    ],
+    "GH-06": [
+        "알려진 치명 CVE 취약점이나 오타 패키지가 들어있네. 버전부터 당장 올려.",
+        "미들웨어 우회나 악성 오타 패키지가 끼어 있어. 배포 전에 의존성부터 갈아.",
+    ],
 }
 
 GH05_WARNING_HEADLINES = [
     "한 파일에 코드가 너무 몰렸어. 모듈 좀 쪼개자.",
     "600줄 넘는 괴물 파일 발견. 구조부터 나눠.",
+]
+
+LK08_LOOP_HEADLINES = [
+    "useEffect 의존성 배열이 빠져 API가 중복 호출될 수 있어.",
+    "useEffect 안의 네트워크 호출에 의존성 배열이 누락됐어.",
 ]
 
 SPARED_CLEAN = [
@@ -204,6 +221,8 @@ STAT_LABEL = {
     "LK-08": "AI 과금 방어",
     "LK-09": "어드민 권한",
     "LK-10": "결제 PG 키",
+    "LK-11": "Server Action 인증",
+    "GH-06": "CVE·오타 패키지",
     "BN-04": "다크모드 가독성",
     "GR-01": "카톡·SNS OG",
     "GR-02": "검색 색인·404",
@@ -255,194 +274,274 @@ def _score_to_top_percent(score: int) -> int:
     return 99
 
 
+REPO_SEC_CODES = {"LK-07", "LK-08", "LK-09", "LK-10", "LK-11", "GH-01", "GH-06"}
+
+# 29 core check codes (+ 5 design SL-01..05 = 34 total checks)
+BASE_MAX_RISK: dict[str, int] = {
+    "CR-01": 14, "CR-02": 14, "CR-03": 14, "CR-04": 7, "CR-05": 14,
+    "LK-01": 8, "LK-02": 7, "LK-03": 18, "LK-04": 18, "LK-05": 18,
+    "LK-06": 11, "LK-07": 18, "LK-08": 18, "LK-09": 18, "LK-10": 18, "LK-11": 18,
+    "BN-01": 6, "BN-02": 7, "BN-03": 7, "BN-04": 6,
+    "GR-01": 4, "GR-02": 5, "LG-01": 6,
+    "GH-01": 18, "GH-02": 4, "GH-03": 5, "GH-04": 7, "GH-05": 14, "GH-06": 18,
+}
+
+
+def _base25_deduction(
+    f: CheckFinding, has_auth: bool = False, has_backend: bool = False
+) -> int:
+    """Fine-grained deduction in 25-point pillar units."""
+    if f.severity == "critical":
+        return 18 if f.code in SECURITY_DOA_CODES else 14
+
+    if f.code == "LK-03":
+        return 7 if "단순 공개 노출" in (f.detail or "") else 9
+    if f.code == "LK-06":
+        d = f.detail or ""
+        if "CORS" in d or "인증 쿠키" in d:
+            return 11
+        if has_auth:
+            return 10
+        if has_backend:
+            return 8
+        if "HSTS" in d and d.count("누락") == 1:
+            return 2
+        return 4
+    if f.code == "LK-01":
+        m = re.search(r"(\d+)회", f.metric or f.detail or "")
+        return 8 if (m and int(m.group(1)) >= 5) else 5
+    if f.code in ("LK-10", "GH-05", "GH-06"):
+        return 8
+    if f.code in ("CR-04", "LK-08", "GH-04"):
+        return 7
+    if f.code == "BN-02":
+        m = re.search(r"(\d+)%", f.metric or f.detail or "")
+        return 7 if (m and int(m.group(1)) >= 50) else 5
+    if f.code in ("BN-03", "LK-02"):
+        txt = f"{f.metric or ''} {f.detail or ''}"
+        if "심각" in txt or "미렌더링" in txt:
+            return 7
+        if "경미" in txt:
+            return 3
+        return 5
+    if f.code == "BN-01":
+        d = f.detail or ""
+        if "넘침" in d or "이탈" in d:
+            return 6
+        m = re.search(r"(\d+)건", d)
+        return 5 if (m and int(m.group(1)) >= 3) else 3
+    if f.code == "LG-01":
+        return 6
+    if f.code == "BN-04":
+        m = re.search(r"(\d+)곳", f.detail or "")
+        return 6 if (m and int(m.group(1)) >= 5) else 3
+    if f.code == "GR-02":
+        return 3 if "404" in (f.metric or f.detail or "") and "차단" not in (f.detail or "") else 5
+    if f.code == "GR-01":
+        return 4
+    return 5
+
+
 def _score_pillar(
     key: str,
     label: str,
     items: list[CheckFinding],
+    max_score: int,
     has_auth: bool = False,
     has_backend: bool = False,
-) -> PillarScore:
-    """Compute unified 25-point score for one pillar with gentle (-2, max -6) hygiene deduction."""
-    score = 25
-    hygiene_deduct = 0
+) -> tuple[PillarScore, float]:
+    """Compute pillar score using skipped-coverage re-normalization; returns (PillarScore, exact float S_p)."""
+    executed = [f for f in items if (f.status or ("pass" if f.passed else "fail")) in ("pass", "fail")]
+    skipped = [f for f in items if f.status == "skipped"]
+
+    exec_risk = sum(BASE_MAX_RISK.get(f.code, 10) for f in executed)
+    tot_risk = exec_risk + sum(BASE_MAX_RISK.get(f.code, 10) for f in skipped)
+    coverage = (exec_risk / tot_risk) if tot_risk > 0 else 1.0
+
+    d_sum = 0.0
+    hygiene_deduct = 0.0
     has_critical = False
     has_warning = False
     has_hygiene = False
 
-    for f in items:
+    for f in executed:
         if f.passed:
             continue
         if f.axis == "hygiene":
             has_hygiene = True
-            hygiene_deduct = min(6, hygiene_deduct + 2)
+            hygiene_deduct = min(4.0, hygiene_deduct + 1.0)
             continue
         if f.severity == "critical":
             has_critical = True
-            if key == "crash":
-                score -= 12
-            elif key == "leak":
-                score -= 15
-            elif key == "repo":
-                score -= 16
-            else:
-                score -= 12
         elif f.severity == "warning":
             has_warning = True
-            if key == "crash":
-                score -= 6
-            elif key == "leak":
-                if f.code == "LK-06":
-                    score -= 7 if (has_auth or has_backend) else 4
-                else:
-                    score -= 6
-            elif key == "bounce":
-                score -= 8
-            elif key == "repo":
-                score -= 8
+        d_sum += float(_base25_deduction(f, has_auth=has_auth, has_backend=has_backend))
 
-    score = max(0, min(25, score - hygiene_deduct))
+    d_sum += hygiene_deduct
+    if d_sum > 0:
+        r_p = max(0.0, 25.0 - (d_sum / coverage if coverage > 0 else d_sum))
+    else:
+        r_p = 25.0
+
+    exact_sp = r_p * (max_score / 25.0)
+    display_score = max(0, min(max_score, round(exact_sp)))
     tone = "danger" if has_critical else ("warn" if has_warning else ("info" if has_hygiene else "ok"))
-    return PillarScore(key=key, label=label, score=score, max_score=25, tone=tone)
+    return PillarScore(key=key, label=label, score=display_score, max_score=max_score, tone=tone), exact_sp
 
 
 def _compute_pillar_scores(
     modules: ModulesResult,
+    design_score: int,
     has_auth: bool = False,
     has_backend: bool = False,
     scan_mode: str = "quick",
-) -> tuple[list[PillarScore], int]:
-    if scan_mode == "repo":
-        repo_pillar = _score_pillar("repo", "소스·정리", modules.repo, has_auth, has_backend)
-        total_score = round((repo_pillar.score / 25.0) * 100)
-        return [repo_pillar], max(0, min(100, total_score))
+) -> tuple[list[PillarScore], float]:
+    design_tone = "ok" if design_score >= 8 else ("info" if design_score >= 5 else ("warn" if design_score >= 3 else "danger"))
+    design_pillar = PillarScore(key="design", label="디자인·개성", score=design_score, max_score=10, tone=design_tone)
 
-    pillars = [
-        _score_pillar("crash", "안정성", modules.crash, has_auth, has_backend),
-        _score_pillar("leak", "보안", modules.leak, has_auth, has_backend),
-        _score_pillar("bounce", "속도·UX", modules.bounce, has_auth, has_backend),
-    ]
-    if modules.repo:
-        pillars.append(_score_pillar("repo", "소스·정리", modules.repo, has_auth, has_backend))
-        total_score = sum(p.score for p in pillars)
+    if scan_mode == "repo":
+        sec_items = [f for f in modules.repo if f.code in REPO_SEC_CODES]
+        code_items = [f for f in modules.repo if f.code not in REPO_SEC_CODES]
+        p_sec, s_sec = _score_pillar("leak", "보안·시크릿", sec_items, 60, has_auth, has_backend)
+        p_code, s_code = _score_pillar("repo", "코드 품질", code_items, 40, has_auth, has_backend)
+        return [p_sec, p_code], round(s_sec + s_code, 1)
+
+    if modules.repo or scan_mode == "deep":
+        repo_sec = [f for f in modules.repo if f.code in REPO_SEC_CODES]
+        repo_code = [f for f in modules.repo if f.code not in REPO_SEC_CODES]
+        specs = [
+            ("leak", "보안", modules.leak + repo_sec, 30),
+            ("crash", "안정성", modules.crash, 25),
+            ("bounce", "속도·UX", modules.bounce, 20),
+            ("repo", "소스·정리", repo_code, 15),
+        ]
     else:
-        total_score = round((sum(p.score for p in pillars) / 75.0) * 100)
-    return pillars, max(0, min(100, total_score))
+        specs = [
+            ("leak", "보안", modules.leak, 35),
+            ("crash", "안정성", modules.crash, 30),
+            ("bounce", "속도·UX", modules.bounce, 25),
+        ]
+
+    pillars: list[PillarScore] = []
+    exact_sum = float(design_score)
+    for k, lbl, items, w in specs:
+        ps, sp = _score_pillar(k, lbl, items, w, has_auth, has_backend)
+        pillars.append(ps)
+        exact_sum += sp
+    pillars.append(design_pillar)
+    return pillars, round(exact_sum, 1)
 
 
 def _compute_benchmark(
     grade: str,
+    total_score: int,
     site_profile: str,
-    release_warn_count: int,
     applicable_count: int,
-    slop: int,
     has_security_critical: bool,
     auth_wall_detected: bool,
     scan_mode: str,
     hygiene_issue_count: int,
+    coverage_insufficient: bool = False,
 ) -> tuple[str, str]:
-    """Weight-class-capped commercial benchmark comparison (Axis A only)."""
-    if scan_mode == "repo":
-        if grade == "DOA":
-            return (
-                "레포 공개 금지 (시크릿·위험 코드)",
-                "퍼블릭 레포에 시크릿이나 치명 위험 코드가 있어. 당장 키 폐기하고 수정해.",
-            )
-        if grade == "BLEEDING":
-            return (
-                "배포 전 코드 수리 필요",
-                "실서비스에서 터질 만한 코드 위험이 남았어. 1단계 패치부터 복붙해.",
-            )
-        if hygiene_issue_count > 0:
-            return (
-                "코드 기본기 합격 (정리 추천)",
-                "치명적 보안 구멍은 없어! 레포 안쪽 군살만 가볍게 정리하면 깔끔해.",
-            )
-        return (
-            "배포 준비 완료 (코드 합격)",
-            "시크릿 유출도 위험 패턴도 깔끔 통과! 이제 배포해서 URL 검사까지 돌려봐.",
-        )
-
-    if site_profile == "정적·랜딩 앱":
-        if grade == "DOA":
-            return (
-                "로컬 HTML 연습장급",
-                "기능도 없는데 치명 결함부터 터졌어. 배포 전에 바로 막아.",
-            )
-        if grade == "BLEEDING":
-            return (
-                "깨진 노션 공유 링크급",
-                "기능도 적은데 모바일·공유 카드가 삐걱거려. 단톡방 올리기 전에 고쳐.",
-            )
-        if applicable_count <= 8:
-            return (
-                "디지털 명함 · 티저 전단지급",
-                "터질 DB도, 돈 샐 API도 없어서 통과. 아직 '웹서비스'보단 예쁜 인터넷 전단지야.",
-            )
-        return (
-            "노션 · 스플라인 홍보 랜딩급",
-            "홍보용 랜딩치고 모바일·OG까지 칼각이네. 간판은 합격이니 본 기능을 붙여봐.",
-        )
-
-    if site_profile == "데이터·폼 앱":
-        if grade == "DOA":
-            return (
-                "로컬 PC 봉인 권장",
-                "상용 서비스 기본기 미달. 버튼 한 번 잘못 누르면 앱이 뻗거나 털릴 수준이야.",
-            )
-        if grade == "BLEEDING":
-            return (
-                "지인 단톡방 베타급",
-                "핵심은 도는데 실유저 받기엔 경고가 남았어. 1단계 패치부터 복붙해.",
-            )
-        if hygiene_issue_count > 0:
-            return (
-                "타입폼 · 당근 동네홍보급 (내부 정리 권장)",
-                "실서비스 동작·보안은 깔끔 통과! 레포 안쪽 군살만 정리하면 완성.",
-            )
-        return (
-            "타입폼 · 당근 동네홍보급",
-            "광클·입력 폭탄·모바일 속도까지 깔끔 통과! 오늘 바로 홍보 돌려도 될 실전 체급.",
-        )
-
-    # 인증·백엔드 앱 (헤비급)
+    """10-band precision tier evaluation keyed strictly on capped total_score + grade."""
     if grade == "DOA":
-        if has_security_critical:
+        if has_security_critical or total_score <= 24:
             return (
-                "로컬 PC 봉인 권장",
-                "토스·노션 옆은커녕 배포 10분 만에 털릴 상태. 당장 내 컴퓨터로 대피해.",
+                "로컬 PC 봉인 · 긴급 대피",
+                "키·DB·어드민이 열려 있어. 배포 10분 만에 털릴 상태니 당장 막아.",
             )
         return (
-            "로컬 PC 봉인 권장",
-            "상용 서비스 기본기 미달. 버튼 한 번 잘못 누르면 앱이 뻗는 수준이야.",
+            "배포 차단 · 즉사",
+            "버튼 먹통·크래시·중복 결제 위험 확인. 핵심 결함 수정 전 배포 금지.",
         )
-    if grade == "BLEEDING":
-        if release_warn_count >= 3:
+
+    if coverage_insufficient:
+        if total_score >= 70:
             return (
-                "해커톤 발표 3분 컷",
-                "발표 데모는 버티겠는데, 실유저 100명 들어오면 여기저기 삐걱거릴 상태야.",
+                "지인 단톡방 베타급 · B (일부 검문 생략)",
+                "예산 초과로 일부 핵심 검문을 건너뛰어 상용 A·S 등급을 발급할 수 없어.",
+            )
+        if total_score >= 60:
+            return (
+                "클로즈드 테스트급 · C+ (일부 검문 생략)",
+                "예산 초과로 검문 일부가 생략됐고 경고가 남아 있어 재측정·수리가 필요해.",
+            )
+        if total_score >= 50:
+            return (
+                "해커톤 발표 3분 컷 · C (일부 검문 생략)",
+                "검문 일부 생략과 경고 누적으로 실서비스 투입 전 정비가 필요해.",
             )
         return (
-            "지인 단톡방 베타급",
-            "지인 공유까진 OK. 남은 경고 1~2개만 막으면 상용 출시 가능해.",
+            "응급실 직행 · D (일부 검문 생략)",
+            "다수 경고와 미검문 영역이 겹쳐 이대로 열면 장애 위험이 높아.",
         )
-    if auth_wall_detected and scan_mode == "quick":
+
+    if site_profile == "정적·랜딩 앱" and grade == "SPARED" and applicable_count <= 8:
         return (
-            "대문 경비실만 토스급 (내부 미검증)",
+            "디지털 명함 · 티저 전단지급",
+            "터질 DB도, 돈 샐 API도 없어서 통과. 아직 '웹서비스'보단 예쁜 인터넷 전단지야.",
+        )
+
+    if auth_wall_detected and scan_mode == "quick" and grade == "SPARED":
+        return (
+            "대문 경비실만 합격 (내부 미검증)",
             "로비는 완벽한데 로그인 벽 뒤는 못 봤어. GitHub 레포까지 넣어 정밀 검사해봐.",
         )
-    if hygiene_issue_count > 0:
+
+    if scan_mode == "repo" and grade == "SPARED" and total_score >= 90:
+        if total_score >= 96 and hygiene_issue_count == 0:
+            return (
+                "정적 코드 검문 · S (런타임 URL 미검증)",
+                "코드 레벨 시크릿·RLS·구조 모두 깔끔! 배포 URL까지 연결하면 최종 S 인증 가능해.",
+            )
         return (
-            "토스 · 배민 미니앱급 (내부 정리 권장)",
-            "안정성·보안·속도는 상용급 통과! 레포 안쪽 군살만 정리하면 유지보수까지 완벽해.",
+            "정적 코드 검문 · A+ (런타임 URL 미검증)",
+            "실서비스 치명 결함은 없지만 배포 URL 환경(헤더·모바일·속도)은 아직 미검증이야.",
         )
-    if slop >= 50:
+
+    if grade == "SPARED" and total_score >= 96 and hygiene_issue_count == 0:
         return (
-            "상용급 기본기 (AI 향 첨부)",
-            "동작·보안은 상용급 통과! 디자인에서 AI 냄새만 살짝 빼면 완성.",
+            "상용 프로덕션 · S",
+            "흠잡을 데 없다. 안정성·보안·개성까지 완성됐으니 지금 바로 배포해.",
+        )
+    if grade == "SPARED" and total_score >= 90:
+        if hygiene_issue_count > 0:
+            return (
+                "상용 출시 가능 · A+ (정리 권장)",
+                "실서비스 합격. 레포 안쪽 군살만 천천히 정리하면 완벽해.",
+            )
+        return (
+            "상용 출시 가능 · A+",
+            "실전 투입 합격. 기본기가 탄탄해 퍼블릭 출시해도 충분해.",
+        )
+    if total_score >= 85:
+        return (
+            "출시 직전 · A",
+            "거의 끝났다. 남은 경고 1개만 막으면 상용 오픈 가능해.",
+        )
+    if total_score >= 78:
+        return (
+            "오픈 베타급 · B+",
+            "퍼블릭 베타 공개 OK. 실유저 늘기 전에 남은 경고 구멍만 메워.",
+        )
+    if total_score >= 70:
+        return (
+            "지인 단톡방 베타급 · B",
+            "지인 테스트까진 버텨. 외부 홍보 돌리기 전 경고 항목 수리 필요.",
+        )
+    if total_score >= 60:
+        return (
+            "클로즈드 테스트급 · C+",
+            "혼자 쓸 땐 멀쩡해도 유저 50명만 들어오면 여기저기 삐걱거려.",
+        )
+    if total_score >= 50:
+        return (
+            "해커톤 발표 3분 컷 · C",
+            "발표 데모는 버티겠는데 실서비스 열면 바로 이탈·요금 누수 각.",
         )
     return (
-        "토스 · 배민 미니앱급 상용 출시 가능",
-        "토스·노션 부럽지 않은 탄탄한 기본기. 배포 버튼 눌러도 인정.",
+        "응급실 직행 · D",
+        "경고가 너무 많이 쌓였어. 이대로 열면 첫날부터 제보 폭탄이야.",
     )
 
 
@@ -482,6 +581,8 @@ def compute_verdict(
     if failed:
         if failed[0].code == "GH-05" and failed[0].severity == "warning":
             headline = _pick(GH05_WARNING_HEADLINES, seed)
+        elif failed[0].code == "LK-08" and failed[0].severity == "warning":
+            headline = _pick(LK08_LOOP_HEADLINES, seed)
         else:
             pool = HEADLINE_POOL.get(failed[0].code)
             headline = _pick(pool, seed) if pool else HEADLINES[grade]
@@ -522,33 +623,70 @@ def compute_verdict(
         if scan_mode == "repo"
         else ("인증·백엔드 앱" if has_auth else ("데이터·폼 앱" if has_backend else "정적·랜딩 앱"))
     )
-    survival_score = _compute_survival_score(release_findings, grade, has_auth=has_auth, has_backend=has_backend)
-    top_percent = _score_to_top_percent(survival_score)
     has_security_critical = any(
         not f.passed and f.severity == "critical" and f.code in SECURITY_DOA_CODES
         for f in release_findings
     )
-    release_warn_count = sum(1 for f in release_findings if not f.passed and f.severity == "warning")
+    design_score = extract_design_score(modules.slop, slop)
+    pillar_scores, s_raw = _compute_pillar_scores(
+        modules, design_score=design_score, has_auth=has_auth, has_backend=has_backend, scan_mode=scan_mode
+    )
+
+    core_items = [
+        f for f in all_findings
+        if (f.status or ("pass" if f.passed else "fail")) in ("pass", "fail", "skipped")
+    ]
+    exec_risk_all = sum(
+        BASE_MAX_RISK.get(f.code, 10)
+        for f in core_items
+        if (f.status or ("pass" if f.passed else "fail")) in ("pass", "fail")
+    )
+    tot_risk_all = sum(BASE_MAX_RISK.get(f.code, 10) for f in core_items)
+    c_total = (exec_risk_all / tot_risk_all) if tot_risk_all > 0 else 1.0
+
+    stage3_map = {f.code: f for f in modules.crash if f.code in ("CR-01", "CR-02", "CR-05")}
+    all_stage3_skipped = len(stage3_map) == 3 and all(f.status == "skipped" for f in stage3_map.values())
+    coverage_insufficient = (scan_mode != "repo") and (c_total < 0.80 or all_stage3_skipped)
+
+    # 7-level Ceiling Cap Priority Chain (strictest cap always wins via min)
+    s_clamped = s_raw
+    if grade != "DOA" and s_clamped <= 39.0:
+        s_clamped = 40.0  # Priority 3: multiple warnings without critical never drop into CRASH-DOA (<40)
+
+    cap = 100
+    if has_security_critical:
+        cap = min(cap, 24)  # Priority 1: LEAK critical or GH-01
+    elif grade == "DOA":
+        cap = min(cap, 39)  # Priority 2: CRASH / non-security DOA critical
+
+    if coverage_insufficient:
+        cap = min(cap, 77)  # Priority 4: <80% budget coverage or Stage 3 skipped
+    if grade == "BLEEDING":
+        cap = min(cap, 89)  # Priority 5: any release warning
+    if hygiene_issue_count >= 1:
+        cap = min(cap, 95)  # Priority 6: hygiene issue cannot enter S tier (>=96)
+
+    total_score = max(0, min(cap, int(math.floor(min(s_clamped, float(cap)) + 0.5))))
+
+    survival_score = total_score
+    top_percent = _score_to_top_percent(total_score)
     benchmark_tier, benchmark_comment = _compute_benchmark(
         grade=grade,
+        total_score=total_score,
         site_profile=site_profile,
-        release_warn_count=release_warn_count,
         applicable_count=applicable_count,
-        slop=slop,
         has_security_critical=has_security_critical,
         auth_wall_detected=auth_wall_detected,
         scan_mode=scan_mode,
         hygiene_issue_count=hygiene_issue_count,
-    )
-
-    pillar_scores, total_score = _compute_pillar_scores(
-        modules, has_auth=has_auth, has_backend=has_backend, scan_mode=scan_mode
+        coverage_insufficient=coverage_insufficient,
     )
 
     return Verdict(
         grade=grade,
         headline=headline,
         slop_score=slop,
+        design_score=design_score,
         survival_score=survival_score,
         top_percent=top_percent,
         total_score=total_score,

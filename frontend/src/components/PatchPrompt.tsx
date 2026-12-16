@@ -4,10 +4,20 @@ import type { CheckFinding, HeroTurn } from '../types/scan'
 interface PatchPromptProps {
   heroTurn: HeroTurn
   slopItems?: CheckFinding[]
+  onRescanAfterFix?: () => void
+  canRescan?: boolean
+  isPublicMasked?: boolean
 }
 
-export function PatchPrompt({ heroTurn, slopItems = [] }: PatchPromptProps) {
+export function PatchPrompt({
+  heroTurn,
+  slopItems = [],
+  onRescanAfterFix,
+  canRescan = false,
+  isPublicMasked = false,
+}: PatchPromptProps) {
   const [copied, setCopied] = useState(false)
+  const [hasCopiedOnce, setHasCopiedOnce] = useState(false)
   const [copiedCleanup, setCopiedCleanup] = useState(false)
   const [includeSlop, setIncludeSlop] = useState(false)
 
@@ -23,6 +33,7 @@ export function PatchPrompt({ heroTurn, slopItems = [] }: PatchPromptProps) {
     try {
       await navigator.clipboard.writeText(effectivePrompt)
       setCopied(true)
+      setHasCopiedOnce(true)
       window.setTimeout(() => setCopied(false), 1800)
     } catch {
       setCopied(false)
@@ -65,6 +76,12 @@ export function PatchPrompt({ heroTurn, slopItems = [] }: PatchPromptProps) {
         ))}
       </ul>
 
+      {isPublicMasked && (
+        <p className="font-body text-xs text-on-surface-muted bg-card border border-hairline rounded-xs px-4 py-2.5 keep-all">
+          공개 공유 링크 — 보안상 민감 증거·상세 경로가 자동 마스킹되었습니다.
+        </p>
+      )}
+
       <div className="w-full bg-code-surface border border-hairline rounded-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-4 bg-card">
           <span className="font-body text-sm text-on-surface-muted keep-all">
@@ -94,6 +111,20 @@ export function PatchPrompt({ heroTurn, slopItems = [] }: PatchPromptProps) {
         <pre className="p-4 font-mono text-[13px] text-on-surface overflow-x-auto leading-relaxed whitespace-pre-wrap">
           {effectivePrompt}
         </pre>
+        {hasCopiedOnce && canRescan && onRescanAfterFix && (
+          <div className="px-4 py-3 border-t border-hairline bg-card flex flex-wrap items-center justify-between gap-3">
+            <span className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
+              수정 완료했으면 캐시 무시하고 바로 재검문해봐.
+            </span>
+            <button
+              type="button"
+              onClick={onRescanAfterFix}
+              className="min-h-[36px] px-4 py-1.5 rounded-xs border border-success/60 bg-success/10 text-success font-headline text-xs sm:text-sm font-bold hover:bg-success hover:text-surface transition-colors cursor-pointer shrink-0 keep-all"
+            >
+              수리 완료! 바로 재검문
+            </button>
+          </div>
+        )}
       </div>
 
       {heroTurn.cleanup_fix_prompt && (

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { WasteCalculator } from './WasteCalculator'
 import type { CheckFinding, ModulesResult, ScanResponse } from '../types/scan'
 
 interface ModuleTabsProps {
@@ -35,6 +36,8 @@ const VIBE_WHY: Record<string, string> = {
   'GR-01': '카톡·디스코드·X에 링크를 올렸을 때 썸네일 이미지가 안 뜨거나 용량이 너무 커서 깨져.',
   'GR-02': '검색엔진 봇(구글/네이버)이 아예 못 들어오게 막혀 있거나 없는 페이지가 200 OK로 떠.',
   'LG-01': '개인정보를 입력받는데 개인정보처리방침 링크가 없거나 마케팅 동의를 필수로 강제하고 있어.',
+  'LK-11': 'Next.js "use server" 변경 액션에 로그인·세션 검증이 빠져 외부 요청 한 번으로 DB가 바뀔 수 있어.',
+  'GH-06': '의존성 패키지에 알려진 치명 CVE 취약점이나 오타 악성(Typosquatting) 패키지가 포함돼 있어.',
 }
 
 interface BadgeStyle {
@@ -216,7 +219,20 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
     .sort((a, b) => (a.severity === 'critical' ? 0 : 1) - (b.severity === 'critical' ? 0 : 1))
   const hygieneItems = coreItems.filter((i) => !i.passed && i.axis === 'hygiene')
   const passedOrNeutralItems = coreItems.filter((i) => i.passed)
-  const filledSegments = Math.round((slopScore / 100) * 10)
+  const designScore =
+    typeof result.verdict?.design_score === 'number'
+      ? result.verdict.design_score
+      : Math.max(0, Math.min(10, Math.round(10 - slopScore / 10)))
+  const filledSegments = designScore
+  const waste = result.verdict?.estimated_waste_per_1k_visitors
+  const showWasteCalc =
+    Boolean(waste) &&
+    ((waste?.extra_api_calls ?? 0) > 0 ||
+      (waste?.wasted_bandwidth_gb ?? 0) > 0 ||
+      failedReleaseItems.some((i) => i.code === 'LK-01' || i.code === 'LK-02' || i.code === 'LK-08'))
+  const hasUnlimitedLlmRisk = failedReleaseItems.some(
+    (i) => i.code === 'LK-08' && i.severity === 'critical'
+  )
 
   return (
     <section aria-label="세부 검문 결과" className="w-full flex flex-col gap-6">
@@ -250,6 +266,9 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
                 <FindingRow key={item.code} item={item} isSlop={false} vibePlain onZoom={setZoomShot} />
               ))}
             </div>
+          )}
+          {showWasteCalc && waste && (
+            <WasteCalculator waste={waste} hasUnlimitedLlmRisk={hasUnlimitedLlmRisk} />
           )}
         </div>
 
@@ -288,11 +307,11 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
 
             {result.scan_mode !== 'repo' && (
               <div className="flex items-center gap-3">
-                <div className="hidden sm:flex items-center gap-1" aria-label={`AI 티 지수 ${slopScore}%`}>
+                <div className="hidden sm:flex items-center gap-1" aria-label={`디자인·개성 ${designScore}/10점`}>
                   {Array.from({ length: 10 }).map((_, idx) => (
                     <span
                       key={idx}
-                      className={`w-2.5 h-1 ${idx < filledSegments ? 'bg-on-surface-muted' : 'bg-hairline'}`}
+                      className={`w-2.5 h-1 ${idx < filledSegments ? 'bg-primary' : 'bg-hairline'}`}
                     />
                   ))}
                 </div>
@@ -301,7 +320,9 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
                   onClick={() => setShowSlop((v) => !v)}
                   className="font-body text-xs text-on-surface-muted hover:text-on-surface cursor-pointer keep-all tabular-nums underline underline-offset-4"
                 >
-                  {showSlop ? `AI 티 참고 (${slopScore}%) 접기` : `AI 티 참고 (${slopScore}%) 보기`}
+                  {showSlop
+                    ? `디자인·개성 (${designScore}/10점) 접기`
+                    : `디자인·개성 (${designScore}/10점) 보기`}
                 </button>
               </div>
             )}

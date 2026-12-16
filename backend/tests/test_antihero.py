@@ -445,68 +445,67 @@ def test_survival_score_percentile_and_cr03_og_messages(monkeypatch):
     from backend.engine import mod_crash
     from backend.guards import domain_guard
 
-    # 1. Fixed survival_score + top_percent mapping (AI slop excluded)
+    # 1. Weighted 100-pt scoring + 10-band tiers + safety caps
     spared = compute_verdict(
         ModulesResult(crash=[CheckFinding(code="CR-01", passed=True, severity="critical", title="t", detail="d")]),
-        slop_score=92,
+        slop_score=90,
         extra_api_calls=0,
         wasted_bandwidth_gb=0.0,
+        has_backend=True,
     )
-    assert spared.survival_score == 100
-    assert spared.top_percent == 1
+    assert spared.grade == "SPARED"
+    assert spared.design_score == 1
+    assert spared.total_score == 91
+    assert spared.benchmark_tier == "상용 출시 가능 · A+"
 
-    # CR-03 warn (-14) + BN-03 warn (-14) -> 72점 -> 상위 45%
+    # CR-03 warn + BN-03 warn -> BLEEDING capped <= 89
     warn_two = compute_verdict(
         ModulesResult(
-            crash=[CheckFinding(code="CR-03", passed=False, severity="warning", title="OG", detail="d")],
-            bounce=[CheckFinding(code="BN-03", passed=False, severity="warning", title="FCP", detail="d")],
+            crash=[CheckFinding(code="CR-03", passed=False, severity="warning", title="에셋", detail="d")],
+            bounce=[CheckFinding(code="BN-03", passed=False, severity="warning", title="FCP", detail="FCP 3.4초 · 경미 지연")],
         ),
-        slop_score=15,
+        slop_score=10,
         extra_api_calls=0,
         wasted_bandwidth_gb=0.0,
+        has_backend=True,
     )
     assert warn_two.grade == "BLEEDING"
-    assert warn_two.survival_score == 72
-    assert warn_two.top_percent == 45
-    assert warn_two.site_profile == "정적·랜딩 앱"
+    assert warn_two.total_score <= 89
+    assert warn_two.site_profile == "데이터·폼 앱"
 
-    # LK-06 warning branches by site profile (static -16 vs backend -20 vs auth -26)
-    lk06_mod = ModulesResult(leak=[CheckFinding(code="LK-06", passed=False, severity="warning", title="보안", detail="d")])
+    # LK-06 warning branches by site profile (static < backend < auth penalty on security pillar, capped <= 89)
+    lk06_mod = ModulesResult(leak=[CheckFinding(code="LK-06", passed=False, severity="warning", title="보안", detail="보안 헤더 2종 누락")])
     v_static = compute_verdict(lk06_mod, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, has_auth=False, has_backend=False)
     v_backend = compute_verdict(lk06_mod, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, has_auth=False, has_backend=True)
     v_auth = compute_verdict(lk06_mod, slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, has_auth=True, has_backend=True)
-    assert v_static.survival_score == 84 and v_static.site_profile == "정적·랜딩 앱"
-    assert v_backend.survival_score == 80 and v_backend.site_profile == "데이터·폼 앱"
-    assert v_auth.survival_score == 74 and v_auth.site_profile == "인증·백엔드 앱"
+    assert v_auth.pillar_scores[0].score < v_backend.pillar_scores[0].score < v_static.pillar_scores[0].score
+    assert v_auth.total_score < v_backend.total_score <= 89 and v_static.total_score <= 89
+    assert v_static.site_profile == "정적·랜딩 앱"
+    assert v_backend.site_profile == "데이터·폼 앱"
+    assert v_auth.site_profile == "인증·백엔드 앱"
 
-    # CR-03 OG-only warning briefing should mention 썸네일/공유, not 버튼 먹통
-    hero_og = build_fallback_hero_turn("https://kkiriplug.com", warn_two, ModulesResult(
-        crash=[CheckFinding(code="CR-03", passed=False, severity="warning", title="OG", detail="d")],
-        bounce=[CheckFinding(code="BN-03", passed=False, severity="warning", title="FCP", detail="d")],
-    ))
-    assert "썸네일" in hero_og.briefing_lines[1]
-    assert "버튼 먹통" not in hero_og.briefing_lines[1]
-
-    # Non-security DOA caps survival_score at 38 -> top_percent 83; security critical caps at 30 -> top_percent 89
+    # Non-security DOA caps total_score at 39; security critical caps at 24
     doa_single = compute_verdict(
         ModulesResult(crash=[CheckFinding(code="CR-01", passed=False, severity="critical", title="t", detail="d")]),
         slop_score=0,
         extra_api_calls=0,
         wasted_bandwidth_gb=0.0,
+        has_backend=True,
     )
     assert doa_single.grade == "DOA"
-    assert doa_single.survival_score == 38
-    assert doa_single.top_percent == 83
+    assert doa_single.total_score <= 39
+    assert doa_single.benchmark_tier == "배포 차단 · 즉사"
 
     doa_sec = compute_verdict(
         ModulesResult(leak=[CheckFinding(code="LK-03", passed=False, severity="critical", title="t", detail="d")]),
         slop_score=0,
         extra_api_calls=0,
         wasted_bandwidth_gb=0.0,
+        has_backend=True,
     )
     assert doa_sec.grade == "DOA"
-    assert doa_sec.survival_score == 30
-    assert doa_sec.top_percent == 89
+    assert doa_sec.total_score <= 24
+    assert doa_sec.benchmark_tier == "로컬 PC 봉인 · 긴급 대피"
 
     # 2. _fetch_og_image_ok: DNS failure message vs local IP block vs bigtech CDN allowed
     async def _og_checks():
@@ -717,13 +716,13 @@ def test_repo_static_checks_and_zero_llm_budget(monkeypatch):
     v_hygiene_only = compute_verdict(ModulesResult(repo=[findings["GH-02"], findings["GH-04"]]), slop_score=10, extra_api_calls=0, wasted_bandwidth_gb=0.0, has_auth=True, scan_mode="deep")
     v_release_warn = compute_verdict(ModulesResult(repo=[findings["GH-05"]]), slop_score=10, extra_api_calls=0, wasted_bandwidth_gb=0.0, has_auth=True, scan_mode="deep")
     v_ok = compute_verdict(ModulesResult(repo=clean_findings), slop_score=10, extra_api_calls=0, wasted_bandwidth_gb=0.0, has_auth=True, scan_mode="deep")
-    assert v_doa.grade == "DOA" and v_doa.benchmark_tier == "로컬 PC 봉인 권장"
-    assert v_doa.pillar_scores[-1].score == 9 and v_doa.pillar_scores[-1].max_score == 25
+    assert v_doa.grade == "DOA" and v_doa.benchmark_tier == "로컬 PC 봉인 · 긴급 대피"
+    assert v_doa.total_score <= 24 and len(v_doa.pillar_scores) == 5
     assert v_hygiene_only.grade == "SPARED" and v_hygiene_only.hygiene_issue_count == 2
-    assert "내부 정리 권장" in v_hygiene_only.benchmark_tier
-    assert v_hygiene_only.pillar_scores[-1].score == 21 and v_hygiene_only.total_score == 96
-    assert v_release_warn.grade == "BLEEDING" and v_release_warn.benchmark_tier == "지인 단톡방 베타급"
-    assert v_ok.grade == "SPARED" and "토스" in v_ok.benchmark_tier and v_ok.total_score == 100
+    assert "정리 권장" in v_hygiene_only.benchmark_tier
+    assert v_hygiene_only.pillar_scores[3].max_score == 15 and v_hygiene_only.total_score >= 95
+    assert v_release_warn.grade == "BLEEDING" and v_release_warn.total_score <= 89
+    assert v_ok.grade == "SPARED" and "상용" in v_ok.benchmark_tier and v_ok.total_score == 99
 
     # Zero-LLM guarantee: generate_hero_turn must NOT include modules.repo in Gemini facts JSON
     captured_facts: list[str] = []
@@ -826,7 +825,7 @@ def test_repo_calibrations_referenced_models_cors_and_monster_files():
     stack = extract_repo_tech_stack(snap_ref)
     assert "React 19" in stack and "TypeScript 5.8" in stack and "FastAPI" in stack and "CatBoost" in stack and "Supabase" in stack
 
-    # KKIRI-like scenario: runtime all pass + hygiene fails only -> SPARED + 토스·배민 미니앱급 (내부 정리 권장)
+    # KKIRI-like scenario: runtime all pass + hygiene fails only -> SPARED + 상용 출시 가능 · A+ (정리 권장)
     v_kkiri = compute_verdict(
         ModulesResult(
             crash=[CheckFinding(code="CR-01", passed=True, severity="critical", title="t", detail="d")],
@@ -834,7 +833,7 @@ def test_repo_calibrations_referenced_models_cors_and_monster_files():
             bounce=[CheckFinding(code="BN-01", passed=True, severity="warning", title="t", detail="d")],
             repo=[res_ref["GH-02"], res_ref["GH-05"]],
         ),
-        slop_score=15,
+        slop_score=10,
         extra_api_calls=0,
         wasted_bandwidth_gb=0.0,
         has_auth=True,
@@ -843,9 +842,9 @@ def test_repo_calibrations_referenced_models_cors_and_monster_files():
     )
     assert v_kkiri.grade == "SPARED"
     assert v_kkiri.headline in grader.SPARED_HYGIENE
-    assert "토스" in v_kkiri.benchmark_tier and "내부 정리 권장" in v_kkiri.benchmark_tier
-    assert [p.score for p in v_kkiri.pillar_scores] == [25, 25, 25, 23]
-    assert v_kkiri.total_score == 98
+    assert "상용" in v_kkiri.benchmark_tier and "정리 권장" in v_kkiri.benchmark_tier
+    assert [p.score for p in v_kkiri.pillar_scores] == [30, 25, 20, 14, 9]
+    assert v_kkiri.total_score == 95
 
     fb = build_fallback_hero_turn(
         "https://kkiriplug.com",
@@ -952,10 +951,12 @@ def test_github_only_repo_scan_mode(monkeypatch, tmp_path: Path):
     assert d1["scan_mode"] == "repo"
     assert d1["verdict"]["site_profile"] == "GitHub 소스 분석"
     assert d1["verdict"]["grade"] == "SPARED"
-    assert len(d1["verdict"]["pillar_scores"]) == 1
-    assert d1["verdict"]["pillar_scores"][0]["key"] == "repo"
-    assert d1["verdict"]["pillar_scores"][0]["score"] == 23
-    assert d1["verdict"]["total_score"] == 92
+    assert len(d1["verdict"]["pillar_scores"]) == 2
+    assert [p["key"] for p in d1["verdict"]["pillar_scores"]] == ["leak", "repo"]
+    assert d1["verdict"]["pillar_scores"][0]["score"] == 60
+    assert d1["verdict"]["pillar_scores"][1]["score"] == 38
+    assert d1["verdict"]["total_score"] == 95
+    assert "런타임 URL 미검증" in d1["verdict"]["benchmark_tier"]
     assert "React 19" in d1["detected_stack"]
 
     # Pasting a GitHub repo directly into `url` also auto-routes to repo-only mode
@@ -1352,10 +1353,38 @@ def test_false_positive_fixes_lk08_gr02_gh02():
         repo="real-loop",
         all_paths=[("src/Chat.tsx", 200)],
         text_files={
-            "src/Chat.tsx": "useEffect(() => {\n  fetch('/api/chat');\n});\n",
+            "src/Chat.tsx": "useEffect(() => {\n  fetch('/api/chat').then(r => r.json()).then(setMsgs);\n});\n",
         },
     )
     assert {f.code: f for f in run_repo_checks(real_loop)}["LK-08"].passed is False
+
+    # JSX apostrophe earlier in file, read-only fetch without setState, and ref guard must NOT false-positive LK-08
+    jsx_apostrophe_safe = RepoSnapshot(
+        owner="vibe",
+        repo="jsx-ok",
+        all_paths=[("src/CommunityView.tsx", 500), ("src/AlbumCoverStudio.jsx", 500)],
+        text_files={
+            "src/CommunityView.tsx": (
+                "export function CommunityView() {\n"
+                "  const banner = <p>It's ready for creators!</p>;\n"
+                "  useEffect(() => { fetch('/api/feed').then(r => r.json()).then(setFeed); }, []);\n"
+                "  useEffect(() => { fetch('/api/ping'); });\n"
+                "  return banner;\n"
+                "}\n"
+            ),
+            "src/AlbumCoverStudio.jsx": (
+                "export function AlbumCoverStudio() {\n"
+                "  useEffect(() => {\n"
+                "    if (loadedRef.current) return;\n"
+                "    loadedRef.current = true;\n"
+                "    fetch('/api/studio/presets').then(r => r.json()).then(setPresets);\n"
+                "  });\n"
+                "  return <div>Don't stop</div>;\n"
+                "}\n"
+            ),
+        },
+    )
+    assert {f.code: f for f in run_repo_checks(jsx_apostrophe_safe)}["LK-08"].passed is True
 
     # 2. GR-02: SPA catch-all returning 200 index.html without disallow/noindex -> non-blocking hygiene/info
     spa = FastAPI()
@@ -1404,6 +1433,748 @@ def test_false_positive_fixes_lk08_gr02_gh02():
     finally:
         srv.should_exit = True
         t.join(timeout=2.0)
+
+
+def test_v2_weighted_scoring_slop_and_fair_budgets():
+    import asyncio
+    from playwright.async_api import async_playwright
+    from backend.engine import grader, mod_leak, mod_slop
+    from backend.models import CheckFinding, ModulesResult
+
+    # 1. LK-08 warning uses loop headline, NOT AI key leak headline
+    lk08_warn = CheckFinding(
+        code="LK-08",
+        passed=False,
+        severity="warning",
+        title="무인증 AI 프록시·과금 루프",
+        detail="useEffect 루프 의심",
+    )
+    v_lk08 = compute_verdict(ModulesResult(repo=[lk08_warn]), slop_score=10, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="deep")
+    assert v_lk08.headline in grader.LK08_LOOP_HEADLINES
+    assert "공짜로" not in v_lk08.headline
+
+    # 2. 10-band tier precision across score thresholds
+    v_s = compute_verdict(ModulesResult(), slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, has_backend=True)
+    assert v_s.total_score == 100 and v_s.benchmark_tier == "상용 프로덕션 · S"
+
+    # 3. mod_slop v2: AI template (API badges, subtitles, emojis, purple gradient) vs custom craft (folder tabs + tokens)
+    async def _run():
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True, args=["--no-sandbox"])
+            page = await browser.new_page(viewport={"width": 1280, "height": 800})
+
+            await page.set_content("""
+                <style>
+                    body { font-family: Arial, sans-serif; }
+                    .hero { text-align: center; background: linear-gradient(90deg, rgb(99,102,241), rgb(168,85,247)); }
+                    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+                    .card { border-radius: 24px; border: 1px solid #333; width: 240px; height: 120px; background: #111; }
+                    .pill { height: 28px; display: inline-block; }
+                </style>
+                <div class="hero">
+                    <span class="pill">API 연결됨 ACTIVE</span>
+                    <span class="pill">[PRE-LAUNCH SYSTEM]</span>
+                    <span class="pill">01 / KEY FEATURES</span>
+                    <h1>✨ 차세대 올인원 AI 솔루션 🚀⚡</h1>
+                    <p>지금 무료로 시작하고 10배 빠르게 혁신하는 경험을 만나보세요 🔥💡🎯🎉🌟</p>
+                </div>
+                <div class="grid3">
+                    <div class="card"><span>💎 Fast</span></div>
+                    <div class="card"><span>🤖 Smart</span></div>
+                    <div class="card"><span>✅ Easy</span></div>
+                </div>
+            """)
+            slop_ai, score_ai = await mod_slop.run_slop_checks(page)
+            design_ai = mod_slop.extract_design_score(slop_ai, score_ai)
+            sl04_ai = next(f for f in slop_ai if f.code == "SL-04")
+            assert sl04_ai.passed is False
+            assert design_ai <= 4
+
+            await page.set_content("""
+                <link rel="icon" href="/logo.png" />
+                <style>
+                    :root {
+                        --c1:#080808; --c2:#111; --c3:#fff; --c4:#f5c542;
+                        --c5:#222; --c6:#333; --c7:#444; --c8:#555;
+                    }
+                    body { font-family: "Noto Sans KR", sans-serif; font-size: 16px; word-break: keep-all; }
+                    h1 { font-family: "Space Grotesk", sans-serif; font-size: 42px; }
+                    .folder-tab { border-top-left-radius: 10px; border-bottom-left-radius: 0px; width: 120px; height: 40px; }
+                </style>
+                <div role="tablist" class="folder-tab"><button role="tab">폴더</button></div>
+                <svg width="80" height="80"><rect width="80" height="80"/><circle cx="40" cy="40" r="20"/><path d="M0 0 L80 80"/></svg>
+                <h1>배포 전에 먼저 부숴주는 실전 검문소</h1>
+                <p style="word-break: keep-all;">불필요한 장식 대신 본질만 남긴 개성 있는 작업 화면입니다.</p>
+                <span style="font-variant-numeric: tabular-nums;">95점</span>
+            """)
+            slop_craft, score_craft = await mod_slop.run_slop_checks(page)
+            design_craft = mod_slop.extract_design_score(slop_craft, score_craft)
+            assert design_craft >= 8 and design_craft > design_ai
+
+            # 4. LK-02 site-profile fair budgets: 2.5MB bundle fails 정적·랜딩(2.0MB) but passes 인증·백엔드(6.5MB)
+            dummy_ctx = type("C", (), {
+                "target_url": "https://a.dev/",
+                "api_requests": [],
+                "blocked_write_urls": set(),
+                "responses": [{"url": "https://a.dev/hero.jpg", "resource_type": "image", "size_bytes": 700 * 1024, "status": 200}],
+                "total_bytes": int(2.5 * 1024 * 1024),
+                "js_bundles": [],
+                "inline_scripts": [],
+                "allow_internal_demo": False,
+                "demo_origin": "",
+                "doc_headers": {"x-content-type-options": "nosniff", "x-frame-options": "DENY", "strict-transport-security": "max-age=1"},
+                "same_origin_headers": [],
+                "set_cookie_headers": [],
+            })()
+            leaks_static, _, _ = await mod_leak.run_leak_checks(page, dummy_ctx, site_profile="정적·랜딩 앱")
+            leaks_auth, _, _ = await mod_leak.run_leak_checks(page, dummy_ctx, site_profile="인증·백엔드 앱")
+            lk02_static = next(f for f in leaks_static if f.code == "LK-02")
+            lk02_auth = next(f for f in leaks_auth if f.code == "LK-02")
+            assert lk02_static.passed is False
+            assert lk02_auth.passed is True
+
+            await browser.close()
+
+    asyncio.run(_run())
+
+
+def test_cr01_proper_loading_lock_passes():
+    import asyncio
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse, JSONResponse
+    from backend.engine.browser_runner import ScanPolicy, _run_scan_inner
+
+    mini = FastAPI()
+
+    @mini.get("/")
+    def index():
+        return HTMLResponse("""<!doctype html>
+<html><head><title>Safe Pay</title><meta property="og:title" content="Safe Pay"/><meta property="og:image" content="/ok.png"/></head>
+<body>
+  <form id="f"><input type="number" id="amt" /><button id="pay-btn" type="submit">결제하기</button></form>
+  <div id="status">대기</div>
+  <script>
+    const btn = document.getElementById('pay-btn');
+    document.getElementById('f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (btn.disabled) return;
+      btn.disabled = true;
+      document.getElementById('status').textContent = '처리중...';
+      try {
+        await fetch('/api/pay', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({amount: 1000}) });
+      } finally {
+        btn.disabled = false;
+        document.getElementById('status').textContent = '요청 처리됨';
+      }
+    });
+  </script>
+</body></html>""")
+
+    @mini.get("/ok.png")
+    def ok_png():
+        from io import BytesIO
+        from PIL import Image
+        from fastapi.responses import Response
+        buf = BytesIO()
+        Image.new("RGB", (40, 40), (20, 120, 80)).save(buf, format="PNG")
+        return Response(content=buf.getvalue(), media_type="image/png")
+
+    @mini.post("/api/pay")
+    def real_pay():
+        return JSONResponse({"ok": True})
+
+    port = _free_port()
+    srv = uvicorn.Server(uvicorn.Config(mini, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        with httpx.Client(trust_env=False) as c:
+            for _ in range(30):
+                try:
+                    if c.get(f"{base}/", timeout=0.4).status_code == 200:
+                        break
+                except Exception:
+                    time.sleep(0.05)
+
+        policy = ScanPolicy(mode="local_mcp", allow_private_ip=True, write_mock_delay_ms=1100, max_duration_sec=15.0)
+        modules, verdict, _, intercepted_writes, _, _ = asyncio.run(
+            _run_scan_inner(f"{base}/", allow_internal_demo=True, demo_origin=base, policy=policy)
+        )
+        by_code = {f.code: f for f in modules.crash}
+        assert by_code["CR-01"].passed is True
+        assert by_code["CR-05"].passed is True
+        assert intercepted_writes <= 2  # at most 1 from CR-05 + 1 from CR-01
+    finally:
+        srv.should_exit = True
+        t.join(timeout=2.0)
+
+
+def test_cr01_no_debounce_fails_critical():
+    import asyncio
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse, JSONResponse
+    from backend.engine.browser_runner import ScanPolicy, _run_scan_inner
+
+    mini = FastAPI()
+
+    @mini.get("/")
+    def index():
+        return HTMLResponse("""<!doctype html>
+<html><head><title>Unsafe Pay</title><meta property="og:title" content="Unsafe"/><meta property="og:image" content="/ok.png"/></head>
+<body>
+  <button id="pay-btn" type="button">바로 결제</button>
+  <script>
+    document.getElementById('pay-btn').addEventListener('click', () => {
+      fetch('/api/pay', { method: 'POST', body: '{}' });
+    });
+  </script>
+</body></html>""")
+
+    @mini.post("/api/pay")
+    def pay_ep():
+        return JSONResponse({"ok": True})
+
+    port = _free_port()
+    srv = uvicorn.Server(uvicorn.Config(mini, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        with httpx.Client(trust_env=False) as c:
+            for _ in range(30):
+                try:
+                    if c.get(f"{base}/", timeout=0.4).status_code == 200:
+                        break
+                except Exception:
+                    time.sleep(0.05)
+
+        policy = ScanPolicy(mode="local_mcp", allow_private_ip=True, write_mock_delay_ms=1100, max_duration_sec=15.0)
+        modules, verdict, _, intercepted_writes, _, _ = asyncio.run(
+            _run_scan_inner(f"{base}/", allow_internal_demo=True, demo_origin=base, policy=policy)
+        )
+        cr01 = next(f for f in modules.crash if f.code == "CR-01")
+        assert cr01.passed is False and cr01.severity == "critical"
+        assert intercepted_writes == 5
+        assert verdict.grade == "DOA"
+        assert verdict.total_score <= 39
+        assert verdict.benchmark_tier == "배포 차단 · 즉사"
+    finally:
+        srv.should_exit = True
+        t.join(timeout=2.0)
+
+
+def test_gh01_triggers_24_point_security_cap():
+    v = compute_verdict(
+        ModulesResult(
+            crash=[CheckFinding(code="CR-01", passed=True, severity="critical", title="t", detail="d")],
+            leak=[CheckFinding(code="LK-01", passed=True, severity="warning", title="t", detail="d")],
+            bounce=[CheckFinding(code="BN-01", passed=True, severity="warning", title="t", detail="d")],
+            repo=[
+                CheckFinding(code="GH-01", passed=False, axis="release", severity="critical", title=".env 키 노출", detail="d"),
+            ],
+        ),
+        slop_score=0,
+        extra_api_calls=0,
+        wasted_bandwidth_gb=0.0,
+        has_auth=True,
+        scan_mode="deep",
+    )
+    assert v.grade == "DOA"
+    assert v.total_score <= 24
+    assert v.benchmark_tier == "로컬 PC 봉인 · 긴급 대피"
+
+
+def test_hygiene_cannot_enter_s_tier():
+    v = compute_verdict(
+        ModulesResult(
+            crash=[CheckFinding(code="CR-01", passed=True, severity="critical", title="t", detail="d")],
+            leak=[CheckFinding(code="LK-01", passed=True, severity="warning", title="t", detail="d")],
+            bounce=[CheckFinding(code="BN-01", passed=True, severity="warning", title="t", detail="d")],
+            repo=[
+                CheckFinding(code="GH-02", passed=False, axis="hygiene", severity="info", title="고아 파일", detail="d"),
+            ],
+            slop=[
+                CheckFinding(code="SL-05", passed=True, axis="slop", severity="info", title="개성", detail="10/10", metric="10/10점"),
+            ],
+        ),
+        slop_score=0,
+        extra_api_calls=0,
+        wasted_bandwidth_gb=0.0,
+        has_auth=True,
+        scan_mode="deep",
+    )
+    assert v.grade == "SPARED"
+    assert v.total_score == 95
+    assert v.benchmark_tier == "상용 출시 가능 · A+ (정리 권장)"
+
+
+def test_skipped_budget_cannot_cheat_score():
+    # Overall coverage ~0.65 (< 0.80) even when every executed check passed
+    v = compute_verdict(
+        ModulesResult(
+            crash=[
+                CheckFinding(code="CR-01", passed=True, status="skipped", severity="critical", title="t", detail="d"),
+                CheckFinding(code="CR-02", passed=True, status="skipped", severity="critical", title="t", detail="d"),
+                CheckFinding(code="CR-03", passed=True, status="pass", severity="critical", title="t", detail="d"),
+                CheckFinding(code="CR-04", passed=True, status="pass", severity="warning", title="t", detail="d"),
+                CheckFinding(code="CR-05", passed=True, status="skipped", severity="warning", title="t", detail="d"),
+            ],
+            leak=[
+                CheckFinding(code="LK-01", passed=True, status="pass", severity="warning", title="t", detail="d"),
+                CheckFinding(code="LK-03", passed=True, status="pass", severity="critical", title="t", detail="d"),
+                CheckFinding(code="LK-04", passed=True, status="pass", severity="critical", title="t", detail="d"),
+                CheckFinding(code="LK-05", passed=True, status="pass", severity="critical", title="t", detail="d"),
+            ],
+            bounce=[
+                CheckFinding(code="BN-01", passed=True, status="pass", severity="warning", title="t", detail="d"),
+                CheckFinding(code="BN-03", passed=True, status="skipped", severity="warning", title="t", detail="d"),
+            ],
+            slop=[
+                CheckFinding(code="SL-05", passed=True, axis="slop", severity="info", title="개성", detail="10/10", metric="10/10점"),
+            ],
+        ),
+        slop_score=0,
+        extra_api_calls=0,
+        wasted_bandwidth_gb=0.0,
+        has_backend=True,
+        scan_mode="quick",
+    )
+    assert v.total_score <= 77
+    assert "B" in v.benchmark_tier and "일부 검문 생략" in v.benchmark_tier
+
+
+def test_v2_1_fp_fixes_rsc_spa_admin_sourcemap_and_gh04():
+    import asyncio
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse
+    from backend.engine import mod_leak
+    from backend.engine.mod_repo import RepoSnapshot, run_repo_checks
+
+    # 1. LK-05 Next.js App Router self.__next_f.push RSC secret detection
+    rsc_payload = 'self.__next_f.push([1,"0:{\\"service_role\\":\\"super_live_secret_token_998877\\"}"])'
+    f_rsc = mod_leak.check_lk05_payload_and_sdk(
+        [{"url": "https://app.dev/ (inline)", "text": rsc_payload}],
+        "",
+        "https://app.dev/",
+    )
+    assert f_rsc.passed is False and f_rsc.severity == "critical" and "self.__next_f" in f_rsc.detail
+
+    # 2. GH-04: client hardcoded fetch('http://localhost:8000/api') -> release warning
+    gh04_snap = RepoSnapshot(
+        owner="vibe",
+        repo="gh04-client",
+        all_paths=[("src/Pay.tsx", 200)],
+        text_files={
+            "src/Pay.tsx": "export async function go(){ return fetch('http://localhost:8000/api/pay'); }\n",
+        },
+    )
+    res_gh04 = {f.code: f for f in run_repo_checks(gh04_snap)}
+    assert res_gh04["GH-04"].passed is False and res_gh04["GH-04"].axis == "release" and res_gh04["GH-04"].severity == "warning"
+
+    # 3. LK-09: /admin returning identical SPA empty shell passes cleanly
+    spa = FastAPI()
+    shell_html = '<!doctype html><html><head><script src="/assets/index-abc.js"></script></head><body><div id="root"></div><div>Admin Dashboard</div></body></html>'
+
+    @spa.get("/admin")
+    def admin_spa():
+        return HTMLResponse(shell_html + "<!-- admin route -->" * 20)
+
+    port = _free_port()
+    srv = uvicorn.Server(uvicorn.Config(spa, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        with httpx.Client(trust_env=False) as c:
+            for _ in range(30):
+                try:
+                    if c.get(f"{base}/admin", timeout=0.4).status_code == 200:
+                        break
+                except Exception:
+                    time.sleep(0.05)
+
+        ctx_spa = type("C", (), {
+            "target_url": f"{base}/",
+            "policy": type("P", (), {"allow_private_ip": True})(),
+            "allow_internal_demo": False,
+            "js_bundles": [{"url": f"{base}/assets/index-abc.js", "text": "const r = '/admin';"}],
+            "inline_scripts": [],
+            "root_html": shell_html,
+            "responses": [{"resource_type": "document", "size_bytes": len(shell_html)}],
+        })()
+        f_lk09 = asyncio.run(mod_leak.check_lk09_hidden_admin(ctx_spa))
+        assert f_lk09.passed is True
+    finally:
+        srv.should_exit = True
+        t.join(timeout=2.0)
+
+
+def test_ws_selective_block_and_runtime_lk07_pii():
+    from backend.engine import mod_leak
+    from backend.engine.mod_repo import RepoSnapshot, run_repo_checks
+
+    # 1. Runtime passive PII array leak in Supabase JSON -> LK-07 critical
+    ctx_leak = type("C", (), {
+        "baas_json_bodies": [{
+            "url": "https://abc.supabase.co/rest/v1/profiles?select=*",
+            "status": 200,
+            "text": '[{"id":1,"email":"alice@example.com","billing_key":"bk_111"},{"id":2,"email":"bob@example.com","billing_key":"bk_222"}]',
+        }],
+    })()
+    f_pii = mod_leak.check_lk07_runtime_baas_pii(ctx_leak)
+    assert f_pii.passed is False and f_pii.severity == "critical" and f_pii.status == "fail"
+
+    # 2. Public non-PII JSON or single contact record passes cleanly
+    ctx_ok = type("C", (), {
+        "baas_json_bodies": [{
+            "url": "https://abc.supabase.co/rest/v1/posts?select=*",
+            "status": 200,
+            "text": '[{"id":1,"title":"Hello","email":"support@site.dev"},{"id":2,"title":"World","email":"support@site.dev"}]',
+        }],
+    })()
+    f_ok = mod_leak.check_lk07_runtime_baas_pii(ctx_ok)
+    assert f_ok.passed is True and f_ok.status == "pass"
+
+    # 3. SQL user_metadata / raw_user_meta_data in RLS CREATE POLICY -> LK-07 critical
+    sql_snap = RepoSnapshot(
+        owner="vibe",
+        repo="rls-meta",
+        all_paths=[("supabase/migrations/001.sql", 200)],
+        text_files={
+            "supabase/migrations/001.sql": (
+                "CREATE TABLE public.orders (id uuid primary key, role text);\n"
+                "ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;\n"
+                "CREATE POLICY \"adm\" ON public.orders FOR ALL USING ((auth.jwt() -> 'user_metadata' ->> 'role') = 'admin');\n"
+            )
+        },
+    )
+    res = {f.code: f for f in run_repo_checks(sql_snap)}
+    assert res["LK-07"].passed is False and "user_metadata" in res["LK-07"].detail
+
+
+def test_lk11_nextjs_server_action_auth():
+    from backend.engine.grader import compute_verdict
+    from backend.engine.mod_repo import RepoSnapshot, run_repo_checks
+    from backend.models import ModulesResult
+
+    bad_snap = RepoSnapshot(
+        owner="vibe",
+        repo="sa-unauth",
+        all_paths=[("app/actions.ts", 200)],
+        text_files={
+            "app/actions.ts": (
+                "'use server'\n"
+                "export async function updatePrice(id: string, price: number) {\n"
+                "  await db.from('items').update({ price }).eq('id', id);\n"
+                "}\n"
+            )
+        },
+    )
+    res_bad = {f.code: f for f in run_repo_checks(bad_snap)}
+    assert res_bad["LK-11"].passed is False and res_bad["LK-11"].severity == "critical"
+
+    verdict = compute_verdict(ModulesResult(repo=[res_bad["LK-11"]]), slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="repo")
+    assert verdict.grade == "DOA" and verdict.total_score <= 24
+
+    good_snap = RepoSnapshot(
+        owner="vibe",
+        repo="sa-auth",
+        all_paths=[("app/actions.ts", 200)],
+        text_files={
+            "app/actions.ts": (
+                "'use server'\n"
+                "export async function updatePrice(id: string, price: number) {\n"
+                "  const { data: { user } } = await supabase.auth.getUser();\n"
+                "  if (!user) throw new Error('Unauthorized');\n"
+                "  await db.from('items').update({ price }).eq('id', id);\n"
+                "}\n"
+            )
+        },
+    )
+    res_good = {f.code: f for f in run_repo_checks(good_snap)}
+    assert res_good["LK-11"].passed is True and res_good["LK-11"].status == "pass"
+
+
+def test_gh06_cve_and_typosquat_matching():
+    from backend.engine.grader import compute_verdict
+    from backend.engine.mod_repo import RepoSnapshot, run_repo_checks
+    from backend.models import ModulesResult
+
+    vuln_snap = RepoSnapshot(
+        owner="vibe",
+        repo="vuln-next",
+        all_paths=[("package.json", 200)],
+        text_files={"package.json": '{"dependencies":{"next":"^14.2.20","react":"^18.3.1"}}'},
+    )
+    res_vuln = {f.code: f for f in run_repo_checks(vuln_snap)}
+    assert res_vuln["GH-06"].passed is False and res_vuln["GH-06"].severity == "critical"
+    assert "CVE-2025-29927" in res_vuln["GH-06"].detail
+    verdict = compute_verdict(ModulesResult(repo=[res_vuln["GH-06"]]), slop_score=0, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="repo")
+    assert verdict.total_score <= 24
+
+    safe_snap = RepoSnapshot(
+        owner="vibe",
+        repo="safe-next",
+        all_paths=[("package.json", 200)],
+        text_files={"package.json": '{"dependencies":{"next":"14.2.28","react":"^18.3.1"}}'},
+    )
+    res_safe = {f.code: f for f in run_repo_checks(safe_snap)}
+    assert res_safe["GH-06"].passed is True and res_safe["GH-06"].status == "pass"
+
+    typo_snap = RepoSnapshot(
+        owner="vibe",
+        repo="typo-pkg",
+        all_paths=[("package.json", 120), ("requirements.txt", 80)],
+        text_files={
+            "package.json": '{"dependencies":{"crossenv":"1.0.0"}}',
+            "requirements.txt": "reqeusts==2.31.0\n",
+        },
+    )
+    res_typo = {f.code: f for f in run_repo_checks(typo_snap)}
+    assert res_typo["GH-06"].passed is False and res_typo["GH-06"].severity == "critical"
+    assert "TYPOSQUAT" in res_typo["GH-06"].detail
+
+
+def test_github_trees_etag_and_raw_fetch(monkeypatch):
+    import asyncio
+    from backend.engine import mod_repo
+
+    mod_repo._META_ETAG_CACHE.clear()
+    mod_repo._TREE_ETAG_CACHE.clear()
+    calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        inm = request.headers.get("if-none-match", "")
+        calls.append((url, inm))
+        if url == "https://api.github.com/repos/kkiri/demo-tree":
+            if inm == '"m1"':
+                return httpx.Response(304, headers={"ETag": '"m1"'})
+            return httpx.Response(200, headers={"ETag": '"m1"'}, json={"default_branch": "main", "homepage": "https://demo.dev"})
+        if url == "https://api.github.com/repos/kkiri/demo-tree/git/trees/main?recursive=1":
+            if inm == '"t1"':
+                return httpx.Response(304, headers={"ETag": '"t1"'})
+            return httpx.Response(
+                200,
+                headers={"ETag": '"t1"'},
+                json={
+                    "truncated": False,
+                    "tree": [
+                        {"path": "package.json", "type": "blob", "size": 45},
+                        {"path": "src/App.tsx", "type": "blob", "size": 32},
+                        {"path": "models/prod.cbm", "type": "blob", "size": 9_000_000},
+                    ],
+                },
+            )
+        if url == "https://raw.githubusercontent.com/kkiri/demo-tree/main/package.json":
+            return httpx.Response(200, text='{"name":"demo-tree","dependencies":{}}')
+        if url == "https://raw.githubusercontent.com/kkiri/demo-tree/main/src/App.tsx":
+            return httpx.Response(200, text="export default function App(){return null;}")
+        return httpx.Response(404)
+
+    real_async_client = httpx.AsyncClient
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(
+        mod_repo.httpx,
+        "AsyncClient",
+        lambda **kw: real_async_client(transport=transport, headers=kw.get("headers")),
+    )
+
+    snap1 = asyncio.run(mod_repo.fetch_repo_snapshot("kkiri", "demo-tree"))
+    assert ("models/prod.cbm", 9_000_000) in snap1.all_paths
+    assert "models/prod.cbm" not in snap1.text_files
+    assert "src/App.tsx" in snap1.text_files
+    assert all("tarball" not in u for u, _ in calls)
+    assert all("prod.cbm" not in u for u, _ in calls)
+
+    # Second call sends If-None-Match and handles 304 without quota hit
+    calls.clear()
+    snap2 = asyncio.run(mod_repo.fetch_repo_snapshot("kkiri", "demo-tree"))
+    assert "src/App.tsx" in snap2.text_files
+    assert any(u.endswith("git/trees/main?recursive=1") and inm == '"t1"' for u, inm in calls)
+
+
+def test_sl05_svg_complex_threshold_and_dropin_snippets():
+    import asyncio
+    from playwright.async_api import async_playwright
+    from backend.engine import mod_slop
+    from backend.models import CheckFinding, ModulesResult, Verdict
+    from backend.reporter.hero_patch import build_fallback_hero_turn
+
+    async def _run_svg():
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True, args=["--no-sandbox"])
+            page = await browser.new_page(viewport={"width": 1280, "height": 800})
+            try:
+                await page.set_content("""
+                    <svg width="64" height="64"><path d="M0 0"/><circle cx="10" cy="10" r="5"/><rect width="10" height="10"/></svg>
+                    <p>단순 아이콘</p>
+                """)
+                s1, _ = await mod_slop.run_slop_checks(page)
+                assert "커스텀 일러스트" not in next(f for f in s1 if f.code == "SL-05").detail
+
+                await page.set_content("""
+                    <svg width="120" height="120"><g><path d="M1 1"/><path d="M2 2"/><path d="M3 3"/><path d="M4 4"/><circle cx="5" cy="5" r="2"/><rect width="4" height="4"/><polygon points="0,0 5,5 10,0"/></g></svg>
+                    <p>복합 아트워크</p>
+                """)
+                s2, _ = await mod_slop.run_slop_checks(page)
+                assert "커스텀 일러스트" in next(f for f in s2 if f.code == "SL-05").detail
+            finally:
+                await browser.close()
+
+    asyncio.run(_run_svg())
+
+    mods = ModulesResult(
+        leak=[
+            CheckFinding(code="LK-06", passed=False, severity="warning", title="보안 헤더 누락", detail="X-Frame-Options 누락"),
+            CheckFinding(code="LK-07", passed=False, severity="critical", title="RLS 누락", detail="RLS 누락"),
+        ],
+        repo=[
+            CheckFinding(code="LK-11", passed=False, severity="critical", title="Server Action 인증", detail="무인증"),
+        ],
+    )
+    from backend.engine.grader import compute_verdict
+    verdict = compute_verdict(mods, slop_score=10, extra_api_calls=0, wasted_bandwidth_gb=0.0, scan_mode="deep")
+    turn = build_fallback_hero_turn("https://app.dev", verdict, mods, detected_stack=["Next.js", "Supabase"])
+    assert "next.config.ts 보안 헤더" in turn.agent_fix_prompt
+    assert "Supabase RLS 정책" in turn.agent_fix_prompt
+    assert "Next.js 'use server' 액션 세션 가드" in turn.agent_fix_prompt
+
+
+def test_gr01_demoted_to_hygiene_no_headline_hijack():
+    import asyncio
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse
+    from backend.engine import grader, mod_growth
+    from backend.models import ModulesResult
+
+    mini = FastAPI()
+
+    @mini.get("/")
+    def no_og():
+        return HTMLResponse("<html><head><title>Hi</title></head><body>Ok</body></html>")
+
+    port = _free_port()
+    srv = uvicorn.Server(uvicorn.Config(mini, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        with httpx.Client(trust_env=False) as c:
+            for _ in range(30):
+                try:
+                    if c.get(f"{base}/", timeout=0.3).status_code == 200:
+                        break
+                except Exception:
+                    time.sleep(0.05)
+        gr01, _ = asyncio.run(mod_growth.check_gr01_raw_og(base, allow_internal_demo=True, demo_origin=base))
+        assert gr01.passed is False
+        assert gr01.axis == "hygiene"
+        assert gr01.severity == "info"
+
+        verdict = grader.compute_verdict(
+            ModulesResult(bounce=[gr01]),
+            slop_score=0,
+            extra_api_calls=0,
+            wasted_bandwidth_gb=0.0,
+            seed="gr01-hygiene",
+            scan_mode="quick",
+        )
+        assert verdict.grade == "SPARED"
+        assert 90 <= verdict.total_score <= 95
+        assert verdict.headline in grader.SPARED_HYGIENE
+        assert verdict.headline not in grader.HEADLINE_POOL["GR-01"]
+    finally:
+        srv.should_exit = True
+        t.join(timeout=2.0)
+
+
+def test_owner_token_masking_and_before_after_og(monkeypatch, tmp_path):
+    import asyncio
+    import json
+    import backend.main as main_mod
+    from backend.engine import mod_repo
+    from backend.guards.rate_cache import RateCacheStore
+
+    store = RateCacheStore(db_path=str(tmp_path / "b1_owner.db"))
+    monkeypatch.setattr(main_mod, "rate_cache", store)
+
+    secret_val = "sk-proj-owneronly99999999999999999"
+    bad_snap = mod_repo.RepoSnapshot(
+        owner="owner",
+        repo="b1demo",
+        all_paths=[("package.json", 120), (".env", 60), ("src/app.ts", 140)],
+        text_files={
+            "package.json": json.dumps({"dependencies": {"react": "^19.0.0"}}),
+            ".env": f"OPENAI_API_KEY={secret_val}\n",
+            "src/app.ts": f'export const k = "{secret_val}";\n',
+        },
+    )
+    good_snap = mod_repo.RepoSnapshot(
+        owner="owner",
+        repo="b1demo",
+        all_paths=[("package.json", 120), (".gitignore", 30), ("src/app.ts", 100)],
+        text_files={
+            "package.json": json.dumps({"dependencies": {"react": "^19.0.0"}}),
+            ".gitignore": ".env\n",
+            "src/app.ts": "export const ok = 1;\n",
+        },
+    )
+    state = {"snap": bad_snap}
+
+    async def _fake_fetch(owner: str, repo: str):
+        return state["snap"]
+
+    monkeypatch.setattr(mod_repo, "fetch_repo_snapshot", _fake_fetch)
+
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://antihero.local") as client:
+            r1 = await client.post("/api/scan", json={"url": "", "github_url": "https://github.com/owner/b1demo"})
+            d1 = r1.json()
+            assert r1.status_code == 200
+            scan_id = d1["scan_id"]
+            token = d1["owner_token"]
+            assert token and len(token) >= 16
+            assert d1["is_public_masked"] is False
+
+            # Public view without owner_token -> masked prompt & evidence
+            pub = (await client.get(f"/api/reports/{scan_id}")).json()
+            assert pub["is_public_masked"] is True
+            assert pub["owner_token"] is None
+            assert secret_val not in json.dumps(pub, ensure_ascii=False)
+            assert "공개 공유 링크에서는 보안상" in pub["hero_turn"]["agent_fix_prompt"]
+            gh01_pub = next(f for f in pub["modules"]["repo"] if f["code"] == "GH-01")
+            assert "마스킹" in gh01_pub["evidence_selector"]
+
+            # Owner view with X-Owner-Token -> unmasked evidence & original fix prompt
+            own = (await client.get(f"/api/reports/{scan_id}", headers={"X-Owner-Token": token})).json()
+            assert own["is_public_masked"] is False
+            assert own["owner_token"] is None
+            assert "Anti-Hero 1단계" in own["hero_turn"]["agent_fix_prompt"]
+            gh01_own = next(f for f in own["modules"]["repo"] if f["code"] == "GH-01")
+            assert "마스킹" not in (gh01_own["evidence_selector"] or "")
+
+            # Rescan with fixed repo -> fixed_critical_count >= 1 & compact Before->After OG PNG
+            state["snap"] = good_snap
+            r2 = await client.post(
+                "/api/scan",
+                json={"url": "", "github_url": "https://github.com/owner/b1demo", "force": True, "prev_scan_id": scan_id},
+            )
+            d2 = r2.json()
+            assert d2["before_after"] is not None
+            assert d2["before_after"]["score_delta"] > 0
+            assert d2["before_after"]["fixed_critical_count"] >= 1
+
+            og2 = await client.get(f"/api/og/{d2['scan_id']}.png")
+            assert og2.status_code == 200
+            assert og2.content[:4] == b"\x89PNG"
+            assert len(og2.content) < 300_000
+
+    asyncio.run(_run())
+
+
 
 
 

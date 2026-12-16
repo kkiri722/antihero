@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import os
@@ -6,10 +7,11 @@ import re
 import tarfile
 from dataclasses import dataclass, field
 from typing import Optional
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
+from backend.engine import cve_catalog
 from backend.models import CheckFinding
 
 REPO_MISMATCH_MSG = (
@@ -24,8 +26,13 @@ INVALID_GITHUB_URL_MSG = (
 MAX_TARBALL_BYTES = 20 * 1024 * 1024
 MAX_LISTED_PATHS = 3000
 MAX_TEXT_FILES = 350
+MAX_FETCH_TEXT_FILES = 180
 MAX_SINGLE_TEXT_BYTES = 200 * 1024
 MAX_TOTAL_TEXT_BYTES = 6 * 1024 * 1024
+
+_ETAG_CACHE_LIMIT = 64
+_META_ETAG_CACHE: dict[tuple[str, str], dict] = {}
+_TREE_ETAG_CACHE: dict[tuple[str, str, str], dict] = {}
 
 _OWNER_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _SKIP_DIR_PARTS = {"node_modules", ".git", "dist", "build", ".next", ".nuxt", ".venv", "venv", "__pycache__"}
@@ -168,73 +175,68 @@ def _mask_secret(raw: str) -> str:
     return f"{raw[:6]}...{raw[-4:]}"
 
 
-async def fetch_repo_snapshot(owner: str, repo: str) -> RepoSnapshot:
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "User-Agent": "anti-hero-scanner/1.0",
-    }
-    token = (os.getenv("GITHUB_TOKEN") or "").strip()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
+_MANIFEST_NAMES = {
+    "package.json", "requirements.txt", "pyproject.toml",
+    "readme.md", "cname", "vercel.json", "netlify.toml",
+    "dockerfile", "docker-compose.yml", "docker-compose.yaml",
+    "procfile", "railway.toml", "makefile", ".gitattributes",
+}
 
-    async with httpx.AsyncClient(headers=headers, follow_redirects=True, trust_env=False) as client:
-        meta_resp = await client.get(f"https://api.github.com/repos/{owner}/{repo}", timeout=5.0)
-        if meta_resp.status_code == 404:
-            raise ValueError("GitHub 레포를 찾을 수 없거나 비공개(Private) 상태야. Public 레포 주소를 확인해줘.")
-        if meta_resp.status_code in (403, 429):
-            raise ValueError("GitHub API 호출 한도를 초과했어. 잠시 후 다시 시도해줘.")
-        if meta_resp.status_code >= 400:
-            raise ValueError(f"GitHub 레포 조회에 실패했어 (HTTP {meta_resp.status_code}).")
 
-        meta = meta_resp.json()
-        default_branch = meta.get("default_branch") or "main"
-        homepage = (meta.get("homepage") or "").strip()
+def _is_priority_manifest(rel_path: str) -> bool:
+    low = rel_path.lower()
+    base = posixpath.basename(low)
+    return (
+        base in _MANIFEST_NAMES
+        or base.startswith(".env")
+        or low.startswith(".github/workflows/")
+    )
 
-        buf = io.BytesIO()
-        async with client.stream(
-            "GET",
-            f"https://api.github.com/repos/{owner}/{repo}/tarball/{default_branch}",
-            timeout=10.0,
-        ) as tar_resp:
-            if tar_resp.status_code >= 400:
-                raise ValueError(f"GitHub 소스 아카이브를 내려받지 못했어 (HTTP {tar_resp.status_code}).")
-            total = 0
-            async for chunk in tar_resp.aiter_bytes(65536):
-                total += len(chunk)
-                if total > MAX_TARBALL_BYTES:
-                    raise ValueError("GitHub 레포 압축 용량이 20MB를 초과해 정적 검사를 중단했어.")
-                buf.write(chunk)
+
+def _can_read_text(rel_path: str, size: int, is_manifest: bool) -> bool:
+    if size <= 0 or size > MAX_SINGLE_TEXT_BYTES:
+        return False
+    if not is_manifest and rel_path.lower().endswith(".json") and size > 80 * 1024:
+        return False
+    return _is_text_candidate(rel_path)
+
+
+def _put_bounded_cache(cache: dict, key, val: dict) -> None:
+    if len(cache) >= _ETAG_CACHE_LIMIT and key not in cache:
+        oldest = next(iter(cache))
+        cache.pop(oldest, None)
+    cache[key] = val
+
+
+async def _fetch_via_tarball(
+    client: httpx.AsyncClient,
+    owner: str,
+    repo: str,
+    default_branch: str,
+    homepage: str,
+) -> RepoSnapshot:
+    buf = io.BytesIO()
+    async with client.stream(
+        "GET",
+        f"https://api.github.com/repos/{owner}/{repo}/tarball/{default_branch}",
+        timeout=10.0,
+    ) as tar_resp:
+        if tar_resp.status_code >= 400:
+            raise ValueError(f"GitHub 소스 아카이브를 내려받지 못했어 (HTTP {tar_resp.status_code}).")
+        total = 0
+        async for chunk in tar_resp.aiter_bytes(65536):
+            total += len(chunk)
+            if total > MAX_TARBALL_BYTES:
+                raise ValueError("GitHub 레포 압축 용량이 20MB를 초과해 정적 검사를 중단했어.")
+            buf.write(chunk)
 
     buf.seek(0)
     all_paths: list[tuple[str, int]] = []
     text_files: dict[str, str] = {}
     total_text_bytes = 0
-    _MANIFEST_NAMES = {
-        "package.json", "requirements.txt", "pyproject.toml",
-        "readme.md", "cname", "vercel.json", "netlify.toml",
-        "dockerfile", "docker-compose.yml", "docker-compose.yaml",
-        "procfile", "railway.toml", "makefile", ".gitattributes",
-    }
-
-    def _is_priority_manifest(rel_path: str) -> bool:
-        low = rel_path.lower()
-        base = posixpath.basename(low)
-        return (
-            base in _MANIFEST_NAMES
-            or base.startswith(".env")
-            or low.startswith(".github/workflows/")
-        )
-
-    def _can_read_text(rel_path: str, size: int, is_manifest: bool) -> bool:
-        if size <= 0 or size > MAX_SINGLE_TEXT_BYTES:
-            return False
-        if not is_manifest and rel_path.lower().endswith(".json") and size > 80 * 1024:
-            return False
-        return _is_text_candidate(rel_path)
 
     with tarfile.open(fileobj=buf, mode="r:gz") as tf:
         members = [m for m in tf if m.isfile()]
-        # Pass 1: record all_paths and load priority manifests first
         for member in members:
             parts = member.name.split("/", 1)
             rel_path = parts[1] if len(parts) > 1 else parts[0]
@@ -255,7 +257,6 @@ async def fetch_repo_snapshot(owner: str, repo: str) -> RepoSnapshot:
                         text_files[rel_path] = raw_bytes.decode("utf-8", errors="replace")
                         total_text_bytes += len(raw_bytes)
 
-        # Pass 2: load remaining source/config text files within remaining budget
         for member in members:
             parts = member.name.split("/", 1)
             rel_path = parts[1] if len(parts) > 1 else parts[0]
@@ -272,6 +273,129 @@ async def fetch_repo_snapshot(owner: str, repo: str) -> RepoSnapshot:
                     if b"\x00" not in raw_bytes[:1024]:
                         text_files[rel_path] = raw_bytes.decode("utf-8", errors="replace")
                         total_text_bytes += len(raw_bytes)
+
+    return RepoSnapshot(
+        owner=owner,
+        repo=repo,
+        homepage=homepage,
+        default_branch=default_branch,
+        all_paths=all_paths,
+        text_files=text_files,
+    )
+
+
+async def fetch_repo_snapshot(owner: str, repo: str) -> RepoSnapshot:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "anti-hero-scanner/1.0",
+    }
+    token = (os.getenv("GITHUB_TOKEN") or "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    meta_key = (owner.lower(), repo.lower())
+    async with httpx.AsyncClient(headers=headers, follow_redirects=True, trust_env=False) as client:
+        cached_meta = _META_ETAG_CACHE.get(meta_key)
+        meta_req_headers = {"If-None-Match": cached_meta["etag"]} if cached_meta and cached_meta.get("etag") else {}
+        meta_resp = await client.get(
+            f"https://api.github.com/repos/{owner}/{repo}",
+            headers=meta_req_headers,
+            timeout=5.0,
+        )
+        if meta_resp.status_code == 304 and cached_meta:
+            default_branch = cached_meta["default_branch"]
+            homepage = cached_meta["homepage"]
+        else:
+            if meta_resp.status_code == 404:
+                raise ValueError("GitHub 레포를 찾을 수 없거나 비공개(Private) 상태야. Public 레포 주소를 확인해줘.")
+            if meta_resp.status_code in (403, 429):
+                raise ValueError("GitHub API 호출 한도를 초과했어. 잠시 후 다시 시도해줘.")
+            if meta_resp.status_code >= 400:
+                raise ValueError(f"GitHub 레포 조회에 실패했어 (HTTP {meta_resp.status_code}).")
+            meta = meta_resp.json()
+            default_branch = meta.get("default_branch") or "main"
+            homepage = (meta.get("homepage") or "").strip()
+            etag = meta_resp.headers.get("etag")
+            if etag:
+                _put_bounded_cache(
+                    _META_ETAG_CACHE,
+                    meta_key,
+                    {"etag": etag, "default_branch": default_branch, "homepage": homepage},
+                )
+
+        tree_key = (owner.lower(), repo.lower(), default_branch)
+        cached_tree = _TREE_ETAG_CACHE.get(tree_key)
+        tree_req_headers = {"If-None-Match": cached_tree["etag"]} if cached_tree and cached_tree.get("etag") else {}
+        tree_resp = await client.get(
+            f"https://api.github.com/repos/{owner}/{repo}/git/trees/{quote(default_branch, safe='/')}?recursive=1",
+            headers=tree_req_headers,
+            timeout=6.0,
+        )
+
+        tree_blobs: Optional[list[tuple[str, int]]] = None
+        if tree_resp.status_code == 304 and cached_tree:
+            tree_blobs = cached_tree["blobs"]
+        elif tree_resp.status_code == 200:
+            tree_data = tree_resp.json()
+            if not tree_data.get("truncated"):
+                tree_blobs = [
+                    (item["path"], int(item.get("size") or 0))
+                    for item in tree_data.get("tree", [])
+                    if item.get("type") == "blob" and item.get("path")
+                ]
+                tree_etag = tree_resp.headers.get("etag")
+                if tree_etag:
+                    _put_bounded_cache(
+                        _TREE_ETAG_CACHE,
+                        tree_key,
+                        {"etag": tree_etag, "blobs": tree_blobs},
+                    )
+        elif tree_resp.status_code in (403, 429):
+            raise ValueError("GitHub API 호출 한도를 초과했어. 잠시 후 다시 시도해줘.")
+
+        if tree_blobs is None:
+            return await _fetch_via_tarball(client, owner, repo, default_branch, homepage)
+
+        all_paths = tree_blobs[:MAX_LISTED_PATHS]
+        candidates: list[tuple[int, int, str, int]] = []
+        for rel_path, size in tree_blobs:
+            is_manifest = _is_priority_manifest(rel_path)
+            if not _can_read_text(rel_path, size, is_manifest):
+                continue
+            tier = 0 if is_manifest else (2 if _is_test_or_doc_path(rel_path) else 1)
+            candidates.append((tier, len(rel_path), rel_path, size))
+        candidates.sort()
+
+        selected: list[str] = []
+        total_bytes = 0
+        for _, _, rel_path, size in candidates:
+            if len(selected) >= MAX_FETCH_TEXT_FILES:
+                break
+            if total_bytes + size > MAX_TOTAL_TEXT_BYTES:
+                continue
+            selected.append(rel_path)
+            total_bytes += size
+
+        sem = asyncio.Semaphore(12)
+        text_files: dict[str, str] = {}
+
+        async def _fetch_raw(rel_path: str) -> None:
+            raw_url = (
+                f"https://raw.githubusercontent.com/{owner}/{repo}/"
+                f"{quote(default_branch, safe='/')}/{quote(rel_path, safe='/')}"
+            )
+            async with sem:
+                try:
+                    resp = await client.get(raw_url, headers={"Accept": "*/*"}, timeout=5.0)
+                    if resp.status_code == 200:
+                        raw_bytes = resp.content
+                        if len(raw_bytes) <= MAX_SINGLE_TEXT_BYTES and b"\x00" not in raw_bytes[:1024]:
+                            text_files[rel_path] = raw_bytes.decode("utf-8", errors="replace")
+                except Exception:
+                    pass
+
+        if selected:
+            await asyncio.gather(*(_fetch_raw(p) for p in selected))
 
     return RepoSnapshot(
         owner=owner,
@@ -655,8 +779,13 @@ def _check_gh03_packages_and_logs(snapshot: RepoSnapshot) -> CheckFinding:
     )
 
 
+_CLIENT_NET_CALL_RE = re.compile(r"\b(?:fetch|axios\.[a-z]+|new\s+WebSocket)\s*\(", re.IGNORECASE)
+_ENV_FALLBACK_RE = re.compile(r"(?:import\.meta\.env|process\.env|\|\||\?\?)")
+
+
 def _check_gh04_prod_remnants(snapshot: RepoSnapshot) -> CheckFinding:
     localhost_hits: list[str] = []
+    client_net_localhost: list[str] = []
     lorem_hits: list[str] = []
     todo_count = 0
     first_selector: Optional[str] = None
@@ -671,6 +800,7 @@ def _check_gh04_prod_remnants(snapshot: RepoSnapshot) -> CheckFinding:
         ext = posixpath.splitext(low_path)[1]
         if ext not in (".ts", ".tsx", ".js", ".jsx", ".py", ".vue", ".svelte", ".html"):
             continue
+        is_client = _is_client_source(path)
         lines = text.splitlines()
         for idx, line in enumerate(lines):
             lineno = idx + 1
@@ -681,25 +811,33 @@ def _check_gh04_prod_remnants(snapshot: RepoSnapshot) -> CheckFinding:
                     c in ctx_window for c in ("allow_origins", "cors_origins", "allowed_origins", "corsmiddleware")
                 )
                 if not is_cors_or_allowed:
-                    localhost_hits.append(f"{path}:{lineno}")
-                    first_selector = first_selector or f"{path}:{lineno}"
+                    loc_str = f"{path}:{lineno}"
+                    if is_client and _CLIENT_NET_CALL_RE.search(line) and not _ENV_FALLBACK_RE.search(line):
+                        client_net_localhost.append(loc_str)
+                    else:
+                        localhost_hits.append(loc_str)
+                    first_selector = first_selector or loc_str
             if "lorem ipsum" in low:
                 lorem_hits.append(f"{path}:{lineno}")
                 first_selector = first_selector or f"{path}:{lineno}"
             todo_count += len(_TODO_RE.findall(line))
 
-    if lorem_hits:
-        parts = [f"Lorem ipsum 더미 {len(lorem_hits)}곳"]
+    if lorem_hits or client_net_localhost:
+        parts = []
+        if client_net_localhost:
+            parts.append(f"클라이언트 요청 `localhost` 하드코딩 {len(client_net_localhost)}곳({', '.join(client_net_localhost[:2])})")
+        if lorem_hits:
+            parts.append(f"Lorem ipsum 더미 {len(lorem_hits)}곳")
         if localhost_hits:
-            parts.append(f"`localhost` 참고 {len(localhost_hits)}곳({', '.join(localhost_hits[:2])})")
+            parts.append(f"기타 `localhost` 참고 {len(localhost_hits)}곳")
         return CheckFinding(
             code="GH-04",
             passed=False,
             axis="release",
             severity="warning",
-            title="프로덕션 더미 텍스트 노출",
+            title="프로덕션 코드 내 localhost·더미 노출",
             detail=" · ".join(parts),
-            metric=f"더미 {len(lorem_hits)}곳",
+            metric=f"로컬/더미 {len(client_net_localhost) + len(lorem_hits)}곳",
             evidence_selector=first_selector,
         )
 
@@ -842,6 +980,10 @@ _SQL_POLICY_OPEN_RE = re.compile(
     r"CREATE\s+POLICY\s+[^\n;]+\bON\s+(?:[a-zA-Z0-9_\"']+\.)?([a-zA-Z0-9_\"']+)[^;]*?\b(?:FOR\s+(ALL|INSERT|UPDATE|DELETE)\b[^;]*)?\bUSING\s*\(\s*true\s*\)",
     re.IGNORECASE | re.DOTALL,
 )
+_SQL_USER_METADATA_POLICY_RE = re.compile(
+    r"CREATE\s+POLICY\b[\s\S]{0,400}?(?:raw_user_meta_data|auth\.jwt\(\)\s*->\s*'user_metadata')",
+    re.IGNORECASE,
+)
 _SENSITIVE_TABLES = {"users", "profiles", "orders", "payments", "messages", "customers", "billing", "tokens", "accounts"}
 
 _LLM_SDK_RE = re.compile(
@@ -856,6 +998,8 @@ _ROUTE_GUARD_RE = re.compile(
 )
 _USE_EFFECT_CALL_RE = re.compile(r"\buseEffect\s*\(")
 _FETCH_CALL_RE = re.compile(r"\bfetch\s*\(")
+_STATE_SETTER_RE = re.compile(r"\b(?:set[A-Z][A-Za-z0-9_]*|dispatch)\b")
+_REF_GUARD_RE = re.compile(r"\b\w*Ref\.current\b|\.current\s*=")
 _STATIC_FETCH_ARG_RE = re.compile(
     r"""^\s*(['"`])((?:/|\.\.?/)(?!/)[^'"`\s?#$]*?\.(?:json|csv|txt|xml|svg|md|wasm)(?:[?#][^'"`]*)?)\1"""
 )
@@ -900,71 +1044,94 @@ def _skip_js_comment_or_string(text: str, i: int) -> int:
     return -1
 
 
+def _line_has_line_comment_before(text: str, pos: int) -> bool:
+    line_start = text.rfind("\n", 0, pos) + 1
+    prefix = text[line_start:pos]
+    in_q: str | None = None
+    k = 0
+    while k < len(prefix) - 1:
+        ch = prefix[k]
+        if in_q:
+            if ch == "\\":
+                k += 2
+                continue
+            if ch == in_q:
+                in_q = None
+        else:
+            if ch in ("'", '"', "`"):
+                in_q = ch
+            elif ch == "/" and prefix[k + 1] == "/":
+                return True
+        k += 1
+    return False
+
+
 def _extract_unbounded_use_effect_bodies(text: str) -> list[str]:
     """Return callback bodies of useEffect(...) calls that truly omit the 2nd deps argument."""
     bodies: list[str] = []
     n = len(text)
-    i = 0
-    while i < n:
-        skipped = _skip_js_comment_or_string(text, i)
-        if skipped != -1:
-            i = skipped
+    for m in _USE_EFFECT_CALL_RE.finditer(text):
+        start = m.start()
+        if start > 0 and text[start - 1] == ".":
             continue
-        if text.startswith("useEffect", i):
-            before_ok = i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")
-            if before_ok:
-                m = _USE_EFFECT_CALL_RE.match(text, i)
-                if m:
-                    j = m.end()
-                    paren_depth = 1
-                    brace_depth = 0
-                    bracket_depth = 0
-                    top_commas = 0
-                    has_second_arg = False
-                    while j < n and paren_depth > 0:
-                        sk = _skip_js_comment_or_string(text, j)
-                        if sk != -1:
-                            if top_commas >= 1 and not text[j:sk].startswith("//") and not text[j:sk].startswith("/*"):
-                                has_second_arg = True
-                            j = sk
-                            continue
-                        ch = text[j]
-                        if ch == "(":
-                            paren_depth += 1
-                        elif ch == ")":
-                            if paren_depth == 1:
-                                break
-                            paren_depth -= 1
-                        elif ch == "{":
-                            brace_depth += 1
-                        elif ch == "}":
-                            brace_depth = max(0, brace_depth - 1)
-                        elif ch == "[":
-                            bracket_depth += 1
-                        elif ch == "]":
-                            bracket_depth = max(0, bracket_depth - 1)
-                        elif ch == "," and paren_depth == 1 and brace_depth == 0 and bracket_depth == 0:
-                            top_commas += 1
-                        elif top_commas >= 1 and not ch.isspace():
-                            has_second_arg = True
-                        j += 1
-                    if paren_depth == 1 and j < n and not has_second_arg:
-                        bodies.append(text[m.end() : j])
-                    i = j + 1
-                    continue
-        i += 1
+        if _line_has_line_comment_before(text, start):
+            continue
+        j = m.end()
+        paren_depth = 1
+        brace_depth = 0
+        bracket_depth = 0
+        top_commas = 0
+        has_second_arg = False
+        while j < n and paren_depth > 0:
+            sk = _skip_js_comment_or_string(text, j)
+            if sk != -1:
+                if top_commas >= 1 and not text[j:sk].startswith("//") and not text[j:sk].startswith("/*"):
+                    has_second_arg = True
+                j = sk
+                continue
+            ch = text[j]
+            if top_commas >= 1 and not ch.isspace() and not (ch == ")" and paren_depth == 1):
+                has_second_arg = True
+            if ch == "(":
+                paren_depth += 1
+            elif ch == ")":
+                if paren_depth == 1:
+                    break
+                paren_depth -= 1
+            elif ch == "{":
+                brace_depth += 1
+            elif ch == "}":
+                brace_depth = max(0, brace_depth - 1)
+            elif ch == "[":
+                bracket_depth += 1
+            elif ch == "]":
+                bracket_depth = max(0, bracket_depth - 1)
+            elif ch == "," and paren_depth == 1 and brace_depth == 0 and bracket_depth == 0:
+                top_commas += 1
+            j += 1
+        if paren_depth == 1 and j < n and not has_second_arg:
+            bodies.append(text[m.end() : j])
     return bodies
 
 
 def _has_dynamic_network_call(body: str) -> bool:
-    if "axios." in body or "supabase.from(" in body:
-        return True
-    for m in _FETCH_CALL_RE.finditer(body):
-        arg_tail = body[m.end() : m.end() + 200]
-        if _STATIC_FETCH_ARG_RE.match(arg_tail):
-            continue
-        return True
-    return False
+    if _REF_GUARD_RE.search(body):
+        return False
+    has_net = "axios." in body or "supabase.from(" in body
+    if not has_net:
+        for m in _FETCH_CALL_RE.finditer(body):
+            arg_tail = body[m.end() : m.end() + 200]
+            if _STATIC_FETCH_ARG_RE.match(arg_tail):
+                continue
+            has_net = True
+            break
+    if not has_net:
+        return False
+    if not _STATE_SETTER_RE.search(body):
+        return False
+    if "addEventListener(" in body and body.count("addEventListener(") >= body.count("fetch(") + body.count("axios.") + body.count("supabase.from("):
+        return False
+    return True
 _ADMIN_MUTATION_RE = re.compile(r"""\.update\(\s*\{[^}]*\b(?:is_admin|role\s*:\s*['"]admin['"])""")
 _PG_SECRET_PATTERNS = (
     ("Stripe Live Secret", re.compile(r"\b(?:sk_live|rk_live)_[A-Za-z0-9]{16,}\b")),
@@ -1011,6 +1178,9 @@ def _check_lk07_supabase_rls(snapshot: RepoSnapshot) -> CheckFinding:
             if op in ("ALL", "INSERT", "UPDATE", "DELETE") or tbl in _SENSITIVE_TABLES:
                 open_policies.append(f"{tbl}({op or 'SELECT'} USING true) @ {path}")
                 first_sel = first_sel or path
+        if _SQL_USER_METADATA_POLICY_RE.search(text):
+            open_policies.append(f"변조 가능한 user_metadata 기반 RLS 정책 @ {path}")
+            first_sel = first_sel or path
 
     if not created_tables and not open_policies:
         return CheckFinding(
@@ -1231,6 +1401,163 @@ def _check_lk10_repo_pg_keys(snapshot: RepoSnapshot) -> CheckFinding:
     )
 
 
+_USE_SERVER_RE = re.compile(r"""^\s*['"]use server['"]\s*;?""", re.MULTILINE)
+_SERVER_ACTION_MUTATION_RE = re.compile(
+    r"""(?:\.\s*(?:insert|update|delete|upsert|create|createMany|updateMany|deleteMany)\s*\(|(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b|stripe\.\w+\.\w+|/v1/payments/confirm)""",
+    re.IGNORECASE,
+)
+_SERVER_ACTION_AUTH_RE = re.compile(
+    r"""\b(?:auth\s*\(|getUser\s*\(|getSession\s*\(|getServerSession\s*\(|currentUser\s*\(|requireAuth\s*\(|verifySession\s*\(|validateRequest\s*\(|getAuth\s*\(|cookies\s*\(\)|session\??\.user\b|userId\b)"""
+)
+_PUBLIC_ACTION_HINT_RE = re.compile(
+    r"""(?:login|signin|sign-in|signup|sign-up|register|waitlist|contact|newsletter|subscribe|feedback|auth\.ts|auth-actions)""",
+    re.IGNORECASE,
+)
+
+
+def _check_lk11_server_actions_auth(snapshot: RepoSnapshot) -> CheckFinding:
+    """LK-11: Detect Next.js 'use server' mutating Server Actions without session/auth verification."""
+    hits: list[str] = []
+    saw_mutating = False
+
+    for path, text in snapshot.text_files.items():
+        if _is_test_or_doc_path(path):
+            continue
+        ext = posixpath.splitext(path.lower())[1]
+        if ext not in (".ts", ".tsx", ".js", ".jsx"):
+            continue
+        if not _USE_SERVER_RE.search(text):
+            continue
+        if _PUBLIC_ACTION_HINT_RE.search(path) and ".delete" not in text and "stripe" not in text.lower() and "/v1/payments/" not in text:
+            continue
+        if _SERVER_ACTION_MUTATION_RE.search(text):
+            saw_mutating = True
+            if not _SERVER_ACTION_AUTH_RE.search(text):
+                hits.append(path)
+
+    if hits:
+        return CheckFinding(
+            code="LK-11",
+            passed=False,
+            status="fail",
+            severity="critical",
+            title="Next.js Server Action 인증 누락",
+            detail=f'"use server" 변경 액션 내 세션·인증 검증 누락: {", ".join(hits[:2])}',
+            metric=f"무인증 액션 {len(hits)}건",
+            evidence_selector=hits[0],
+        )
+    if saw_mutating:
+        return CheckFinding(
+            code="LK-11",
+            passed=True,
+            status="pass",
+            severity="critical",
+            title="Next.js Server Action 인증 누락",
+            detail='"use server" 변경 서버 액션에 인증·세션 검증이 존재합니다.',
+        )
+    return CheckFinding(
+        code="LK-11",
+        passed=True,
+        status="na",
+        severity="critical",
+        title="Next.js Server Action 인증 누락",
+        detail='Next.js "use server" 변경 서버 액션이 감지되지 않았습니다.',
+    )
+
+
+_PY_REQ_LINE_RE = re.compile(r"^\s*([A-Za-z0-9._-]+)\s*(?:==|>=|<=|~=|<|>)?\s*([^\s;#]+)?")
+_PYPROJECT_DEP_RE = re.compile(r"""['"]([A-Za-z0-9._-]+)\s*([^'"]*)['"]""")
+
+
+def _extract_raw_dependencies(snapshot: RepoSnapshot) -> tuple[dict[str, str], dict[str, str], Optional[str]]:
+    npm_deps: dict[str, str] = {}
+    py_deps: dict[str, str] = {}
+    first_manifest: Optional[str] = None
+
+    for path, text in snapshot.text_files.items():
+        if path.count("/") > 2:
+            continue
+        base = posixpath.basename(path).lower()
+        if base == "package.json":
+            try:
+                data = json.loads(text)
+            except Exception:
+                continue
+            first_manifest = first_manifest or path
+            for sec in ("dependencies", "devDependencies"):
+                block = data.get(sec)
+                if isinstance(block, dict):
+                    for k, v in block.items():
+                        if isinstance(v, str):
+                            npm_deps.setdefault(k, v)
+        elif base.startswith("requirements") and base.endswith(".txt"):
+            first_manifest = first_manifest or path
+            for line in text.splitlines():
+                clean = line.strip()
+                if not clean or clean.startswith(("#", "-r", "--")):
+                    continue
+                m = _PY_REQ_LINE_RE.match(clean)
+                if m:
+                    py_deps.setdefault(m.group(1).lower(), m.group(2) or "")
+        elif base == "pyproject.toml":
+            first_manifest = first_manifest or path
+            for m in _PYPROJECT_DEP_RE.finditer(text):
+                pkg = m.group(1).lower()
+                spec = (m.group(2) or "").strip()
+                if spec:
+                    py_deps.setdefault(pkg, spec)
+
+    return npm_deps, py_deps, first_manifest
+
+
+def _check_gh06_cve_and_typosquat(snapshot: RepoSnapshot) -> CheckFinding:
+    """GH-06: Match extracted repo dependencies against local curated CVE 50 + typosquatting catalog."""
+    npm_deps, py_deps, first_manifest = _extract_raw_dependencies(snapshot)
+    if not first_manifest and not npm_deps and not py_deps:
+        return CheckFinding(
+            code="GH-06",
+            passed=True,
+            status="na",
+            severity="warning",
+            title="고위험 CVE·오타(Typosquatting) 패키지",
+            detail="검사할 package.json 또는 Python 의존성 매니페스트가 없습니다.",
+        )
+
+    critical_hits, warning_hits = cve_catalog.match_dependencies(npm_deps, py_deps)
+    if critical_hits:
+        formatted = [f"{h['package']}({h['version']}) [{h['cve_id']}: {h['summary']}]" for h in critical_hits[:3]]
+        return CheckFinding(
+            code="GH-06",
+            passed=False,
+            status="fail",
+            severity="critical",
+            title="고위험 CVE·오타(Typosquatting) 패키지",
+            detail="치명 취약/오타 패키지: " + ", ".join(formatted),
+            metric=f"치명 CVE/오타 {len(critical_hits)}건",
+            evidence_selector=first_manifest,
+        )
+    if warning_hits:
+        formatted = [f"{h['package']}({h['version']}) [{h['cve_id']}: {h['summary']}]" for h in warning_hits[:3]]
+        return CheckFinding(
+            code="GH-06",
+            passed=False,
+            status="fail",
+            severity="warning",
+            title="고위험 CVE·오타(Typosquatting) 패키지",
+            detail="고위험 CVE 패키지: " + ", ".join(formatted),
+            metric=f"취약 패키지 {len(warning_hits)}건",
+            evidence_selector=first_manifest,
+        )
+    return CheckFinding(
+        code="GH-06",
+        passed=True,
+        status="pass",
+        severity="warning",
+        title="고위험 CVE·오타(Typosquatting) 패키지",
+        detail="로컬 고위험 CVE 50선 및 오타(Typosquatting) 패키지 매칭 결과 안전합니다.",
+    )
+
+
 def run_repo_checks(snapshot: RepoSnapshot) -> list[CheckFinding]:
     """Run deterministic static code & security checks on a GitHub RepoSnapshot (ZERO LLM)."""
     return [
@@ -1239,10 +1566,12 @@ def run_repo_checks(snapshot: RepoSnapshot) -> list[CheckFinding]:
         _check_gh03_packages_and_logs(snapshot),
         _check_gh04_prod_remnants(snapshot),
         _check_gh05_code_risks(snapshot),
+        _check_gh06_cve_and_typosquat(snapshot),
         _check_lk07_supabase_rls(snapshot),
         _check_lk08_ai_proxy_and_loops(snapshot),
         _check_lk09_repo_admin_tampering(snapshot),
         _check_lk10_repo_pg_keys(snapshot),
+        _check_lk11_server_actions_auth(snapshot),
     ]
 
 

@@ -350,7 +350,7 @@ async def _fetch_og_image_ok(resolved_og: str, allow_internal_demo: bool, demo_o
 
 
 async def check_cr03_assets_and_og(page: Page, ctx) -> CheckFinding:
-    """CR-03: Visible broken images & 1st-party 4xx+ (critical) vs OG card / favicon / 3rd-party (warning)."""
+    """CR-03: Visible broken images & 1st-party 4xx+ (critical) vs favicon/3rd-party (warning). OG belongs to GR-01."""
     dom_info = await page.evaluate(
         """() => {
             const brokenImgs = [];
@@ -363,9 +363,7 @@ async def check_cr03_assets_and_og(page: Page, ctx) -> CheckFinding:
                     brokenImgs.push(img.getAttribute('src') || 'img');
                 }
             }
-            const ogTitle = document.querySelector('meta[property="og:title"]')?.getAttribute('content') || '';
-            const ogImage = document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '';
-            return { brokenImgs, ogTitle: ogTitle.trim(), ogImage: ogImage.trim() };
+            return { brokenImgs };
         }"""
     )
 
@@ -394,25 +392,6 @@ async def check_cr03_assets_and_og(page: Page, ctx) -> CheckFinding:
         warning_issues.append(f"외부/파비콘 에셋 4xx+ {len(soft_failed)}건")
         selector = selector or "link[rel*='icon'], img"
 
-    if not dom_info["ogTitle"]:
-        warning_issues.append("og:title 누락")
-        selector = selector or "meta[property='og:title']"
-
-    og_image = dom_info["ogImage"]
-    if not og_image:
-        warning_issues.append("og:image 누락")
-        selector = selector or "meta[property='og:image']"
-    else:
-        resolved_og = urljoin(ctx.target_url, og_image)
-        try:
-            ok_og, og_err = await _fetch_og_image_ok(resolved_og, ctx.allow_internal_demo, ctx.demo_origin)
-            if not ok_og:
-                warning_issues.append(og_err)
-                selector = selector or "meta[property='og:image']"
-        except Exception:
-            warning_issues.append("og:image 연결 실패")
-            selector = selector or "meta[property='og:image']"
-
     all_issues = critical_issues + warning_issues
     if all_issues:
         shot = await take_evidence_b64(page)
@@ -421,7 +400,7 @@ async def check_cr03_assets_and_og(page: Page, ctx) -> CheckFinding:
             code="CR-03",
             passed=False,
             severity=sev,
-            title="유령 에셋 & 공유 카드 파손",
+            title="깨진 이미지·에셋(4xx)",
             detail=" · ".join(all_issues) + " 확인됨.",
             metric=all_issues[0] + (f" 외 {len(all_issues) - 1}건" if len(all_issues) > 1 else ""),
             evidence_selector=selector,
@@ -432,8 +411,8 @@ async def check_cr03_assets_and_og(page: Page, ctx) -> CheckFinding:
         code="CR-03",
         passed=True,
         severity="critical",
-        title="유령 에셋 & 공유 카드 파손",
-        detail="깨진 에셋 없이 og:title 및 og:image 응답이 모두 정상입니다.",
+        title="깨진 이미지·에셋(4xx)",
+        detail="화면 내 깨진 이미지나 자사 4xx 에셋 실패가 없습니다.",
     )
 
 

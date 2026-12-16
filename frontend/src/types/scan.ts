@@ -29,7 +29,7 @@ export interface KeyStat {
 }
 
 export interface PillarScore {
-  key: 'crash' | 'leak' | 'bounce' | 'repo'
+  key: 'crash' | 'leak' | 'bounce' | 'repo' | 'design'
   label: string
   score: number
   max_score: number
@@ -40,6 +40,7 @@ export interface Verdict {
   grade: Grade
   headline: string
   slop_score: number
+  design_score?: number
   survival_score?: number
   top_percent?: number
   total_score?: number
@@ -76,6 +77,7 @@ export interface BeforeAfterDelta {
   prev_tier: string
   grade_improved: boolean
   score_delta: number
+  fixed_critical_count?: number
 }
 
 export interface ScanResponse {
@@ -94,4 +96,6 @@ export interface ScanResponse {
   modules?: ModulesResult | null
   hero_turn?: HeroTurn | null
   before_after?: BeforeAfterDelta | null
+  owner_token?: string | null
+  is_public_masked?: boolean
 }
