@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { findArmoryForDefect } from '../data/armory'
 import { WasteCalculator } from './WasteCalculator'
 import type { CheckFinding, ModulesResult, ScanResponse } from '../types/scan'
 
@@ -6,6 +7,7 @@ interface ModuleTabsProps {
   modules: ModulesResult
   slopScore: number
   result: ScanResponse
+  onOpenArmory?: (defectCode: string) => void
 }
 
 const VIBE_WHY: Record<string, string> = {
@@ -117,12 +119,14 @@ function FindingRow({
   isHygiene = false,
   vibePlain,
   onZoom,
+  onOpenArmory,
 }: {
   item: CheckFinding
   isSlop: boolean
   isHygiene?: boolean
   vibePlain?: boolean
   onZoom: (shot: string) => void
+  onOpenArmory?: (defectCode: string) => void
 }) {
   const status = item.status ?? (item.passed ? 'pass' : 'fail')
   const badgeText = isSlop
@@ -150,6 +154,7 @@ function FindingRow({
     : 'text-primary bg-primary/10 border border-primary/35'
 
   const isFailedRelease = !item.passed && !isSlop && !isHygiene
+  const armoryMatches = !item.passed && onOpenArmory ? findArmoryForDefect(item.code, 2) : []
   const containerClass = isFailedRelease
     ? `bg-card border border-hairline border-l-2 rounded-xs p-5 sm:p-6 ${
         item.severity === 'critical' ? 'border-l-danger' : 'border-l-primary'
@@ -186,6 +191,23 @@ function FindingRow({
             </code>
           </div>
         )}
+        {armoryMatches.length > 0 && onOpenArmory && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="font-mono text-[11px] text-on-surface-dim keep-all">
+              사공사자 무기고 추천:
+            </span>
+            {armoryMatches.map((rec) => (
+              <button
+                key={rec.id}
+                type="button"
+                onClick={() => onOpenArmory(item.code)}
+                className="min-h-[32px] px-2.5 py-1 rounded-xs border border-primary/45 bg-primary/10 font-body text-xs font-medium text-primary hover:bg-primary hover:text-on-primary transition-colors cursor-pointer keep-all"
+              >
+                {rec.name} 도입 프롬프트 →
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {item.screenshot_b64 && (
@@ -219,7 +241,7 @@ function importanceRank(code: string): number {
   return idx === -1 ? 999 : idx
 }
 
-export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
+export function ModuleTabs({ modules, slopScore, result, onOpenArmory }: ModuleTabsProps) {
   const [showHygiene, setShowHygiene] = useState(false)
   const [showPassed, setShowPassed] = useState(false)
   const [showSlop, setShowSlop] = useState(false)
@@ -303,7 +325,14 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
           {failedReleaseItems.length > 0 && (
             <div className="flex flex-col gap-3">
               {failedReleaseItems.map((item) => (
-                <FindingRow key={item.code} item={item} isSlop={false} vibePlain onZoom={setZoomShot} />
+                <FindingRow
+                  key={item.code}
+                  item={item}
+                  isSlop={false}
+                  vibePlain
+                  onZoom={setZoomShot}
+                  onOpenArmory={onOpenArmory}
+                />
               ))}
             </div>
           )}
@@ -360,7 +389,15 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
           {showHygiene && hygieneItems.length > 0 && (
             <div className="flex flex-col gap-3 pt-2">
               {hygieneItems.map((item) => (
-                <FindingRow key={item.code} item={item} isSlop={false} isHygiene vibePlain onZoom={setZoomShot} />
+                <FindingRow
+                  key={item.code}
+                  item={item}
+                  isSlop={false}
+                  isHygiene
+                  vibePlain
+                  onZoom={setZoomShot}
+                  onOpenArmory={onOpenArmory}
+                />
               ))}
             </div>
           )}
@@ -376,7 +413,13 @@ export function ModuleTabs({ modules, slopScore, result }: ModuleTabsProps) {
           {showSlop && (
             <div className="flex flex-col divide-y divide-hairline border-t border-hairline mt-1">
               {modules.slop.map((item) => (
-                <FindingRow key={item.code} item={item} isSlop onZoom={setZoomShot} />
+                <FindingRow
+                  key={item.code}
+                  item={item}
+                  isSlop
+                  onZoom={setZoomShot}
+                  onOpenArmory={onOpenArmory}
+                />
               ))}
             </div>
           )}

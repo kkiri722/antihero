@@ -7,9 +7,11 @@ import { SelfScanTalismanOverlay } from './components/SelfScanTalismanOverlay'
 import { ShowcaseBoard } from './components/ShowcaseBoard'
 import { ShowcasePublishModal } from './components/ShowcasePublishModal'
 import { downloadVerdictPng, VerdictCard } from './components/VerdictCard'
+import { ArmoryView } from './components/hub/ArmoryView'
+import { TalismanBuilder } from './components/hub/TalismanBuilder'
 import type { AuthUser, ScanResponse, ShowcaseItem, TargetPlatform } from './types/scan'
 
-type ViewState = 'landing' | 'scanning' | 'report' | 'showcase'
+type ViewState = 'landing' | 'scanning' | 'report' | 'talisman' | 'armory' | 'showcase'
 type InputMode = 'quick' | 'repo' | 'deep'
 
 interface ScanPayload {
@@ -150,6 +152,7 @@ export function App() {
   const [pendingAction, setPendingAction] = useState<'publish' | null>(null)
   const [publishModalOpen, setPublishModalOpen] = useState(false)
   const [publishedItem, setPublishedItem] = useState<ShowcaseItem | null>(null)
+  const [armoryDefectFilter, setArmoryDefectFilter] = useState<string | null>(null)
 
   useEffect(() => {
     for (const src of [
@@ -224,6 +227,20 @@ export function App() {
 
     const syncFromLocation = () => {
       const p = window.location.pathname
+      if (p === '/talisman') {
+        setBannerMsg(null)
+        setBigtechRage(false)
+        setView('talisman')
+        return
+      }
+      if (p === '/armory') {
+        setBannerMsg(null)
+        setBigtechRage(false)
+        const defect = new URLSearchParams(window.location.search).get('defect')
+        setArmoryDefectFilter(defect ? defect.trim() : null)
+        setView('armory')
+        return
+      }
       if (p === '/showcase') {
         setBannerMsg(null)
         setPublishedItem(null)
@@ -389,6 +406,40 @@ export function App() {
     setView('landing')
   }
 
+  const goToTalisman = () => {
+    setBannerMsg(null)
+    setBigtechRage(false)
+    if (window.location.pathname !== '/talisman') {
+      window.history.pushState(null, '', '/talisman')
+    }
+    setView('talisman')
+  }
+
+  const goToArmory = (defectCode?: string) => {
+    setBannerMsg(null)
+    setBigtechRage(false)
+    const cleanDefect = defectCode?.trim() || null
+    setArmoryDefectFilter(cleanDefect)
+    const nextUrl = cleanDefect
+      ? `/armory?defect=${encodeURIComponent(cleanDefect)}`
+      : '/armory'
+    if (window.location.pathname + window.location.search !== nextUrl) {
+      window.history.pushState(null, '', nextUrl)
+    }
+    setView('armory')
+  }
+
+  const handleChangeArmoryDefectFilter = (defectCode: string | null) => {
+    const cleanDefect = defectCode?.trim() || null
+    setArmoryDefectFilter(cleanDefect)
+    const nextUrl = cleanDefect
+      ? `/armory?defect=${encodeURIComponent(cleanDefect)}`
+      : '/armory'
+    if (window.location.pathname === '/armory') {
+      window.history.replaceState(null, '', nextUrl)
+    }
+  }
+
   const goToShowcase = () => {
     setBannerMsg(null)
     setBigtechRage(false)
@@ -471,8 +522,8 @@ export function App() {
   }
 
   const renderTopHeader = (centerNode?: ReactNode, extraRight?: ReactNode) => (
-    <header className="w-full py-5 flex items-center justify-between gap-4 flex-wrap border-b border-hairline/60">
-      <div className="flex items-center gap-4 sm:gap-7">
+    <header className="w-full py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4 flex-wrap border-b border-hairline/60">
+      <div className="order-1 flex items-center gap-4 sm:gap-6">
         <a
           href="/"
           onClick={(e) => {
@@ -484,39 +535,64 @@ export function App() {
           <img
             src="/logo.png"
             alt="anti-hero"
-            className="h-12 sm:h-14 w-auto object-contain select-none"
+            className="h-11 sm:h-14 w-auto object-contain select-none"
           />
         </a>
-
-        <nav aria-label="주 메뉴" className="inline-flex items-center gap-1 bg-card border border-hairline rounded-xs p-1">
-          <button
-            type="button"
-            onClick={handleReset}
-            className={`min-h-[34px] px-3 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all ${
-              view === 'landing' || view === 'report'
-                ? 'bg-primary text-on-primary'
-                : 'text-on-surface-muted hover:text-on-surface'
-            }`}
-          >
-            검문소
-          </button>
-          <button
-            type="button"
-            onClick={goToShowcase}
-            className={`min-h-[34px] px-3 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all ${
-              view === 'showcase'
-                ? 'bg-primary text-on-primary'
-                : 'text-on-surface-muted hover:text-on-surface'
-            }`}
-          >
-            쇼케이스
-          </button>
-        </nav>
       </div>
 
-      {centerNode}
+      <nav
+        aria-label="주 메뉴"
+        className="order-4 md:order-2 w-full md:w-auto grid grid-cols-4 md:inline-flex items-center gap-1 bg-card border border-hairline rounded-xs p-1"
+      >
+        <button
+          type="button"
+          onClick={handleReset}
+          className={`min-h-[36px] px-1.5 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all text-center ${
+            view === 'landing' || view === 'report'
+              ? 'bg-primary text-on-primary'
+              : 'text-on-surface-muted hover:text-on-surface'
+          }`}
+        >
+          검문소
+        </button>
+        <button
+          type="button"
+          onClick={goToTalisman}
+          className={`min-h-[36px] px-1.5 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all text-center ${
+            view === 'talisman'
+              ? 'bg-primary text-on-primary'
+              : 'text-on-surface-muted hover:text-on-surface'
+          }`}
+        >
+          <span className="hidden sm:inline">비기닝 </span>부적
+        </button>
+        <button
+          type="button"
+          onClick={() => goToArmory()}
+          className={`min-h-[36px] px-1.5 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all text-center ${
+            view === 'armory'
+              ? 'bg-primary text-on-primary'
+              : 'text-on-surface-muted hover:text-on-surface'
+          }`}
+        >
+          무기고
+        </button>
+        <button
+          type="button"
+          onClick={goToShowcase}
+          className={`min-h-[36px] px-1.5 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all text-center ${
+            view === 'showcase'
+              ? 'bg-primary text-on-primary'
+              : 'text-on-surface-muted hover:text-on-surface'
+          }`}
+        >
+          쇼케이스
+        </button>
+      </nav>
 
-      <div className="flex items-center gap-2.5 flex-wrap">
+      {centerNode && <div className="order-5 lg:order-3">{centerNode}</div>}
+
+      <div className="order-2 md:order-4 ml-auto md:ml-0 flex items-center gap-2 sm:gap-2.5 flex-wrap">
         {extraRight}
         {currentUser ? (
           <div className="inline-flex items-center gap-2 pl-2 border-l border-hairline">
@@ -590,9 +666,37 @@ export function App() {
     )
   }
 
+  if (view === 'talisman') {
+    return (
+      <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-4 sm:px-8">
+        {renderTopHeader()}
+        <main className="flex-1 w-full">
+          <TalismanBuilder />
+        </main>
+        {renderModals()}
+      </div>
+    )
+  }
+
+  if (view === 'armory') {
+    return (
+      <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-4 sm:px-8">
+        {renderTopHeader()}
+        <main className="flex-1 w-full">
+          <ArmoryView
+            initialDefectFilter={armoryDefectFilter}
+            onChangeDefectFilter={handleChangeArmoryDefectFilter}
+            onGoToTalisman={goToTalisman}
+          />
+        </main>
+        {renderModals()}
+      </div>
+    )
+  }
+
   if (view === 'showcase') {
     return (
-      <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-6 sm:px-8">
+      <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-4 sm:px-8">
         {renderTopHeader()}
         <main className="flex-1 w-full">
           <ShowcaseBoard
@@ -730,6 +834,7 @@ export function App() {
             modules={result.modules}
             slopScore={result.verdict.slop_score}
             result={result}
+            onOpenArmory={(defectCode) => goToArmory(defectCode)}
           />
           <PatchPrompt
             heroTurn={result.hero_turn}
