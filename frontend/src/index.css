@@ -25,6 +25,33 @@
   --radius-sm: 4px;
 }
 
+html {
+  color-scheme: dark;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2c2c32 #0c0c0e;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #0c0c0e;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #2c2c32;
+  border-radius: 3px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
 .keep-all {
   word-break: keep-all;
 }

@@ -213,7 +213,7 @@ export const GUARD_OPTIONS: ReadonlyArray<GuardOption> = [
     id: 'anti_slop',
     label: 'AI 슬롭 퇴마 부적',
     codes: ['SL-01', 'SL-02', 'SL-04'],
-    summary: '보라 그라데이션·✨🚀 배지·상투적 AI 카피 전면 금지',
+    summary: '보라 그라데이션·이모지 배지·상투적 AI 카피 전면 금지',
     compactRule: '[SL-01~04] ✨🚀 이모지 배지, "혁신적 올인원 AI 솔루션" 같은 상투 카피, 과한 rounded-2xl 카드와 보라-청록 그라데이션을 전면 금지하라.',
     fullstackRules: [
       '"차세대", "혁신적인", "올인원", "강력한 기능", "지금 바로 경험하세요" 같은 뻔한 AI 홍보 문구를 쓰지 말고 구체적 기능/동작을 쉬운 한국어로 적으라.',
@@ -253,7 +253,7 @@ export const FORMAT_OPTIONS: ReadonlyArray<FormatOption> = [
 export const TALISMAN_PRESETS: ReadonlyArray<TalismanPreset> = [
   {
     id: 'vibe_saas',
-    label: '🔥 바이브코딩 SaaS 국밥',
+    label: '바이브코딩 SaaS 기본',
     description: 'SaaS + 다크 칼각 + 광클·과금·RLS·모바일·슬롭 5종 방어',
     config: {
       purpose: 'saas',
@@ -264,7 +264,7 @@ export const TALISMAN_PRESETS: ReadonlyArray<TalismanPreset> = [
   },
   {
     id: 'ai_billing_shield',
-    label: '💸 AI 요금폭탄 철벽',
+    label: 'AI 요금폭탄 철벽',
     description: 'AI 툴 + 터미널 + API 키·무한호출·광클·RLS 집중 방어',
     config: {
       purpose: 'ai_tool',
@@ -275,7 +275,7 @@ export const TALISMAN_PRESETS: ReadonlyArray<TalismanPreset> = [
   },
   {
     id: 'clean_landing',
-    label: '✨ AI 티 0% 랜딩',
+    label: 'AI 티 0% 랜딩',
     description: '랜딩 + 토스식 클린 + AI 슬롭 제거·모바일 390px',
     config: {
       purpose: 'landing',
@@ -286,7 +286,7 @@ export const TALISMAN_PRESETS: ReadonlyArray<TalismanPreset> = [
   },
   {
     id: 'hackathon_24h',
-    label: '⚡ 해커톤 24h 생존',
+    label: '해커톤 24h 생존',
     description: 'SaaS + 토스식 클린 + 광클 차단·모바일 생존 (초고속 압축)',
     config: {
       purpose: 'saas',
@@ -297,7 +297,7 @@ export const TALISMAN_PRESETS: ReadonlyArray<TalismanPreset> = [
   },
   {
     id: 'safe_surgery',
-    label: '🛠️ 기존 코드 수술용 안전',
+    label: '기존 코드 수술용 안전',
     description: '기존 자산 삭제 금지 + 과금·RLS 방어 우선 적용',
     config: {
       purpose: 'saas',

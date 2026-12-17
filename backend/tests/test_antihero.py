@@ -4,7 +4,6 @@ import time
 from pathlib import Path
 
 import httpx
-import pytest
 import uvicorn
 
 from backend.engine.grader import compute_verdict
@@ -260,7 +259,6 @@ def test_v1_1_calibrations_and_cr05_happy_path():
     import asyncio
     from playwright.async_api import async_playwright
     from backend.engine import mod_bounce, mod_functional, mod_leak
-    from backend.models import ModulesResult
 
     async def _run():
         async with async_playwright() as p:
@@ -415,7 +413,10 @@ def test_v1_1b_security_checks_and_stack_traces():
 
     # 4. LK-04: /.env & /.git/HEAD vs SPA 200 OK HTML fallback
     async def _lk04_check():
-        import socket, threading, time, uvicorn
+        import socket
+        import threading
+        import time
+        import uvicorn
         from fastapi import FastAPI
         from fastapi.responses import PlainTextResponse, HTMLResponse
 
@@ -672,7 +673,6 @@ def test_repo_static_checks_and_zero_llm_budget(monkeypatch):
     import asyncio
     import json
     from backend.engine.mod_repo import RepoSnapshot, run_repo_checks
-    from backend.models import HeroTurn
     from backend.reporter import hero_patch
 
     bad_snap = RepoSnapshot(
@@ -2077,7 +2077,7 @@ def test_sl05_svg_complex_threshold_and_dropin_snippets():
     import asyncio
     from playwright.async_api import async_playwright
     from backend.engine import mod_slop
-    from backend.models import CheckFinding, ModulesResult, Verdict
+    from backend.models import CheckFinding, ModulesResult
     from backend.reporter.hero_patch import build_fallback_hero_turn
 
     async def _run_svg():

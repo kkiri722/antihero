@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { AuthModal } from './components/AuthModal'
 import { ModuleTabs } from './components/ModuleTabs'
 import { PatchPrompt } from './components/PatchPrompt'
@@ -130,7 +130,7 @@ function isBigtechUrl(raw: string): boolean {
   }
 }
 
-export function App() {
+function App() {
   const [view, setView] = useState<ViewState>('landing')
   const [urlInput, setUrlInput] = useState('')
   const [githubInput, setGithubInput] = useState('')
@@ -153,6 +153,9 @@ export function App() {
   const [publishModalOpen, setPublishModalOpen] = useState(false)
   const [publishedItem, setPublishedItem] = useState<ShowcaseItem | null>(null)
   const [armoryDefectFilter, setArmoryDefectFilter] = useState<string | null>(null)
+  const scanAbortRef = useRef<AbortController | null>(null)
+  const scanTimedOutRef = useRef(false)
+  const scanCancelledRef = useRef(false)
 
   useEffect(() => {
     for (const src of [
@@ -265,7 +268,29 @@ export function App() {
     return () => window.removeEventListener('popstate', syncFromLocation)
   }, [loadPermalink])
 
+  const handleCancelScan = () => {
+    scanCancelledRef.current = true
+    scanTimedOutRef.current = false
+    scanAbortRef.current?.abort()
+    scanAbortRef.current = null
+    setLiveStep(null)
+    setLivePct(null)
+    setBannerMsg('검문을 취소했어.')
+    setView('landing')
+  }
+
   const runScan = async (payload: ScanPayload, displayTarget: string, scanMode: InputMode) => {
+    scanAbortRef.current?.abort()
+    const controller = new AbortController()
+    scanAbortRef.current = controller
+    scanTimedOutRef.current = false
+    scanCancelledRef.current = false
+
+    const timeoutId = window.setTimeout(() => {
+      scanTimedOutRef.current = true
+      controller.abort()
+    }, 35000)
+
     setBannerMsg(null)
     setLiveStep(null)
     setLivePct(null)
@@ -279,21 +304,27 @@ export function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       })
       const ctype = streamResp.headers.get('content-type') || ''
       if (streamResp.ok && ctype.includes('text/event-stream')) {
         data = await consumeScanSse(streamResp, (step, pct) => {
           setLiveStep(step)
-          setLivePct(pct)
+          setLivePct((prev) => Math.max(prev ?? 0, pct))
         })
-      }
-      if (!data) {
+        if (!data) {
+          throw new Error('stream_incomplete')
+        }
+      } else if (streamResp.status === 404 || streamResp.status === 405 || streamResp.status === 501) {
         const resp = await fetch('/api/scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
+          signal: controller.signal,
         })
         data = (await resp.json()) as ScanResponse
+      } else {
+        data = (await streamResp.json()) as ScanResponse
       }
 
       if (data.status === 'completed' && data.verdict && data.modules && data.hero_turn) {
@@ -334,8 +365,20 @@ export function App() {
       setBannerMsg(data.easter_egg_message || '검문을 끝내지 못했어. 잠시 후 다시 시도해봐.')
       setView('landing')
     } catch {
-      setBannerMsg('백엔드 서버에 연결할 수 없어. API 서버가 켜져 있는지 확인해.')
+      if (scanCancelledRef.current) {
+        return
+      }
+      if (scanTimedOutRef.current) {
+        setBannerMsg('검문 시간이 35초를 초과해 중단했어. 대상 사이트 응답이 너무 느리거나 차단 중일 수 있어.')
+      } else {
+        setBannerMsg('백엔드 서버에 연결할 수 없어. API 서버가 켜져 있는지 확인해.')
+      }
       setView('landing')
+    } finally {
+      window.clearTimeout(timeoutId)
+      if (scanAbortRef.current === controller) {
+        scanAbortRef.current = null
+      }
     }
   }
 
@@ -522,8 +565,8 @@ export function App() {
   }
 
   const renderTopHeader = (centerNode?: ReactNode, extraRight?: ReactNode) => (
-    <header className="w-full py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-4 flex-wrap border-b border-hairline/60">
-      <div className="order-1 flex items-center gap-4 sm:gap-6">
+    <header className="sticky top-0 z-40 w-full bg-surface/95 backdrop-blur-sm border-b border-hairline py-2.5 md:py-0 md:min-h-[64px] flex items-center justify-between gap-x-6 gap-y-2 flex-wrap">
+      <div className="order-1 flex items-center gap-4 shrink-0">
         <a
           href="/"
           onClick={(e) => {
@@ -535,22 +578,22 @@ export function App() {
           <img
             src="/logo.png"
             alt="anti-hero"
-            className="h-11 sm:h-14 w-auto object-contain select-none"
+            className="h-10 sm:h-12 w-auto object-contain select-none"
           />
         </a>
       </div>
 
       <nav
         aria-label="주 메뉴"
-        className="order-4 md:order-2 w-full md:w-auto grid grid-cols-4 md:inline-flex items-center gap-1 bg-card border border-hairline rounded-xs p-1"
+        className="order-4 md:order-2 w-full md:w-auto flex flex-wrap items-center gap-x-5 sm:gap-x-7 gap-y-1 border-t border-hairline md:border-t-0 pt-2 md:pt-0"
       >
         <button
           type="button"
           onClick={handleReset}
-          className={`min-h-[36px] px-1.5 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all text-center ${
+          className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
             view === 'landing' || view === 'report'
-              ? 'bg-primary text-on-primary'
-              : 'text-on-surface-muted hover:text-on-surface'
+              ? 'border-primary text-on-surface font-bold'
+              : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
           }`}
         >
           검문소
@@ -558,21 +601,21 @@ export function App() {
         <button
           type="button"
           onClick={goToTalisman}
-          className={`min-h-[36px] px-1.5 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all text-center ${
+          className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
             view === 'talisman'
-              ? 'bg-primary text-on-primary'
-              : 'text-on-surface-muted hover:text-on-surface'
+              ? 'border-primary text-on-surface font-bold'
+              : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
           }`}
         >
-          <span className="hidden sm:inline">비기닝 </span>부적
+          비기닝 부적
         </button>
         <button
           type="button"
           onClick={() => goToArmory()}
-          className={`min-h-[36px] px-1.5 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all text-center ${
+          className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
             view === 'armory'
-              ? 'bg-primary text-on-primary'
-              : 'text-on-surface-muted hover:text-on-surface'
+              ? 'border-primary text-on-surface font-bold'
+              : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
           }`}
         >
           무기고
@@ -580,10 +623,10 @@ export function App() {
         <button
           type="button"
           onClick={goToShowcase}
-          className={`min-h-[36px] px-1.5 sm:px-3.5 rounded-xs font-headline text-xs sm:text-[13px] font-bold transition-colors cursor-pointer keep-all text-center ${
+          className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
             view === 'showcase'
-              ? 'bg-primary text-on-primary'
-              : 'text-on-surface-muted hover:text-on-surface'
+              ? 'border-primary text-on-surface font-bold'
+              : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
           }`}
         >
           쇼케이스
@@ -602,7 +645,7 @@ export function App() {
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="min-h-[36px] px-2.5 py-1 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface hover:border-on-surface-muted transition-colors cursor-pointer keep-all"
+              className="min-h-[34px] px-2.5 py-1 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface hover:border-input-border transition-colors cursor-pointer keep-all"
             >
               로그아웃
             </button>
@@ -611,7 +654,7 @@ export function App() {
           <button
             type="button"
             onClick={() => openAuthModal()}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-xs border border-hairline bg-card font-headline text-xs sm:text-[13px] font-bold text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer keep-all"
+            className="min-h-[34px] px-3.5 py-1 rounded-xs border border-hairline bg-card font-body text-xs sm:text-[13px] font-medium text-on-surface-muted hover:border-input-border hover:text-on-surface transition-colors cursor-pointer keep-all"
           >
             로그인
           </button>
@@ -662,6 +705,7 @@ export function App() {
         scanMode={activeScanMode}
         liveStep={liveStep}
         livePct={livePct}
+        onCancel={handleCancelScan}
       />
     )
   }
@@ -719,10 +763,14 @@ export function App() {
     const showScoreNudge =
       !result.is_public_masked && !isDemo && (result.verdict.grade === 'DOA' || reportScore < 70)
 
+    const showDeepNudge =
+      result.scan_mode !== 'deep' && result.target_url !== 'https://demo-target.anti-hero.kr'
+    const hasActionStrip = Boolean(publishedItem || canPublish || showScoreNudge || showDeepNudge)
+
     return (
-      <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-6 sm:px-8">
+      <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-5 sm:px-8">
         {renderTopHeader(
-          <div className="hidden lg:flex items-center gap-2 font-mono text-[13px] text-on-surface-muted">
+          <div className="hidden lg:flex items-center gap-2 font-mono text-xs text-on-surface-muted">
             <span className="text-[11px] px-2 py-0.5 rounded-xs bg-card border border-hairline text-on-surface shrink-0">
               {result.scan_mode === 'repo'
                 ? '코드 검사'
@@ -737,7 +785,7 @@ export function App() {
             <button
               type="button"
               onClick={handleReset}
-              className="min-h-[38px] px-3 py-1.5 rounded-xs border border-hairline font-body text-xs sm:text-sm text-on-surface-muted hover:text-on-surface hover:border-on-surface-muted transition-colors cursor-pointer keep-all"
+              className="min-h-[34px] px-2.5 py-1 rounded-xs font-body text-xs sm:text-[13px] text-on-surface-muted hover:text-on-surface transition-colors cursor-pointer keep-all"
             >
               ← 뒤로가기
             </button>
@@ -752,14 +800,14 @@ export function App() {
                   result.before_after
                 )
               }
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xs border border-primary/80 bg-primary/10 font-body text-xs sm:text-sm font-bold text-primary hover:bg-primary hover:text-on-primary transition-colors cursor-pointer keep-all"
+              className="min-h-[34px] px-3 py-1 rounded-xs border border-primary text-primary font-body text-xs sm:text-[13px] font-bold hover:bg-primary hover:text-on-primary transition-colors cursor-pointer keep-all"
             >
               이미지 저장
             </button>
           </>
         )}
 
-        <main className="w-full max-w-[1080px] mx-auto pt-6 pb-20 flex flex-col gap-10">
+        <main className="w-full max-w-[1040px] mx-auto pt-8 pb-20 flex flex-col gap-8">
           <VerdictCard
             targetUrl={result.target_url}
             verdict={result.verdict}
@@ -768,66 +816,71 @@ export function App() {
             targetPlatform={result.target_platform === 'mobile' ? 'mobile' : 'desktop'}
             beforeAfter={result.before_after}
           />
-          {publishedItem ? (
-            <div className="w-full bg-card border border-success/60 rounded-xs px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="font-body text-xs sm:text-sm text-on-surface keep-all">
-                <strong className="text-success">{publishedItem.name}</strong>이(가) 쇼케이스 보드에 등록되었어.
-              </p>
-              <button
-                type="button"
-                onClick={goToShowcase}
-                className="min-h-[36px] px-3.5 py-1.5 rounded-xs bg-success/15 border border-success/60 text-success font-headline text-xs font-bold hover:bg-success hover:text-on-primary transition-colors cursor-pointer shrink-0 keep-all"
-              >
-                쇼케이스에서 보기 →
-              </button>
-            </div>
-          ) : canPublish ? (
-            <div className="w-full bg-card border border-primary/50 rounded-xs px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="font-body text-xs sm:text-sm text-on-surface/90 keep-all">
-                검문 <strong className="text-primary font-mono">{reportScore}점</strong> 통과! 만족스럽다면 내 서비스 강점을 적고 쇼케이스 보드에서 무료로 홍보해봐.
-              </p>
-              <button
-                type="button"
-                onClick={handleOpenPublish}
-                className="min-h-[38px] px-4 py-1.5 rounded-xs bg-primary text-on-primary font-headline text-xs font-bold hover:bg-on-surface transition-colors cursor-pointer shrink-0 keep-all"
-              >
-                쇼케이스에 올리기
-              </button>
-            </div>
-          ) : showScoreNudge ? (
-            <div className="w-full bg-card border border-hairline rounded-xs px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
-                70점 이상을 통과하면 <strong className="text-on-surface">쇼케이스 보드</strong>에 내 웹·앱을 무료 홍보 등록할 수 있어. 아래 패치 프롬프트로 고치고 재검문해봐.
-              </p>
-              <button
-                type="button"
-                onClick={goToShowcase}
-                className="min-h-[36px] px-3 py-1.5 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface transition-colors cursor-pointer shrink-0 keep-all"
-              >
-                쇼케이스 구경하기 →
-              </button>
-            </div>
-          ) : null}
-          {result.scan_mode !== 'deep' && result.target_url !== 'https://demo-target.anti-hero.kr' && (
-            <div className="w-full bg-card border border-hairline rounded-xs px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
-                {result.scan_mode === 'repo' ? (
-                  <>
-                    지금은 GitHub 소스만 본 <strong className="text-on-surface">코드 검사</strong>야. 배포된 주소가 있다면 URL도 같이 넣어 광클·모바일·보안 헤더까지 털어봐.
-                  </>
-                ) : (
-                  <>
-                    지금은 겉면만 본 <strong className="text-on-surface">빠른 검사</strong>야. 안 쓰는 파일·숨은 시크릿까지 제대로 보려면 GitHub 레포도 같이 넣어봐.
-                  </>
-                )}
-              </p>
-              <button
-                type="button"
-                onClick={handleNudgeDeepScan}
-                className="min-h-[36px] px-3 py-1.5 rounded-xs border border-primary/60 text-primary font-headline text-xs font-bold hover:bg-primary hover:text-on-primary transition-colors cursor-pointer shrink-0 keep-all"
-              >
-                {result.scan_mode === 'repo' ? '배포 URL도 같이 정밀 검사 →' : 'GitHub 레포 넣고 정밀 검사 →'}
-              </button>
+          {hasActionStrip && (
+            <div className="flex flex-col divide-y divide-hairline border border-hairline bg-card rounded-xs">
+              {publishedItem ? (
+                <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="font-body text-xs sm:text-sm text-on-surface keep-all">
+                    <strong className="text-success">{publishedItem.name}</strong>이(가) 쇼케이스 보드에 등록되었어.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={goToShowcase}
+                    className="min-h-[36px] px-3.5 py-1.5 rounded-xs bg-success/15 border border-success/60 text-success font-headline text-xs font-bold hover:bg-success hover:text-on-primary transition-colors cursor-pointer shrink-0 keep-all"
+                  >
+                    쇼케이스에서 보기 →
+                  </button>
+                </div>
+              ) : canPublish ? (
+                <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="font-body text-xs sm:text-sm text-on-surface keep-all">
+                    검문 <strong className="text-primary font-mono tabular-nums">{reportScore}점</strong> 통과! 만족스럽다면 내 서비스 강점을 적고 쇼케이스 보드에서 무료로 홍보해봐.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleOpenPublish}
+                    className="min-h-[38px] px-4 py-1.5 rounded-xs bg-primary text-on-primary font-headline text-xs font-bold hover:bg-on-surface transition-colors cursor-pointer shrink-0 keep-all"
+                  >
+                    쇼케이스에 올리기
+                  </button>
+                </div>
+              ) : showScoreNudge ? (
+                <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
+                    70점 이상을 통과하면 <strong className="text-on-surface">쇼케이스 보드</strong>에 내 웹·앱을 무료 홍보 등록할 수 있어. 아래 패치 프롬프트로 고치고 재검문해봐.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={goToShowcase}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface hover:border-input-border transition-colors cursor-pointer shrink-0 keep-all"
+                  >
+                    쇼케이스 구경하기 →
+                  </button>
+                </div>
+              ) : null}
+
+              {showDeepNudge && (
+                <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
+                    {result.scan_mode === 'repo' ? (
+                      <>
+                        지금은 GitHub 소스만 본 <strong className="text-on-surface">코드 검사</strong>야. 배포된 주소가 있다면 URL도 같이 넣어 광클·모바일·보안 헤더까지 털어봐.
+                      </>
+                    ) : (
+                      <>
+                        지금은 겉면만 본 <strong className="text-on-surface">빠른 검사</strong>야. 안 쓰는 파일·숨은 시크릿까지 제대로 보려면 GitHub 레포도 같이 넣어봐.
+                      </>
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleNudgeDeepScan}
+                    className="min-h-[36px] px-3.5 py-1.5 rounded-xs border border-input-border text-on-surface hover:border-primary hover:text-primary font-headline text-xs font-bold transition-colors cursor-pointer shrink-0 keep-all"
+                  >
+                    {result.scan_mode === 'repo' ? '배포 URL도 같이 정밀 검사 →' : 'GitHub 레포 넣고 정밀 검사 →'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
           <ModuleTabs
@@ -850,49 +903,47 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-6 sm:px-8">
+    <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-5 sm:px-8">
       {renderTopHeader()}
 
-      <main className="flex-1 flex flex-col items-center justify-center pb-16 pt-4">
-        <div className="w-full max-w-[560px] flex flex-col items-center text-center">
-          <div className="w-full max-w-[440px] h-[240px] sm:h-[290px] flex items-center justify-center mb-5">
-            <img
-              src={
-                strikeSec > 0
-                  ? '/mascot/sleep.webp'
-                  : bigtechRage
-                  ? '/mascot/angry2.webp'
-                  : bannerMsg
-                  ? '/mascot/angry.webp'
-                  : '/mascot/basic.webp'
-              }
-              alt="anti-hero 404 부적 저승사자 마스코트"
-              className="w-full h-full object-contain select-none"
-            />
+      <main className="flex-1 w-full max-w-[1140px] mx-auto py-8 lg:py-14 grid grid-cols-1 lg:grid-cols-[1.1fr_0.9fr] gap-10 lg:gap-12 items-center">
+        {/* Left Column: Talisman Seal Header + Checkpoint Form */}
+        <section className="flex flex-col gap-7">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-[11px] font-bold text-danger border border-danger px-2 py-0.5 tabular-nums tracking-wider">
+                死 · 404 검문소
+              </span>
+              <span className="font-mono text-xs text-on-surface-dim tracking-wide">
+                사공사자 출입통제
+              </span>
+            </div>
+
+            <h1
+              key={bigtechRage ? `bigtech-${bigtechPulse}` : 'hero-normal'}
+              className={`font-headline text-[30px] leading-[38px] sm:text-[42px] sm:leading-[52px] font-bold tracking-tight keep-all text-balance ${
+                bigtechRage ? 'text-danger animate-impact-shake' : 'text-on-surface'
+              }`}
+            >
+              {bigtechRage ? '내가 쫄아서 안간것같아??' : '배포 전에 내가 먼저 터뜨려줄게.'}
+            </h1>
+
+            <p
+              className={`font-body text-sm sm:text-base font-normal keep-all text-pretty ${
+                bigtechRage ? 'text-danger/85' : 'text-on-surface-muted'
+              }`}
+            >
+              {bigtechRage
+                ? '나대지말고 네 사이트나 넣어'
+                : '바이브코딩 앱, 배포 전에 나를 찾아. 404 부적 붙기 전에 먼저 막아줄게.'}
+            </p>
           </div>
 
-          <h1
-            key={bigtechRage ? `bigtech-${bigtechPulse}` : 'hero-normal'}
-            className={`font-headline text-[30px] leading-[38px] sm:text-[44px] sm:leading-[54px] font-bold tracking-tight keep-all text-balance mb-3 ${
-              bigtechRage ? 'text-[#B51218] animate-impact-shake' : 'text-on-surface'
-            }`}
-          >
-            {bigtechRage ? '내가 쫄아서 안간것같아??' : '배포 전에 내가 먼저 터뜨려줄게'}
-          </h1>
-
-          <p
-            className={`font-body text-[18px] leading-[28px] font-medium keep-all text-pretty mb-8 ${
-              bigtechRage ? 'text-[#9E1A1E]' : 'text-on-surface/85'
-            }`}
-          >
-            {bigtechRage ? '나대지말고 네 사이트나 넣어' : '바이브코딩 앱, 배포 전에 나를 찾아'}
-          </p>
-
-          <form onSubmit={handleSubmit} className="w-full mb-4 flex flex-col gap-3" noValidate>
-            <div className="w-full flex flex-col gap-1.5 text-left">
+          <form onSubmit={handleSubmit} className="w-full max-w-[520px] flex flex-col gap-3.5" noValidate>
+            <div className="flex flex-col gap-1.5 text-left">
               <label
                 htmlFor="minimal-url-input"
-                className="font-body text-xs text-on-surface-muted keep-all px-1"
+                className="font-body text-[13px] font-medium text-on-surface-muted keep-all"
               >
                 배포 URL
               </label>
@@ -906,14 +957,14 @@ export function App() {
                 }}
                 placeholder="https://your-site.com"
                 inputMode="url"
-                className="w-full bg-input-surface border border-input-border rounded-sm px-4 py-3 font-mono text-[15px] text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none transition-colors"
+                className="w-full bg-input-surface border border-hairline rounded-xs px-4 py-3 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
               />
             </div>
 
-            <div className="w-full flex flex-col gap-1.5 text-left">
+            <div className="flex flex-col gap-1.5 text-left">
               <label
                 htmlFor="optional-github-input"
-                className="font-body text-xs text-on-surface-muted keep-all px-1"
+                className="font-body text-[13px] font-medium text-on-surface-muted keep-all"
               >
                 GitHub 레포 주소
               </label>
@@ -927,19 +978,19 @@ export function App() {
                 }}
                 placeholder="https://github.com/kkiri722/antihero"
                 inputMode="url"
-                className="w-full bg-input-surface border border-input-border/80 rounded-sm px-4 py-3 font-mono text-[14px] text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
+                className="w-full bg-input-surface border border-hairline rounded-xs px-4 py-3 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
               />
             </div>
 
             <div
               role="radiogroup"
               aria-label="타깃 환경 선택"
-              className="w-full flex items-center justify-between gap-2 pt-0.5"
+              className="w-full flex items-center justify-between gap-2 py-1"
             >
-              <span className="font-body text-xs text-on-surface-dim keep-all px-1">
+              <span className="font-body text-[13px] font-medium text-on-surface-muted keep-all">
                 타깃 환경
               </span>
-              <div className="inline-flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-2">
                 {PLATFORM_OPTIONS.map((opt) => {
                   const selected = targetPlatform === opt.value
                   return (
@@ -949,10 +1000,10 @@ export function App() {
                       role="radio"
                       aria-checked={selected}
                       onClick={() => setTargetPlatform(opt.value)}
-                      className={`px-2.5 py-1 rounded-xs font-body text-xs border transition-colors cursor-pointer keep-all ${
+                      className={`px-3.5 py-1.5 rounded-xs font-mono text-xs border transition-colors cursor-pointer keep-all ${
                         selected
-                          ? 'bg-primary/15 border-primary/70 text-primary font-semibold'
-                          : 'bg-card border-hairline text-on-surface-muted hover:text-on-surface hover:border-input-border'
+                          ? 'bg-card border-primary text-primary font-bold'
+                          : 'bg-surface border-hairline text-on-surface-muted hover:text-on-surface hover:border-input-border'
                       }`}
                     >
                       {opt.label}
@@ -980,36 +1031,62 @@ export function App() {
                 <button
                   type="submit"
                   disabled={isStrikeBlocked}
-                  className={`w-full min-h-[46px] bg-primary text-on-primary px-5 py-2.5 rounded-xs font-headline text-[15px] font-bold transition-colors keep-all mt-1 ${
+                  className={`w-full min-h-[46px] bg-primary text-on-primary px-5 py-3 rounded-xs font-headline text-[15px] font-bold transition-colors keep-all ${
                     isStrikeBlocked
                       ? 'opacity-55 cursor-not-allowed'
-                      : 'hover:bg-on-surface cursor-pointer'
+                      : 'hover:bg-on-surface hover:text-surface cursor-pointer'
                   }`}
                 >
                   {label}
                 </button>
               )
             })()}
-          </form>
 
-          <button
-            type="button"
-            onClick={handleDemo}
-            className="min-h-[44px] font-body text-sm text-on-surface/75 underline underline-offset-4 hover:text-primary transition-colors cursor-pointer keep-all"
-          >
-            URL 없으면 허술한 데모 사이트로 테스트해보기 →
-          </button>
+            <div className="pt-1 text-left">
+              <button
+                type="button"
+                onClick={handleDemo}
+                className="font-body text-[13px] text-on-surface-muted underline underline-offset-4 hover:text-on-surface transition-colors cursor-pointer keep-all"
+              >
+                URL 없으면 허술한 데모 사이트로 테스트해보기 →
+              </button>
+            </div>
+          </form>
 
           {bannerMsg && (
             <div
               role="alert"
-              className="mt-6 w-full text-left bg-card border border-primary/70 rounded-xs px-4 py-3 font-body text-sm text-on-surface keep-all"
+              className="w-full max-w-[520px] text-left bg-card border border-danger/70 rounded-xs px-4 py-3 font-body text-sm text-on-surface keep-all"
             >
-              <span className="font-mono text-xs text-primary mr-2">[404 CUT]</span>
+              <span className="font-mono text-xs text-danger mr-2">[404 CUT]</span>
               {bannerMsg}
             </div>
           )}
-        </div>
+        </section>
+
+        {/* Right Column: Hanji Talisman + Large Animated Grim Reaper Mascot side-by-side */}
+        <aside className="relative flex items-center justify-center py-4">
+          <div className="flex items-end justify-center gap-2 sm:gap-5 w-full max-w-[520px]">
+            <img
+              src="/mascot/bujuk-home.webp"
+              alt="404 적어라 너의 주소 한지 부적"
+              className="w-[150px] sm:w-[180px] lg:w-[200px] h-auto -rotate-1 drop-shadow-[0_24px_48px_rgba(0,0,0,0.85)] select-none shrink-0"
+            />
+            <img
+              src={
+                strikeSec > 0
+                  ? '/mascot/sleep.webp'
+                  : bigtechRage
+                  ? '/mascot/angry2.webp'
+                  : bannerMsg
+                  ? '/mascot/angry.webp'
+                  : '/mascot/basic.webp'
+              }
+              alt="anti-hero 404 부적 저승사자 마스코트"
+              className="w-[185px] sm:w-[240px] lg:w-[275px] h-auto object-contain select-none shrink-0"
+            />
+          </div>
+        </aside>
       </main>
 
       <SelfScanTalismanOverlay

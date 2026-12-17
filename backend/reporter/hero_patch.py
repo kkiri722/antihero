@@ -468,22 +468,26 @@ def _build_thinking_config(model: str) -> Any:
 
 
 def _sanitize_copy_text(text: str, preserve_newlines: bool = False) -> str:
+    def _clean_line(raw: str) -> str:
+        s = raw.strip().strip('"\'').strip()
+        s = _INTERNAL_CODE_RE.sub("", s)
+        # Clean leftover bracket/comma artifacts such as "[, , , 중 택1]" -> "[중 택1]" or strip empty "[ , ]"
+        s = re.sub(r"\[\s*(?:[,·/|]+\s*)+", "[", s)
+        s = re.sub(r"(?:\s*[,·/|]+)+\s*\]", "]", s)
+        s = re.sub(r"\[\s*\]", "", s)
+        s = re.sub(r"^\s*[,·/|]+\s*", "", s)
+        s = re.sub(r"\s{2,}", " ", s).strip()
+        return s
+
     if preserve_newlines:
         normalized = text.replace("\r\n", "\n").replace("\r", "\n")
         cleaned_lines: list[str] = []
         for raw_line in normalized.split("\n"):
-            line = raw_line.strip().strip('"\'').strip()
-            line = _INTERNAL_CODE_RE.sub("", line)
-            line = re.sub(r"^\s*\[\s*\]\s*", "", line)
-            line = re.sub(r"[ \t]{2,}", " ", line).strip()
+            line = _clean_line(raw_line)
             if line:
                 cleaned_lines.append(line)
         return "\n".join(cleaned_lines[:4])
-    cleaned = text.strip().strip('"\'').strip()
-    cleaned = _INTERNAL_CODE_RE.sub("", cleaned)
-    cleaned = re.sub(r"^\s*\[\s*\]\s*", "", cleaned)
-    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
-    return cleaned
+    return _clean_line(text)
 
 
 def _get_genai_client(api_key: str) -> Any:
@@ -508,8 +512,9 @@ def _build_copy_prompt(fact_json: str) -> str:
         '   - 결함 0~1건(2줄): 예) "모바일 터치 영역 작아\\n사용자 조작 불편 직빵", "보안 헤더 2종 누락\\n클릭재킹 방어 구멍 뻥"\n'
         '   - 결함 2건(2~3줄): 예) "보안 헤더 2종 누락\\n모바일 화면 가로 폭발\\n이대로 열면 이탈 직행"\n'
         '   - 결함 3건 이상(3~4줄): 예) "시크릿 키 번들 직행\\n결제 버튼 중복 발사\\n모바일 390px 가로 폭발\\n배포 금지 로컬 봉인 각"\n'
-        "2. briefing_lines도 늘어지는 서술형 대신 팩트폭행 단문 3줄: [1줄: 핵심 결함, 2줄: 실유저·보안·비용 타격, 3줄: 통과 현황 + 아래 지시서 복사].\n"
-        "3. LK-06, CR-01, BN-02, GH-01 같은 내부 영문-숫자 코드는 절대 쓰지 마.\n"
+        "2. briefing_lines도 늘어지는 서술형 대신 팩트폭행 단문 3줄: "
+        "[1줄: 핵심 결함, 2줄: 실유저·보안·비용 타격, 3줄: 통과 현황과 '아래 수정 지시서 복사' 안내(대괄호 나열 금지)].\n"
+        "3. LK-06, CR-01, BN-02, GH-01 같은 내부 영문-숫자 코드와 [..., ...] 대괄호 목록은 절대 쓰지 마.\n"
         "4. 입력 JSON에 없는 결함·수치·기술 스택을 지어내지 마.\n\n"
         f"FACTS:\n{fact_json}"
     )
@@ -528,7 +533,7 @@ def _parse_copy_json(raw_text: str) -> Optional[dict]:
         if not isinstance(item, str):
             return None
         cleaned = _sanitize_copy_text(item)
-        if not cleaned:
+        if not cleaned or re.search(r"\[\s*,|,\s*,", cleaned):
             return None
         lines.append(cleaned[:180])
 
@@ -561,7 +566,7 @@ def _call_openai_sync(fact_json: str) -> Optional[dict]:
             "max_tokens": 280,
             "temperature": 0.7,
         },
-        timeout=7.5,
+        timeout=4.0,
     )
     if resp.status_code == 429:
         raise RuntimeError(f"OpenAI 429 rate limit: {resp.text[:120]}")
@@ -681,7 +686,7 @@ async def generate_hero_turn(
 
     for provider_name, fn in providers:
         try:
-            res = await asyncio.wait_for(asyncio.to_thread(fn, fact_json), timeout=8.0)
+            res = await asyncio.wait_for(asyncio.to_thread(fn, fact_json), timeout=4.5)
             if isinstance(res, dict) and isinstance(res.get("briefing_lines"), list) and len(res["briefing_lines"]) == 3:
                 headline = res.get("headline")
                 lines = list(res["briefing_lines"])

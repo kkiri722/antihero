@@ -1,9 +1,9 @@
-export type Grade = 'DOA' | 'BLEEDING' | 'SPARED'
-export type Severity = 'critical' | 'warning' | 'info'
+type Grade = 'DOA' | 'BLEEDING' | 'SPARED'
+type Severity = 'critical' | 'warning' | 'info'
 export type TargetPlatform = 'hybrid' | 'desktop' | 'mobile'
 
-export type FindingStatus = 'pass' | 'fail' | 'na' | 'skipped'
-export type FindingAxis = 'release' | 'hygiene' | 'slop'
+type FindingStatus = 'pass' | 'fail' | 'na' | 'skipped'
+type FindingAxis = 'release' | 'hygiene' | 'slop'
 
 export interface CheckFinding {
   code: string
@@ -23,7 +23,7 @@ export interface WasteEstimate {
   wasted_bandwidth_gb: number
 }
 
-export interface KeyStat {
+interface KeyStat {
   label: string
   value: string
   tone: 'danger' | 'warn' | 'muted'

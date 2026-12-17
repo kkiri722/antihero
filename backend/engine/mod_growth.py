@@ -228,13 +228,11 @@ async def check_gr02_crawl_and_404(
 
     issues: list[str] = []
     evidence = None
-    robots_missing = True
 
     if isinstance(r_res, tuple):
         r_status, r_headers, r_bytes, _ = r_res
         r_ctype = r_headers.get("content-type", "").lower()
         if r_status == 200 and "html" not in r_ctype:
-            robots_missing = False
             r_text = r_bytes.decode("utf-8", errors="replace")
             if _robots_blocks_all(r_text):
                 issues.append("/robots.txt에 Disallow: / 전체 차단 설정됨")

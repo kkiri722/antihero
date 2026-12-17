@@ -392,92 +392,81 @@ export function VerdictCard({
   return (
     <section
       aria-label="배포 판정 요약"
-      className="w-full bg-card border border-hairline rounded-sm p-7 sm:p-10 flex flex-col gap-7"
+      className="relative w-full bg-card border border-hairline rounded-xs p-6 sm:p-8 flex flex-col gap-6"
     >
-      <div className="grid grid-cols-1 md:grid-cols-[1.65fr_1fr] gap-8 lg:gap-10 items-center">
-        <div className="flex flex-col sm:flex-row items-center gap-5 sm:gap-6">
-          <div className="w-48 h-40 sm:w-56 sm:h-44 lg:w-64 lg:h-48 shrink-0 flex items-center justify-center overflow-hidden">
+      <span className="pointer-events-none absolute top-0 left-0 w-3 h-3 border-t border-l border-danger" aria-hidden="true" />
+      <span className="pointer-events-none absolute top-0 right-0 w-3 h-3 border-t border-r border-danger" aria-hidden="true" />
+      <span className="pointer-events-none absolute bottom-0 left-0 w-3 h-3 border-b border-l border-danger" aria-hidden="true" />
+      <span className="pointer-events-none absolute bottom-0 right-0 w-3 h-3 border-b border-r border-danger" aria-hidden="true" />
+
+      <div className="grid grid-cols-1 lg:grid-cols-[1.3fr_1fr] gap-8 items-center">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 sm:gap-6">
+          <div className="w-28 h-28 sm:w-36 sm:h-36 shrink-0 bg-surface border border-hairline flex items-center justify-center p-2 overflow-hidden">
             <img
               src={getVerdictMascot(verdict.grade, totalScore)}
               alt="anti-hero 404 부적 저승사자"
               className="w-full h-full object-contain select-none"
             />
           </div>
-          <div className="flex flex-col gap-2 min-w-0 text-center sm:text-left">
-            <h1 className="font-headline text-2xl sm:text-[26px] lg:text-[28px] leading-snug sm:leading-[36px] lg:leading-[38px] font-bold text-on-surface keep-all whitespace-pre-line tracking-tight">
+          <div className="flex flex-col gap-2 min-w-0">
+            <span className="font-mono text-[11px] font-bold text-danger border border-danger px-2 py-0.5 w-fit tracking-wider">
+              살생부 판정
+            </span>
+            <h1 className="font-headline text-2xl sm:text-[26px] leading-[1.35] font-bold text-on-surface keep-all whitespace-pre-line tracking-tight">
               {verdict.headline}
             </h1>
-            <span className="font-mono text-xs text-on-surface-dim sm:hidden truncate max-w-[260px]">
+            <span className="font-mono text-xs text-on-surface-dim lg:hidden truncate max-w-[280px]">
               {targetUrl}
             </span>
           </div>
         </div>
 
-        <div className="flex flex-col gap-4 pt-5 border-t border-hairline md:pt-0 md:border-t-0 md:border-l md:border-hairline md:pl-8">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center flex-wrap gap-2">
-              <span className="font-body text-xs font-medium text-on-surface-muted keep-all">
-                상용 서비스 기준
+        <div className="flex flex-col gap-3.5 pt-5 border-t border-hairline lg:pt-0 lg:border-t-0 lg:border-l lg:border-hairline lg:pl-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+            <span className={`font-headline text-xl sm:text-2xl leading-tight font-bold keep-all ${gradeMeta.colorClass}`}>
+              {benchmarkTier}
+            </span>
+            <div className="flex items-baseline gap-1 shrink-0 tabular-nums">
+              <span className="font-display text-3xl sm:text-4xl font-bold text-on-surface">
+                {totalScore}
               </span>
-              {verdict.site_profile && (
-                <span className="font-mono text-[11px] text-on-surface-muted bg-surface border border-hairline px-2 py-0.5 rounded-xs">
-                  {verdict.site_profile}
-                </span>
-              )}
-              <span className="font-mono text-[11px] text-on-surface-muted bg-surface border border-hairline px-2 py-0.5 rounded-xs">
-                {scanMode === 'repo' ? '코드' : scanMode === 'deep' ? '정밀' : '빠른'}
-              </span>
-              {scanMode !== 'repo' && (
-                <span className="font-mono text-[11px] text-on-surface-muted bg-surface border border-hairline px-2 py-0.5 rounded-xs">
-                  {targetPlatform === 'mobile' ? '모바일' : 'PC'}
-                </span>
-              )}
+              <span className="font-mono text-xs text-on-surface-dim">/ 100점</span>
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-baseline justify-between gap-3 flex-wrap">
-              <span className={`font-headline text-2xl sm:text-[26px] leading-tight font-bold keep-all ${gradeMeta.colorClass}`}>
-                {benchmarkTier}
+          {beforeAfter && (beforeAfter.score_delta !== 0 || beforeAfter.grade_improved) && (
+            <div className="inline-flex items-center gap-2 font-mono text-xs bg-surface border border-hairline rounded-xs px-2.5 py-1 w-fit">
+              <span className="text-on-surface-dim">Before → After</span>
+              <span className="text-on-surface-muted">
+                {beforeAfter.prev_grade} {beforeAfter.prev_score}점
               </span>
-              <span className="font-mono text-sm text-on-surface-muted tabular-nums shrink-0">
-                <strong className="text-lg font-bold text-on-surface">{totalScore}</strong> / 100점
+              <span className="text-on-surface-dim">→</span>
+              <span
+                className={
+                  beforeAfter.grade_improved || beforeAfter.score_delta > 0
+                    ? 'text-success font-bold'
+                    : 'text-on-surface font-bold'
+                }
+              >
+                {verdict.grade} {totalScore}점 (
+                {beforeAfter.score_delta >= 0 ? `+${beforeAfter.score_delta}` : beforeAfter.score_delta}점)
               </span>
             </div>
-            {beforeAfter && (beforeAfter.score_delta !== 0 || beforeAfter.grade_improved) && (
-              <div className="inline-flex items-center gap-2 font-mono text-xs bg-surface border border-hairline rounded-xs px-2.5 py-1 w-fit">
-                <span className="text-on-surface-dim">Before → After</span>
-                <span className="text-on-surface-muted">
-                  {beforeAfter.prev_grade} {beforeAfter.prev_score}점
-                </span>
-                <span className="text-on-surface-dim">→</span>
-                <span
-                  className={
-                    beforeAfter.grade_improved || beforeAfter.score_delta > 0
-                      ? 'text-success font-bold'
-                      : 'text-on-surface font-bold'
-                  }
-                >
-                  {verdict.grade} {totalScore}점 (
-                  {beforeAfter.score_delta >= 0 ? `+${beforeAfter.score_delta}` : beforeAfter.score_delta}점)
-                </span>
-              </div>
-            )}
-            {verdict.benchmark_comment && (
-              <p className="font-body text-xs sm:text-[13px] text-on-surface-muted keep-all leading-relaxed">
-                {verdict.benchmark_comment}
-              </p>
-            )}
-          </div>
+          )}
 
-          <div className={`grid ${gridColsClass} gap-x-4 gap-y-3 pt-3 border-t border-hairline`}>
+          {verdict.benchmark_comment && (
+            <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all leading-relaxed">
+              {verdict.benchmark_comment}
+            </p>
+          )}
+
+          <div className={`grid ${gridColsClass} gap-x-6 gap-y-2.5 pt-1`}>
             {pillars.map((p) => (
-              <div key={p.label} className="flex flex-col gap-0.5 min-w-0">
-                <span className="inline-flex items-center gap-1.5 font-body text-xs text-on-surface-muted whitespace-nowrap">
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${p.dotClass}`} aria-hidden="true" />
+              <div key={p.label} className="flex items-center justify-between gap-2 border-b border-hairline pb-1.5 min-w-0">
+                <span className="font-body text-xs text-on-surface-muted whitespace-nowrap">
                   {p.label}
                 </span>
-                <span className={`font-mono text-sm font-bold tabular-nums whitespace-nowrap ${p.textClass}`}>
+                <span className={`font-mono text-xs sm:text-[13px] font-bold tabular-nums whitespace-nowrap ${p.textClass}`}>
                   {p.score}/{p.max_score}
                 </span>
               </div>
@@ -486,25 +475,30 @@ export function VerdictCard({
         </div>
       </div>
 
-      <div className="pt-4 border-t border-hairline flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 font-body text-xs sm:text-sm text-on-surface-muted tabular-nums keep-all">
+      <div className="pt-4 border-t border-hairline flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-on-surface-muted tabular-nums keep-all">
           <span>
-            핵심 검증 <strong className="font-mono text-on-surface">{applicable}/{totalCore}</strong>건
+            핵심 검증 <strong className="text-on-surface">{applicable}/{totalCore}</strong>건
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            상용 서비스 기준 ({verdict.site_profile || (scanMode === 'repo' ? '소스 레포' : '웹앱')}
+            {scanMode !== 'repo' ? ` · ${targetPlatform === 'mobile' ? '모바일' : 'PC'}` : ''})
           </span>
           {verdict.auth_wall_detected && (
-            <span className="font-mono text-xs text-primary bg-surface border border-primary/40 px-2 py-0.5 rounded-xs">
+            <span className="text-[11px] text-primary bg-surface border border-primary/40 px-2 py-0.5 rounded-xs">
               로그인 벽 내부 미검증
             </span>
           )}
           {(verdict.skipped_count ?? 0) > 0 && (
-            <span className="font-mono text-xs text-on-surface-dim">
+            <span className="text-on-surface-dim">
               · 시간 상한 생략 {verdict.skipped_count}건
             </span>
           )}
         </div>
 
         {hygieneCnt > 0 && (
-          <span className="font-mono text-xs text-on-surface-muted keep-all">
+          <span className="font-mono text-xs text-on-surface-dim keep-all tabular-nums">
             코드 정리 추천 {hygieneCnt}건 (출시 등급 무관)
           </span>
         )}

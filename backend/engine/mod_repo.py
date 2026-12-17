@@ -1161,7 +1161,7 @@ def _check_lk07_supabase_rls(snapshot: RepoSnapshot) -> CheckFinding:
     open_policies: list[str] = []
     first_sel = None
 
-    for path, text in sql_files.items():
+    for _path, text in sql_files.items():
         for m in _SQL_ENABLE_RLS_RE.finditer(text):
             rls_enabled.add(m.group(1).strip('"\'').lower())
 

@@ -29,7 +29,7 @@ export interface TalismanPreset {
 
 export type ArmoryCategory = 'ui' | 'motion' | 'visual' | 'guard' | 'launch'
 
-export type ArmoryLicense = 'MIT' | 'Apache-2.0' | 'ISC' | 'BSD-3' | 'OFL-1.1'
+type ArmoryLicense = 'MIT' | 'Apache-2.0' | 'ISC' | 'BSD-3' | 'OFL-1.1'
 
 export interface ArmoryItem {
   id: string

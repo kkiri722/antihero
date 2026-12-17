@@ -1,9 +1,8 @@
 import asyncio
 import re
 import time
-from collections import Counter
 from datetime import date
-from typing import Callable, Optional
+from typing import Optional
 from urllib.parse import urlparse
 
 from playwright.async_api import Page
@@ -671,6 +670,7 @@ async def _run_happy_path_inner(page: Page, ctx, deadline: float) -> tuple[Check
 
             if len(ctx.page_errors) > errs_before:
                 err_msg = ctx.page_errors[errs_before][:140]
+                prefix = f"({', '.join(explored_notes)}) " if explored_notes else ""
                 shot = await take_evidence_b64(page)
                 return (
                     CheckFinding(
@@ -678,7 +678,7 @@ async def _run_happy_path_inner(page: Page, ctx, deadline: float) -> tuple[Check
                         passed=False,
                         severity="critical",
                         title="핵심 기능 실사용(Happy-Path)",
-                        detail=f"정상 값 입력 후 제출 시 런타임 예외가 발생했습니다: {err_msg}",
+                        detail=f"{prefix}정상 값 입력 후 제출 시 런타임 예외가 발생했습니다: {err_msg}",
                         metric="정상 제출 크래시",
                         evidence_selector=form_info["submitSelector"],
                         screenshot_b64=shot,

@@ -127,7 +127,7 @@
     "license": "ISC",
     "stacks": ["React", "Next.js", "Vite"],
     "solvesDefects": ["SL-02", "SL-04"],
-    "sagongComment": "제목마다 ✨🚀💡 이모지 도배해서 AI 복붙 티 내는 버릇, 이 SVG 아이콘 세트로 끊어.",
+    "sagongComment": "제목마다 이모지 도배해서 AI 복붙 티 내는 버릇, 이 SVG 아이콘 세트로 끊어.",
     "whenToUse": "UI 전반의 이모지 배지를 정리하고 1.5px/2px 선 굵기가 통일된 아이콘을 쓸 때",
     "installCmd": "npm install lucide-react",
     "agentPrompt": "UI 버튼·카드 제목·메뉴에 남발된 장식용 이모지(✨, 🚀, 🔥, 💡 등)를 찾아 lucide-react SVG 아이콘(strokeWidth 1.75)으로 교체해줘. 콘텐츠 의미상 필요한 이모지까지 지우지 않도록 교체 대상 목록을 먼저 보여주고 확인받아.",

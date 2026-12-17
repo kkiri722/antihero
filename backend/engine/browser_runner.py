@@ -11,11 +11,11 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 from playwright.async_api import async_playwright
 
-from backend.engine import grader, mod_bounce, mod_crash, mod_functional, mod_growth, mod_leak, mod_monkey, mod_slop
+from backend.engine import grader, mod_bounce, mod_crash, mod_functional, mod_growth, mod_leak, mod_slop
 from backend.guards.domain_guard import is_payment_domain, resolve_and_check_host
 from backend.models import CheckFinding, ModulesResult, Verdict
 
-MAX_SCAN_SEC = 25.0
+MAX_SCAN_SEC = 18.0
 MAX_BYTES = 15 * 1024 * 1024
 MAX_JS_BUNDLES = 12
 MAX_JS_TEXT_BYTES = 2 * 1024 * 1024
@@ -27,8 +27,8 @@ class ScanPolicy:
     mode: str = "public_web"          # "public_web" | "local_mcp"
     allow_private_ip: bool = False    # True only for local_mcp
     block_writes: bool = True         # False only with explicit dev approval in local_mcp
-    write_mock_delay_ms: int = 1100   # Virtual latency to verify loading-lock in CR-01
-    max_duration_sec: float = 25.0    # Hard scan timeout budget
+    write_mock_delay_ms: int = 900    # Virtual latency to verify loading-lock in CR-01
+    max_duration_sec: float = 18.0    # Hard scan timeout budget
     max_transfer_mb: float = 15.0     # Hard cumulative byte budget
     storage_state_path: Optional[str] = None  # Authenticated Playwright storage state (MCP)
 
@@ -796,15 +796,16 @@ async def _scan_with_browser(
         page.on("pageerror", on_pageerror)
 
         try:
-            nav_ms = int(min(6.0, max(1.5, ctx.remaining())) * 1000)
+            _notify_stage(on_stage, "첫 화면 로드 · 레이아웃 점검 중...", 16)
+            nav_ms = int(min(5.0, max(1.5, ctx.remaining())) * 1000)
             await page.goto(target_url, wait_until="domcontentloaded", timeout=nav_ms)
             try:
                 await page.wait_for_load_state(
-                    "networkidle", timeout=int(min(1.2, max(0.3, ctx.remaining())) * 1000)
+                    "networkidle", timeout=int(min(0.8, max(0.25, ctx.remaining())) * 1000)
                 )
             except Exception:
                 pass
-            await asyncio.sleep(min(0.45, max(0.0, ctx.remaining())))
+            await asyncio.sleep(min(0.25, max(0.0, ctx.remaining())))
 
             if js_tasks:
                 await asyncio.gather(*js_tasks, return_exceptions=True)
@@ -919,14 +920,13 @@ async def _scan_with_browser(
             )
 
             # ── Stage 1: 0ms passive checks + real modal close & mobile hamburger click ──
-            _notify_stage(on_stage, "첫 화면 팝업 해제·레이아웃 검문 중...", 24)
+            _notify_stage(on_stage, "모바일(390px) · 팝업 · AI 티 점검 중...", 32)
             bn02 = await mod_bounce.check_bn02_popup(page, threshold=0.35, label="데스크톱")
             lg01 = await mod_growth.check_lg01_forms_and_privacy(page)
             slop_findings, slop_score = await mod_slop.run_slop_checks(page)
             cr03 = await mod_crash.check_cr03_assets_and_og(page, ctx)
             cr04 = mod_crash.check_cr04_stack_traces(ctx)
 
-            _notify_stage(on_stage, "모바일(390px) 가려진 버튼·햄버거 메뉴 실클릭 중...", 34)
             await page.set_viewport_size({"width": 390, "height": 844})
             await asyncio.sleep(0.08)
             bn01 = await mod_bounce.check_bn01_mobile(page, ctx=ctx)
@@ -938,7 +938,7 @@ async def _scan_with_browser(
             await asyncio.sleep(0.05)
 
             # ── Stage 2: Lightweight HTTP probes (LK-01..07, LK-09..10, GR-01, GR-02) ──
-            _notify_stage(on_stage, "보안 헤더·시크릿·BaaS 누수 정밀 검문 중...", 46)
+            _notify_stage(on_stage, "보안 헤더 · 시크릿 · 누수 점검 중...", 48)
             leak_findings, extra_api_calls, wasted_gb = await mod_leak.run_leak_checks(
                 page, ctx, site_profile=early_profile
             )
@@ -948,7 +948,7 @@ async def _scan_with_browser(
             leak_findings.extend([lk07, lk09, lk10])
 
             try:
-                gr01, gr02 = await asyncio.wait_for(growth_task, timeout=max(0.3, min(2.0, ctx.remaining())))
+                gr01, gr02 = await asyncio.wait_for(growth_task, timeout=max(0.3, min(1.5, ctx.remaining())))
             except Exception:
                 gr01 = CheckFinding(
                     code="GR-01", passed=True, status="skipped", axis="hygiene", severity="info",
@@ -959,25 +959,25 @@ async def _scan_with_browser(
                     title="검색 색인·Soft-404 차단", detail="시간 상한으로 robots/404 확인을 생략했습니다.",
                 )
 
-            # ── Stage 3: ACTIVE_ATTACK (Deep Explorer CR-05 -> reload inner app -> CR-01 -> CR-02 -> gremlins.js) ──
+            # ── Stage 3: Functional & resilience checks (CR-05 -> CR-01 -> CR-02) ──
             ctx.scan_phase = "ACTIVE_ATTACK"
 
-            if ctx.remaining() > 2.2:
-                _notify_stage(on_stage, "탭 순회·'시작하기' 진입으로 실제 기능 써보는 중...", 58)
+            if ctx.remaining() > 2.0:
+                _notify_stage(on_stage, "핵심 버튼 · 입력 동작 점검 중...", 64)
                 ctx.current_step = "CR-05"
                 writes_before_cr05 = len(ctx.intercepted_writes)
-                cr05_budget = min(6.0, max(2.2, ctx.remaining() - 7.5))
-                cr05, mutated_dom = await mod_functional.check_cr05_happy_path(page, ctx, budget_sec=cr05_budget)
+                cr05_budget = min(3.0, max(1.5, ctx.remaining() - 4.5))
+                cr05, _ = await mod_functional.check_cr05_happy_path(page, ctx, budget_sec=cr05_budget)
                 writes_in_cr05 = len(ctx.intercepted_writes) > writes_before_cr05
                 attack_url = ctx.active_app_url or target_url
-                if (mutated_dom or writes_in_cr05) and ctx.remaining() > 2.0:
+                if writes_in_cr05 and ctx.remaining() > 2.5:
                     try:
                         await page.goto(
                             attack_url,
                             wait_until="domcontentloaded",
-                            timeout=int(min(2.5, max(1.0, ctx.remaining())) * 1000),
+                            timeout=int(min(1.8, max(0.8, ctx.remaining() - 1.5)) * 1000),
                         )
-                        await asyncio.sleep(0.2)
+                        await asyncio.sleep(0.15)
                     except Exception:
                         pass
             else:
@@ -990,7 +990,7 @@ async def _scan_with_browser(
                     detail="잔여 시간 부족으로 실사용 기능 검증을 생략했습니다.",
                 )
 
-            _notify_stage(on_stage, "광클 5연타·입력 폭탄 & gremlins.js 몽키 폭격 중...", 72)
+            _notify_stage(on_stage, "중복 클릭 잠금 · 입력 예외 점검 중...", 76)
             if ctx.remaining() > 1.5:
                 ctx.current_step = "CR-01"
                 cr01 = await mod_crash.check_cr01_rage_click(page, ctx)
@@ -1005,36 +1005,9 @@ async def _scan_with_browser(
                 )
 
             ctx.last_mock_write_ts = 0.0
-            if ctx.remaining() > 1.2:
+            if ctx.remaining() > 1.0:
                 ctx.current_step = "CR-02"
                 cr02 = await mod_crash.check_cr02_input_bomb(page, ctx)
-                monkey_budget = min(1.8, max(0.0, ctx.remaining() - 4.5))
-                if cr02.passed and monkey_budget > 0.5:
-                    monkey_res = await mod_monkey.run_seeded_monkey_burst(
-                        page,
-                        ctx,
-                        seed_str=ctx.active_app_url or target_url,
-                        duration_cap_sec=monkey_budget,
-                    )
-                    if monkey_res["new_page_errors"]:
-                        shot_m = await mod_crash.take_evidence_b64(page)
-                        cr02 = CheckFinding(
-                            code="CR-02",
-                            passed=False,
-                            severity="critical",
-                            title="입력 폭탄 & 런타임 에러",
-                            detail=(
-                                f"gremlins.js 몽키 폭격({monkey_res['actions']}회) 중 미처리 런타임 예외가 터졌습니다: "
-                                f"{monkey_res['new_page_errors'][0][:140]}"
-                            ),
-                            metric="몽키 폭격 크래시",
-                            evidence_selector=cr02.evidence_selector or "body",
-                            screenshot_b64=shot_m,
-                        )
-                    elif monkey_res["ran"] and monkey_res["actions"] > 0 and cr02.status == "pass":
-                        cr02 = cr02.model_copy(
-                            update={"detail": f"{cr02.detail} (gremlins.js {monkey_res['actions']}회 몽키 폭격 통과)"}
-                        )
             else:
                 cr02 = CheckFinding(
                     code="CR-02",
@@ -1058,13 +1031,11 @@ async def _scan_with_browser(
                 "인증·백엔드 앱" if has_auth else ("데이터·폼 앱" if has_backend else "정적·랜딩 앱")
             )
 
-            # ── Stage 4: High-cost isolated checks (BN-03 Slow 4G + BN-04 Dark mode) ──
-            _notify_stage(on_stage, "저속망(Slow 4G)·OS 다크모드 최종 확인 중...", 84)
+            # ── Stage 4: Fast Slow-4G latency estimate + Dark mode contrast check ──
+            _notify_stage(on_stage, "로딩 속도 · 다크모드 최종 점검 중...", 88)
             ctx.current_step = "STAGE_4"
-            bn03 = await mod_bounce.check_bn03_slow_3g(
-                browser, target_url, ctx.remaining(), handle_route, site_profile=site_profile_now
-            )
-            if ctx.remaining() >= 0.8:
+            bn03 = await mod_bounce.check_bn03_fast_load(page, ctx, site_profile=site_profile_now)
+            if ctx.remaining() >= 0.6:
                 bn04 = await mod_bounce.check_bn04_dark_mode(page)
             else:
                 bn04 = CheckFinding(

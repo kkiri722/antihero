@@ -97,34 +97,40 @@ export function ShowcaseBoard({
   }
 
   return (
-    <section className="w-full max-w-[1080px] mx-auto pt-4 pb-20 flex flex-col gap-7">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-hairline pb-6">
-        <div>
-          <span className="font-mono text-xs text-primary tracking-wider uppercase">
-            VERIFIED SHOWCASE · 70+ PASSED
-          </span>
-          <h1 className="mt-1.5 font-headline text-2xl sm:text-3xl font-bold text-on-surface keep-all">
-            검문 통과 쇼케이스
-          </h1>
-          <p className="mt-1.5 font-body text-sm text-on-surface-muted keep-all">
-            Anti-Hero 70점 이상 검문을 통과하고 개발자가 직접 강점을 적어 올린 웹·앱 목록이야.
-          </p>
+    <section className="w-full max-w-[1040px] mx-auto pt-6 pb-20 flex flex-col gap-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-hairline pb-5">
+        <div className="flex items-center gap-4">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-card border border-hairline flex items-center justify-center p-1.5">
+            <img
+              src="/mascot/angel.webp"
+              alt="사공사자 쇼케이스 마스코트"
+              className="w-full h-full object-contain select-none"
+            />
+          </div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="font-headline text-xl sm:text-2xl font-bold text-on-surface keep-all tracking-tight">
+              검문 통과 쇼케이스
+            </h1>
+            <span className="font-mono text-[11px] font-bold text-danger border border-danger px-2 py-0.5 tabular-nums">
+              生 · 검문 통과
+            </span>
+          </div>
         </div>
 
         <button
           type="button"
           onClick={onGoToScanner}
-          className="min-h-[42px] px-4 py-2 rounded-xs bg-primary text-on-primary font-headline text-xs sm:text-sm font-bold hover:bg-on-surface transition-colors cursor-pointer shrink-0 keep-all"
+          className="min-h-[42px] px-5 py-2 rounded-xs bg-primary text-on-primary font-headline text-xs sm:text-[13px] font-bold hover:bg-on-surface transition-colors cursor-pointer shrink-0 keep-all"
         >
           내 서비스 검문받고 올리기 →
         </button>
       </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-hairline">
         <div
           role="tablist"
           aria-label="분야 필터"
-          className="inline-flex items-center gap-1 bg-card border border-hairline rounded-xs p-1 w-fit"
+          className="flex flex-wrap items-center gap-x-6 gap-y-1"
         >
           {(
             [
@@ -141,10 +147,10 @@ export function ShowcaseBoard({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setCategory(tab.key)}
-                className={`min-h-[34px] px-3.5 rounded-xs font-headline text-xs font-bold transition-colors cursor-pointer keep-all ${
+                className={`pb-3 pt-1 font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all border-b-2 -mb-px ${
                   active
-                    ? 'bg-primary text-on-primary'
-                    : 'text-on-surface-muted hover:text-on-surface'
+                    ? 'border-primary text-on-surface font-bold'
+                    : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
                 }`}
               >
                 {tab.label}
@@ -153,7 +159,7 @@ export function ShowcaseBoard({
           })}
         </div>
 
-        <div className="inline-flex items-center gap-1.5">
+        <div className="inline-flex items-center gap-1.5 pb-2.5 sm:pb-2">
           {(
             [
               { key: 'latest', label: '최신순' },
@@ -167,10 +173,10 @@ export function ShowcaseBoard({
                 key={s.key}
                 type="button"
                 onClick={() => setSort(s.key)}
-                className={`px-3 py-1.5 rounded-xs border font-body text-xs transition-colors cursor-pointer keep-all ${
+                className={`px-3 py-1 rounded-xs border font-mono text-xs transition-colors cursor-pointer keep-all ${
                   active
-                    ? 'bg-primary/15 border-primary/70 text-primary font-semibold'
-                    : 'bg-card border-hairline text-on-surface-muted hover:text-on-surface'
+                    ? 'bg-card border-primary text-primary font-bold'
+                    : 'bg-surface border-hairline text-on-surface-muted hover:text-on-surface'
                 }`}
               >
                 {s.label}
@@ -222,8 +228,9 @@ export function ShowcaseBoard({
             return (
               <article
                 key={item.id}
-                className="bg-card border border-hairline rounded-sm p-5 sm:p-6 flex flex-col justify-between gap-4 hover:border-input-border transition-colors"
+                className="relative bg-card border border-hairline rounded-xs p-5 sm:p-6 flex flex-col justify-between gap-4 hover:border-input-border transition-colors"
               >
+                <span className="pointer-events-none absolute top-0 left-0 w-2 h-2 border-t border-l border-danger" aria-hidden="true" />
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2">

@@ -448,6 +448,102 @@ BN03_FCP_BUDGET_MS = {
 }
 
 
+async def check_bn03_fast_load(
+    page: Page,
+    ctx,
+    site_profile: str = "데이터·폼 앱",
+) -> CheckFinding:
+    """BN-03: Zero-reload Slow-4G latency estimate from measured FCP/TTFB + CDP transfer bytes."""
+    mild_ms, severe_ms = BN03_FCP_BUDGET_MS.get(site_profile, (3000, 4200))
+    try:
+        perf = await page.evaluate(
+            """() => {
+                const paints = performance.getEntriesByType('paint');
+                const fcp = paints.find(e => e.name === 'first-contentful-paint');
+                const nav = performance.getEntriesByType('navigation')[0];
+                const ttfb = nav ? Math.max(0, Math.round(nav.responseStart - nav.requestStart)) : 120;
+                const dcl = nav ? Math.round(nav.domContentLoadedEventEnd) : null;
+                const hasSkeleton = Boolean(document.querySelector(
+                    '[aria-busy="true"], .skeleton, [class*="skeleton"], [class*="loading"], [class*="spinner"]'
+                ));
+                const textLen = (document.body?.innerText || '').trim().length;
+                return {
+                    fcpMs: fcp ? Math.round(fcp.startTime) : dcl,
+                    ttfbMs: ttfb,
+                    hasSkeleton,
+                    textLen,
+                };
+            }"""
+        )
+    except Exception:
+        return CheckFinding(
+            code="BN-03",
+            passed=True,
+            severity="warning",
+            title="저속망 백지 지옥",
+            detail="초기 렌더링 지연 위험이 포착되지 않았습니다.",
+        )
+
+    fcp_ms = perf.get("fcpMs")
+    ttfb_ms = int(perf.get("ttfbMs") or 120)
+    responses = list(getattr(ctx, "responses", []) or [])
+    start_ts = float(getattr(ctx, "start_ts", 0.0) or 0.0)
+    # Count only initial render-blocking assets (HTML/CSS/first JS), not lazy images/media
+    critical_bytes = sum(
+        int(r.get("size_bytes") or 0)
+        for r in responses
+        if r.get("resource_type") in ("document", "stylesheet", "script")
+        and (start_ts <= 0.0 or float(r.get("ts") or 0.0) - start_ts <= 4.0)
+    )
+    if critical_bytes <= 0:
+        total_bytes = int(getattr(ctx, "total_bytes", 0) or 0)
+        critical_bytes = min(total_bytes, 600 * 1024)
+    # Estimate cold Slow-4G (1.6 Mbps = 200 KB/s, +300ms RTT overhead) from critical-path bytes
+    wire_ms = round((critical_bytes * 8 / 1_600_000) * 1000) if critical_bytes > 0 else 0
+    est_slow4g_ms = max(int(fcp_ms or 0), ttfb_ms + 300 + wire_ms) if (fcp_ms is not None or critical_bytes > 0) else None
+
+    skeleton_early_ok = (
+        site_profile == "인증·백엔드 앱"
+        and bool(perf.get("hasSkeleton"))
+        and (est_slow4g_ms is None or est_slow4g_ms <= 2400)
+    )
+    if not skeleton_early_ok and (
+        (est_slow4g_ms is not None and est_slow4g_ms > mild_ms)
+        or (est_slow4g_ms is None and int(perf.get("textLen") or 0) == 0 and not perf.get("hasSkeleton"))
+    ):
+        is_severe = est_slow4g_ms is None or est_slow4g_ms > severe_ms
+        tier_tag = "심각 지연" if is_severe else "경미 지연"
+        detail_fcp = f"{round(est_slow4g_ms / 1000, 1)}초" if est_slow4g_ms is not None else "3초 이상 미렌더링"
+        limit_s = round(mild_ms / 1000, 1)
+        size_str = (
+            f"{round(critical_bytes / (1024 * 1024), 2)}MB"
+            if critical_bytes >= 1024 * 1024
+            else f"{max(1, round(critical_bytes / 1024))}KB"
+            if critical_bytes > 0
+            else "측정 불가"
+        )
+        return CheckFinding(
+            code="BN-03",
+            passed=False,
+            severity="warning",
+            title="저속망 백지 지옥",
+            detail=(
+                f"핵심 리소스({size_str})·FCP 기준 Slow 4G 환산 {detail_fcp} ({site_profile} 기준 {limit_s}초 초과, {tier_tag}) 및 스켈레톤 보완이 필요합니다."
+            ),
+            metric=f"환산 FCP {detail_fcp} · {tier_tag}",
+            evidence_selector="body",
+        )
+
+    fcp_label = f"{round(est_slow4g_ms / 1000, 2)}초" if est_slow4g_ms is not None else "기준 이내"
+    return CheckFinding(
+        code="BN-03",
+        passed=True,
+        severity="warning",
+        title="저속망 백지 지옥",
+        detail=f"핵심 리소스 FCP 기준 Slow 4G 환산 {fcp_label}({site_profile})로 백지 지연 없이 초기 화면이 렌더링됩니다.",
+    )
+
+
 async def check_bn03_slow_3g(
     browser: Browser,
     target_url: str,
@@ -619,7 +715,7 @@ async def check_bn04_dark_mode(page: Page) -> CheckFinding:
 
     collapsed = 0
     first_sel = None
-    for l_item, d_item in zip(light_samples, dark_samples):
+    for l_item, d_item in zip(light_samples, dark_samples, strict=False):
         if l_item["ratio"] >= 3.0 and d_item["ratio"] < 2.0:
             collapsed += 1
             if first_sel is None:

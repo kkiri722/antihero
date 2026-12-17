@@ -131,8 +131,8 @@ class ShowcaseAuthStore:
                     (clean_email, clean_nick, pw_hash, now),
                 )
                 user_id = int(cur.lastrowid)
-        except sqlite3.IntegrityError:
-            raise ValueError("이미 가입된 이메일 주소야.")
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("이미 가입된 이메일 주소야.") from exc
         return {"id": user_id, "email": clean_email, "nickname": clean_nick}
 
     def authenticate_user(self, email: str, password: str) -> Optional[dict]:

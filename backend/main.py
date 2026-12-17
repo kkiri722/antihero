@@ -566,10 +566,9 @@ async def _execute_scan(
 
     protected_assets: list[str] = []
     try:
-        await _emit(emit, "Playwright 샌드박스·쓰기 차단 가드 가동 중...", 22)
+        await _emit(emit, "브라우저 검문 환경 준비 중...", 10)
         async with SCAN_SEMAPHORE:
             if parsed_repo:
-                await _emit(emit, "라이브 URL + GitHub 레포 병렬 대조 분석 중...", 52)
                 scan_task = run_one_pass_scan(
                     guard.normalized_url,
                     allow_internal_demo=False,
@@ -661,7 +660,6 @@ async def _execute_scan(
                     target_platform=req.target_platform,
                 )
             else:
-                await _emit(emit, "콘솔 에러·API 과호출·모바일 3초 이탈 분석 중...", 56)
                 modules, verdict, elapsed, intercepted_writes, detected_stack, _ = await run_one_pass_scan(
                     guard.normalized_url,
                     allow_internal_demo=False,
@@ -669,7 +667,7 @@ async def _execute_scan(
                     target_platform=req.target_platform,
                 )
 
-        await _emit(emit, "판정 및 수정 프롬프트 생성 중...", 86)
+        await _emit(emit, "판정 및 수정 프롬프트 작성 중...", 92)
         hero = await generate_hero_turn(
             guard.normalized_url,
             verdict,
@@ -719,9 +717,13 @@ async def scan_site(req: ScanRequest, request: Request):
 @app.post("/api/scan/stream")
 async def scan_site_stream(req: ScanRequest, request: Request):
     queue: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
+    max_pct = 0
 
     async def _on_stage(step: str, pct: int) -> None:
-        await queue.put(("stage", json.dumps({"step": step, "pct": pct}, ensure_ascii=False)))
+        nonlocal max_pct
+        safe_pct = max(max_pct, min(98, int(pct)))
+        max_pct = safe_pct
+        await queue.put(("stage", json.dumps({"step": step, "pct": safe_pct}, ensure_ascii=False)))
 
     async def _runner() -> None:
         try:
@@ -808,7 +810,7 @@ async def report_permalink_page(scan_id: str, request: Request):
     target = str(safe_payload.get("target_url") or "")
     origin = str(request.base_url).rstrip("/")
     og_title = html.escape(f"[{grade} · {score}점] {tier} — Anti-Hero", quote=True)
-    og_desc = html.escape(f"{target} · 15초 출시 전 검문 리포트", quote=True)
+    og_desc = html.escape(f"{target} · 출시 전 실서비스 검문 리포트", quote=True)
     og_img = html.escape(f"{origin}/api/og/{scan_id}.png", quote=True)
     og_url = html.escape(f"{origin}/r/{scan_id}", quote=True)
 
