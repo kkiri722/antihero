@@ -83,7 +83,7 @@ function TechBadge({ label }: { label: string }) {
 
   if (version) {
     return (
-      <span className="inline-flex items-stretch rounded-[3px] overflow-hidden font-sans text-[11px] font-semibold leading-none tracking-tight select-none border border-white/10">
+      <span className="inline-flex items-stretch rounded-md overflow-hidden font-sans text-[11px] font-semibold leading-none tracking-tight select-none border border-white/10">
         <span className="inline-flex items-center gap-1.5 bg-[#555555] text-white px-2 py-1.5">
           <span className="font-mono text-[10px] opacity-90" aria-hidden="true">
             {style.glyph}
@@ -102,7 +102,7 @@ function TechBadge({ label }: { label: string }) {
 
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-[3px] px-2.5 py-1.5 font-sans text-[11px] font-semibold leading-none tracking-tight select-none border border-white/10"
+      className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-sans text-[11px] font-semibold leading-none tracking-tight select-none border border-white/10"
       style={{ backgroundColor: style.bg, color: style.fg }}
     >
       <span className="font-mono text-[10px] opacity-90" aria-hidden="true">
@@ -194,7 +194,7 @@ function FindingRow({
         {armoryMatches.length > 0 && onOpenArmory && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="font-mono text-[11px] text-on-surface-dim keep-all">
-              사공사자 무기고 추천:
+              추천 오픈소스:
             </span>
             {armoryMatches.map((rec) => (
               <button

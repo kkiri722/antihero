@@ -607,7 +607,7 @@ function App() {
               : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
           }`}
         >
-          비기닝 부적
+          시작 프롬프트
         </button>
         <button
           type="button"
@@ -618,7 +618,7 @@ function App() {
               : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
           }`}
         >
-          무기고
+          추천 오픈소스
         </button>
         <button
           type="button"
@@ -909,13 +909,15 @@ function App() {
       <main className="flex-1 w-full max-w-[1140px] mx-auto py-8 lg:py-14 grid grid-cols-1 lg:grid-cols-[1.1fr_0.9fr] gap-10 lg:gap-12 items-center">
         {/* Left Column: Talisman Seal Header + Checkpoint Form */}
         <section className="flex flex-col gap-7">
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-3">
-              <span className="font-mono text-[11px] font-bold text-danger border border-danger px-2 py-0.5 tabular-nums tracking-wider">
-                死 · 404 검문소
-              </span>
-              <span className="font-mono text-xs text-on-surface-dim tracking-wide">
-                사공사자 출입통제
+          <div className="flex flex-col gap-3.5">
+            <div className="flex items-center">
+              <span className="seal-stamp inline-flex items-center gap-2 px-2.5 py-1 rounded-[3px] select-none">
+                <span className="inline-flex items-center justify-center w-4 h-4 bg-[#B81D24]/90 text-[#F7E8C8] font-serif text-[11px] font-bold leading-none rounded-[2px]">
+                  死
+                </span>
+                <span className="font-headline text-[11px] font-bold tracking-[0.14em] text-[#E64952]">
+                  404 검문소
+                </span>
               </span>
             </div>
 
@@ -925,7 +927,7 @@ function App() {
                 bigtechRage ? 'text-danger animate-impact-shake' : 'text-on-surface'
               }`}
             >
-              {bigtechRage ? '내가 쫄아서 안간것같아??' : '배포 전에 내가 먼저 터뜨려줄게.'}
+              {bigtechRage ? '내가 쫄아서 안간것같아??' : '배포 전에 내가 먼저 터뜨려줄게'}
             </h1>
 
             <p
@@ -935,7 +937,7 @@ function App() {
             >
               {bigtechRage
                 ? '나대지말고 네 사이트나 넣어'
-                : '바이브코딩 앱, 배포 전에 나를 찾아. 404 부적 붙기 전에 먼저 막아줄게.'}
+                : '바이브코딩 앱 배포 전에 나를 찾아 404 부적 붙기 전에 먼저 막아줄게'}
             </p>
           </div>
 

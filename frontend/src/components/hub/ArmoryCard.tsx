@@ -5,11 +5,9 @@ import { copyTextToClipboard } from '../../utils/clipboard'
 
 interface ArmoryCardProps {
   item: ArmoryItem
-  activeDefectFilter?: string | null
-  onSelectDefect?: (code: string) => void
 }
 
-export function ArmoryCard({ item, activeDefectFilter, onSelectDefect }: ArmoryCardProps) {
+export function ArmoryCard({ item }: ArmoryCardProps) {
   const [copiedPrompt, setCopiedPrompt] = useState(false)
   const [copiedCmd, setCopiedCmd] = useState(false)
   const [showRawPrompt, setShowRawPrompt] = useState(false)
@@ -47,20 +45,16 @@ export function ArmoryCard({ item, activeDefectFilter, onSelectDefect }: ArmoryC
 
   return (
     <aside
-      aria-label={`${item.name} 상세 인스펙터`}
-      className="relative bg-card border border-hairline rounded-xs p-5 sm:p-6 flex flex-col gap-5 lg:sticky lg:top-20"
+      aria-label={`${item.name} 상세 안내`}
+      className="bg-card border border-hairline rounded-xs p-5 sm:p-6 flex flex-col gap-5 lg:sticky lg:top-20"
     >
-      <span className="pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t border-l border-danger" aria-hidden="true" />
-      <span className="pointer-events-none absolute top-0 right-0 w-2.5 h-2.5 border-t border-r border-danger" aria-hidden="true" />
-      <span className="pointer-events-none absolute bottom-0 left-0 w-2.5 h-2.5 border-b border-l border-danger" aria-hidden="true" />
-      <span className="pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b border-r border-danger" aria-hidden="true" />
       <div className="flex items-start justify-between gap-3 pb-4 border-b border-hairline">
         <div className="flex flex-col gap-1 min-w-0">
           <h2 className="font-headline text-xl font-bold text-on-surface keep-all">
             {item.name}
           </h2>
-          <span className="font-mono text-xs text-on-surface-dim">
-            {categoryLabel} · {item.license} · {item.stacks.join(' · ')}
+          <span className="font-body text-xs text-on-surface-dim">
+            {categoryLabel} · {item.license}
           </span>
         </div>
         <a
@@ -73,36 +67,29 @@ export function ArmoryCard({ item, activeDefectFilter, onSelectDefect }: ArmoryC
         </a>
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
+        <span className="font-mono text-[11px] font-bold text-primary">이게 뭐야?</span>
         <p className="font-body text-sm sm:text-[15px] font-medium text-on-surface keep-all leading-relaxed">
-          &ldquo;{item.sagongComment}&rdquo;
+          {item.sagongComment}
         </p>
+      </div>
+
+      <div className="bg-surface border border-hairline rounded-xs p-3.5 flex flex-col gap-1">
+        <span className="font-mono text-[11px] font-bold text-on-surface-muted">언제 쓰면 좋아?</span>
         <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all leading-relaxed">
           {item.whenToUse}
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        {item.solvesDefects.map((code) => {
-          const isActive =
-            Boolean(activeDefectFilter) &&
-            code.toUpperCase() === activeDefectFilter?.toUpperCase()
-          return (
-            <button
-              key={code}
-              type="button"
-              onClick={() => onSelectDefect?.(code)}
-              className={`font-mono text-[11px] px-2 py-0.5 rounded-xs border transition-colors cursor-pointer ${
-                isActive
-                  ? 'border-primary bg-primary/15 text-primary font-bold'
-                  : 'border-hairline bg-surface text-on-surface-muted hover:text-on-surface hover:border-input-border'
-              }`}
-              title={`${code} 결함 해결 부품만 필터링`}
-            >
-              {code}
-            </button>
-          )
-        })}
+      <div className="flex flex-wrap gap-1.5">
+        {item.stacks.map((stack) => (
+          <span
+            key={stack}
+            className="font-mono text-[11px] px-2 py-0.5 rounded-xs border border-hairline bg-surface text-on-surface-muted"
+          >
+            {stack}
+          </span>
+        ))}
       </div>
 
       <div className="flex items-center justify-between gap-2 bg-code-surface border border-hairline rounded-xs px-3 py-2.5">

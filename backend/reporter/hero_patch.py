@@ -564,9 +564,9 @@ def _call_openai_sync(fact_json: str) -> Optional[dict]:
             "messages": [{"role": "user", "content": _build_copy_prompt(fact_json)}],
             "response_format": {"type": "json_object"},
             "max_tokens": 280,
-            "temperature": 0.7,
+            "temperature": 0.25,
         },
-        timeout=4.0,
+        timeout=7.0,
     )
     if resp.status_code == 429:
         raise RuntimeError(f"OpenAI 429 rate limit: {resp.text[:120]}")
@@ -591,7 +591,7 @@ def _call_gemini_sync(fact_json: str) -> Optional[dict]:
     cfg_kwargs: dict[str, Any] = {
         "response_mime_type": "application/json",
         "max_output_tokens": 280,
-        "temperature": 0.65,
+        "temperature": 0.25,
     }
     thinking_cfg = _build_thinking_config(model)
     if thinking_cfg is not None:
@@ -643,6 +643,34 @@ def _build_compact_llm_facts(
     return json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
 
 
+def _build_stable_copy_cache_key(
+    verdict: Verdict,
+    modules: ModulesResult,
+    detected_stack: Optional[list[str]],
+    openai_key: str,
+    gemini_key: str,
+) -> str:
+    failed_sig = sorted(
+        f"{f.code}:{f.severity}:{f.axis}"
+        for f in (modules.crash + modules.leak + modules.bounce + modules.repo)
+        if not f.passed
+    )
+    stable_payload = {
+        "oai": _get_openai_model() if openai_key else "",
+        "gem": _get_gemini_model() if gemini_key else "",
+        "grade": verdict.grade,
+        "score": verdict.total_score,
+        "tier": verdict.benchmark_tier,
+        "profile": verdict.site_profile or "",
+        "slop": verdict.slop_score,
+        "failed": failed_sig,
+        "stack": sorted(list(detected_stack or [])[:5]),
+    }
+    return hashlib.sha256(
+        json.dumps(stable_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
 async def generate_hero_turn(
     target_url: str,
     verdict: Verdict,
@@ -666,9 +694,7 @@ async def generate_hero_turn(
         return base_turn
 
     fact_json = _build_compact_llm_facts(verdict, modules, detected_stack)
-    cache_key = hashlib.sha256(
-        f"{bool(openai_key)}:{_get_openai_model()}|{bool(gemini_key)}:{_get_gemini_model()}|{fact_json}".encode("utf-8")
-    ).hexdigest()
+    cache_key = _build_stable_copy_cache_key(verdict, modules, detected_stack, openai_key, gemini_key)
     cached = _COPY_CACHE.get(cache_key)
     if cached is not None:
         _COPY_CACHE.move_to_end(cache_key)
@@ -686,7 +712,7 @@ async def generate_hero_turn(
 
     for provider_name, fn in providers:
         try:
-            res = await asyncio.wait_for(asyncio.to_thread(fn, fact_json), timeout=4.5)
+            res = await asyncio.wait_for(asyncio.to_thread(fn, fact_json), timeout=7.5)
             if isinstance(res, dict) and isinstance(res.get("briefing_lines"), list) and len(res["briefing_lines"]) == 3:
                 headline = res.get("headline")
                 lines = list(res["briefing_lines"])

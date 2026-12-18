@@ -9,6 +9,36 @@ interface ArmoryViewProps {
   onGoToTalisman?: () => void
 }
 
+const DEFECT_PLAIN_LABEL: Record<string, string> = {
+  'SL-01': 'AI 복붙 티 개선',
+  'SL-02': '과도한 이모지·장식 정리',
+  'SL-03': '한글 가독성·폰트 정비',
+  'SL-04': 'AI 양산형 카드·스타일 개선',
+  'SL-05': '모션·인터랙션 보완',
+  'CR-01': '버튼 중복 클릭 방지',
+  'CR-02': '입력값·예외 방어',
+  'CR-03': '이미지·공유 미리보기 복구',
+  'CR-04': '오류 안내·에러 노출 차단',
+  'CR-05': '동작 안 하는 버튼·폼 복구',
+  'BN-01': '모바일 화면 깨짐 개선',
+  'BN-02': '첫 화면 가리는 팝업 개선',
+  'BN-03': '초기 로딩 속도 최적화',
+  'BN-04': '다크모드 가독성 보완',
+  'LK-01': 'API 중복 호출 차단',
+  'LK-02': '이미지·번들 용량 다이어트',
+  'LK-07': 'DB 접근 권한 보안',
+  'LK-08': 'AI 호출 제한·과금 방어',
+  'LK-09': '관리자 페이지 접근 제한',
+  'LK-11': '서버 액션 인증 보완',
+  'GR-01': '카톡·SNS 공유 썸네일 생성',
+  'GR-02': '검색엔진 노출 설정',
+}
+
+function getFriendlyDefectLabel(code: string): string {
+  const upper = code.trim().toUpperCase()
+  return DEFECT_PLAIN_LABEL[upper] ?? '선택한 검문 항목'
+}
+
 export function ArmoryView({
   initialDefectFilter = null,
   onChangeDefectFilter,
@@ -68,31 +98,21 @@ export function ArmoryView({
 
   return (
     <section
-      aria-label="사공사자 무기고"
+      aria-label="추천 오픈소스"
       className="w-full max-w-[1160px] mx-auto pt-6 pb-20 flex flex-col gap-6"
     >
       <div className="pb-5 border-b border-hairline flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-card border border-hairline flex items-center justify-center p-1.5">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-card border border-hairline rounded-xs flex items-center justify-center p-1.5">
             <img
               src="/mascot/eat.webp"
-              alt="사공사자 무기고 마스코트"
+              alt="사공사자 추천 오픈소스 마스코트"
               className="w-full h-full object-contain select-none"
             />
           </div>
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="font-headline text-xl sm:text-2xl font-bold text-on-surface keep-all tracking-tight">
-                사공사자 무기고
-              </h1>
-              <span className="font-mono text-[11px] font-bold text-danger border border-danger px-2 py-0.5 tabular-nums">
-                器 · 사공 무기고
-              </span>
-            </div>
-            <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
-              &ldquo;유튜브 뒤지며 삽질하지 마. AI 티 벗기고 배포 사고 막는 오픈소스 {ARMORY_ITEMS.length}종만 추렸어.&rdquo;
-            </p>
-          </div>
+          <h1 className="font-headline text-xl sm:text-2xl font-bold text-on-surface keep-all tracking-tight">
+            추천 오픈소스
+          </h1>
         </div>
 
         {onGoToTalisman && (
@@ -101,13 +121,13 @@ export function ArmoryView({
             onClick={onGoToTalisman}
             className="min-h-[38px] px-3.5 py-1.5 rounded-xs border border-hairline bg-card font-headline text-xs font-bold text-on-surface-muted hover:text-primary hover:border-primary transition-colors cursor-pointer shrink-0 keep-all"
           >
-            새 프로젝트면 비기닝 부적부터 →
+            새 프로젝트면 시작 프롬프트부터 →
           </button>
         )}
       </div>
 
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-hairline">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-1" role="tablist" aria-label="무기고 카테고리">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1" role="tablist" aria-label="오픈소스 카테고리">
           {ARMORY_CATEGORIES.map((cat) => {
             const active = category === cat.id
             return (
@@ -134,8 +154,8 @@ export function ArmoryView({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="부품명, 스택, 결함코드(SL-01) 검색"
-            aria-label="무기고 검색"
+            placeholder="이름이나 용도 검색 (예: 알림, 로그인, 폰트, 폼)"
+            aria-label="오픈소스 검색"
             className="w-full min-h-[36px] px-3 py-1.5 bg-input-surface border border-input-border rounded-xs font-body text-xs sm:text-sm text-on-surface placeholder:text-on-surface-dim focus:outline-none focus:border-primary"
           />
         </div>
@@ -144,14 +164,14 @@ export function ArmoryView({
       {activeDefect && (
         <div className="bg-card border border-primary/50 rounded-xs px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <p className="font-body text-xs sm:text-sm text-on-surface keep-all">
-            검문소 <strong className="font-mono text-primary">{activeDefect}</strong> 결함을 해결하는 오픈소스만 표시 중 ({filteredItems.length}건)
+            <strong className="text-primary">{getFriendlyDefectLabel(activeDefect)}</strong>에 바로 적용하기 좋은 추천 오픈소스만 모아봤어 ({filteredItems.length}건)
           </p>
           <button
             type="button"
             onClick={() => setDefectFilter(null)}
             className="font-body text-xs text-on-surface-muted hover:text-on-surface cursor-pointer keep-all underline underline-offset-4"
           >
-            전체 {ARMORY_ITEMS.length}종 보기
+            전체 보기
           </button>
         </div>
       )}
@@ -159,7 +179,7 @@ export function ArmoryView({
       {filteredItems.length === 0 || !selectedItem ? (
         <div className="bg-card border border-hairline rounded-xs p-8 text-center flex flex-col items-center gap-3">
           <p className="font-body text-sm text-on-surface-muted keep-all">
-            조건에 맞는 무기고 부품이 없어. 필터나 검색어를 지워봐.
+            조건에 맞는 추천 오픈소스가 없어 필터나 검색어를 지워봐
           </p>
           <button
             type="button"
@@ -170,7 +190,7 @@ export function ArmoryView({
             }}
             className="min-h-[38px] px-4 py-1.5 rounded-xs border border-primary/60 text-primary font-headline text-xs font-bold hover:bg-primary hover:text-on-primary transition-colors cursor-pointer keep-all"
           >
-            전체 무기고 보기
+            전체 보기
           </button>
         </div>
       ) : (
@@ -187,34 +207,25 @@ export function ArmoryView({
                     type="button"
                     onClick={() => setSelectedId(item.id)}
                     aria-current={isSelected ? 'true' : undefined}
-                    className={`w-full py-3 px-3 text-left transition-colors cursor-pointer flex flex-col gap-1 border-l-2 ${
+                    className={`w-full py-3.5 px-3 text-left transition-colors cursor-pointer flex flex-col gap-1 border-l-2 ${
                       isSelected
                         ? 'border-l-primary bg-card'
                         : 'border-l-transparent hover:bg-card/50'
                     }`}
                   >
                     <div className="flex items-baseline justify-between gap-3">
-                      <div className="flex items-baseline gap-2.5 min-w-0">
-                        <span
-                          className={`font-headline text-sm font-bold keep-all truncate ${
-                            isSelected ? 'text-primary' : 'text-on-surface'
-                          }`}
-                        >
-                          {item.name}
-                        </span>
-                        <span className="font-mono text-[11px] text-on-surface-dim shrink-0">
-                          {catLabel} · {item.license}
-                        </span>
-                      </div>
                       <span
-                        className={`font-mono text-[11px] shrink-0 hidden sm:inline tabular-nums ${
-                          isSelected ? 'text-danger' : 'text-on-surface-dim'
+                        className={`font-headline text-sm font-bold keep-all truncate ${
+                          isSelected ? 'text-primary' : 'text-on-surface'
                         }`}
                       >
-                        {item.solvesDefects.slice(0, 3).join(' · ')}
+                        {item.name}
+                      </span>
+                      <span className="font-mono text-[11px] text-on-surface-dim shrink-0">
+                        {catLabel} · {item.license}
                       </span>
                     </div>
-                    <p className="font-body text-xs text-on-surface-muted truncate keep-all">
+                    <p className="font-body text-xs text-on-surface-muted line-clamp-1 keep-all">
                       {item.sagongComment}
                     </p>
                   </button>
@@ -224,13 +235,7 @@ export function ArmoryView({
           </div>
 
           <div className="lg:col-span-5">
-            <ArmoryCard
-              item={selectedItem}
-              activeDefectFilter={activeDefect}
-              onSelectDefect={(code) =>
-                setDefectFilter(activeDefect?.toUpperCase() === code.toUpperCase() ? null : code)
-              }
-            />
+            <ArmoryCard item={selectedItem} />
           </div>
         </div>
       )}

@@ -15,7 +15,7 @@ from backend.engine import grader, mod_bounce, mod_crash, mod_functional, mod_gr
 from backend.guards.domain_guard import is_payment_domain, resolve_and_check_host
 from backend.models import CheckFinding, ModulesResult, Verdict
 
-MAX_SCAN_SEC = 18.0
+MAX_SCAN_SEC = 55.0
 MAX_BYTES = 15 * 1024 * 1024
 MAX_JS_BUNDLES = 12
 MAX_JS_TEXT_BYTES = 2 * 1024 * 1024
@@ -28,7 +28,7 @@ class ScanPolicy:
     allow_private_ip: bool = False    # True only for local_mcp
     block_writes: bool = True         # False only with explicit dev approval in local_mcp
     write_mock_delay_ms: int = 900    # Virtual latency to verify loading-lock in CR-01
-    max_duration_sec: float = 18.0    # Hard scan timeout budget
+    max_duration_sec: float = 55.0    # Hard scan timeout budget
     max_transfer_mb: float = 15.0     # Hard cumulative byte budget
     storage_state_path: Optional[str] = None  # Authenticated Playwright storage state (MCP)
 
@@ -760,6 +760,7 @@ async def _scan_with_browser(
                     "content_type": headers.get("content-type", ""),
                     "size_bytes": size_bytes,
                     "resource_type": rtype,
+                    "phase": ctx.scan_phase,
                     "ts": time.monotonic(),
                 }
             )
@@ -796,16 +797,28 @@ async def _scan_with_browser(
         page.on("pageerror", on_pageerror)
 
         try:
-            _notify_stage(on_stage, "첫 화면 로드 · 레이아웃 점검 중...", 16)
-            nav_ms = int(min(5.0, max(1.5, ctx.remaining())) * 1000)
+            _notify_stage(on_stage, "첫 화면 끝까지 렌더링 대기 중...", 16)
+            nav_ms = int(min(15.0, max(5.0, ctx.remaining())) * 1000)
             await page.goto(target_url, wait_until="domcontentloaded", timeout=nav_ms)
             try:
                 await page.wait_for_load_state(
-                    "networkidle", timeout=int(min(0.8, max(0.25, ctx.remaining())) * 1000)
+                    "load", timeout=int(min(6.0, max(1.0, ctx.remaining())) * 1000)
                 )
             except Exception:
                 pass
-            await asyncio.sleep(min(0.25, max(0.0, ctx.remaining())))
+            try:
+                await page.wait_for_load_state(
+                    "networkidle", timeout=int(min(4.0, max(0.5, ctx.remaining())) * 1000)
+                )
+            except Exception:
+                pass
+            try:
+                await page.evaluate(
+                    "() => Promise.race([document.fonts ? document.fonts.ready : Promise.resolve(), new Promise(r => setTimeout(r, 1500))]).then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))"
+                )
+            except Exception:
+                pass
+            await asyncio.sleep(min(0.45, max(0.0, ctx.remaining())))
 
             if js_tasks:
                 await asyncio.gather(*js_tasks, return_exceptions=True)
@@ -928,14 +941,18 @@ async def _scan_with_browser(
             cr04 = mod_crash.check_cr04_stack_traces(ctx)
 
             await page.set_viewport_size({"width": 390, "height": 844})
-            await asyncio.sleep(0.08)
+            await asyncio.sleep(0.25)
+            try:
+                await page.evaluate("() => new Promise(r => requestAnimationFrame(() => r()))")
+            except Exception:
+                pass
             bn01 = await mod_bounce.check_bn01_mobile(page, ctx=ctx)
             if bn02.passed:
                 mob_bn02 = await mod_bounce.check_bn02_popup(page, threshold=0.30, label="모바일")
                 if not mob_bn02.passed:
                     bn02 = mob_bn02
             await page.set_viewport_size({"width": 1440, "height": 900})
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.15)
 
             # ── Stage 2: Lightweight HTTP probes (LK-01..07, LK-09..10, GR-01, GR-02) ──
             _notify_stage(on_stage, "보안 헤더 · 시크릿 · 누수 점검 중...", 48)
@@ -948,7 +965,7 @@ async def _scan_with_browser(
             leak_findings.extend([lk07, lk09, lk10])
 
             try:
-                gr01, gr02 = await asyncio.wait_for(growth_task, timeout=max(0.3, min(1.5, ctx.remaining())))
+                gr01, gr02 = await asyncio.wait_for(growth_task, timeout=max(1.0, min(6.0, ctx.remaining())))
             except Exception:
                 gr01 = CheckFinding(
                     code="GR-01", passed=True, status="skipped", axis="hygiene", severity="info",
@@ -966,18 +983,24 @@ async def _scan_with_browser(
                 _notify_stage(on_stage, "핵심 버튼 · 입력 동작 점검 중...", 64)
                 ctx.current_step = "CR-05"
                 writes_before_cr05 = len(ctx.intercepted_writes)
-                cr05_budget = min(3.0, max(1.5, ctx.remaining() - 4.5))
+                cr05_budget = min(10.0, max(2.0, ctx.remaining() - 8.0))
                 cr05, _ = await mod_functional.check_cr05_happy_path(page, ctx, budget_sec=cr05_budget)
                 writes_in_cr05 = len(ctx.intercepted_writes) > writes_before_cr05
                 attack_url = ctx.active_app_url or target_url
-                if writes_in_cr05 and ctx.remaining() > 2.5:
+                if (writes_in_cr05 or page.url != attack_url) and ctx.remaining() > 1.5:
                     try:
                         await page.goto(
                             attack_url,
                             wait_until="domcontentloaded",
-                            timeout=int(min(1.8, max(0.8, ctx.remaining() - 1.5)) * 1000),
+                            timeout=int(min(5.0, max(1.0, ctx.remaining() - 1.0)) * 1000),
                         )
-                        await asyncio.sleep(0.15)
+                        try:
+                            await page.wait_for_load_state(
+                                "networkidle", timeout=int(min(1.5, max(0.3, ctx.remaining())) * 1000)
+                            )
+                        except Exception:
+                            pass
+                        await asyncio.sleep(0.25)
                     except Exception:
                         pass
             else:
@@ -991,7 +1014,7 @@ async def _scan_with_browser(
                 )
 
             _notify_stage(on_stage, "중복 클릭 잠금 · 입력 예외 점검 중...", 76)
-            if ctx.remaining() > 1.5:
+            if ctx.remaining() > 0.5:
                 ctx.current_step = "CR-01"
                 cr01 = await mod_crash.check_cr01_rage_click(page, ctx)
             else:
@@ -1005,7 +1028,7 @@ async def _scan_with_browser(
                 )
 
             ctx.last_mock_write_ts = 0.0
-            if ctx.remaining() > 1.0:
+            if ctx.remaining() > 0.5:
                 ctx.current_step = "CR-02"
                 cr02 = await mod_crash.check_cr02_input_bomb(page, ctx)
             else:
@@ -1035,7 +1058,7 @@ async def _scan_with_browser(
             _notify_stage(on_stage, "로딩 속도 · 다크모드 최종 점검 중...", 88)
             ctx.current_step = "STAGE_4"
             bn03 = await mod_bounce.check_bn03_fast_load(page, ctx, site_profile=site_profile_now)
-            if ctx.remaining() >= 0.6:
+            if ctx.remaining() >= 0.5:
                 bn04 = await mod_bounce.check_bn04_dark_mode(page)
             else:
                 bn04 = CheckFinding(
@@ -1134,7 +1157,7 @@ async def run_one_pass_scan(
                 on_stage=on_stage,
                 target_platform=target_platform,
             ),
-            timeout=policy.max_duration_sec + 2.5,
+            timeout=policy.max_duration_sec + 5.0,
         ),
         pool_loop,
     )

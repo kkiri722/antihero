@@ -485,22 +485,25 @@ async def check_bn03_fast_load(
         )
 
     fcp_ms = perf.get("fcpMs")
-    ttfb_ms = int(perf.get("ttfbMs") or 120)
     responses = list(getattr(ctx, "responses", []) or [])
-    start_ts = float(getattr(ctx, "start_ts", 0.0) or 0.0)
-    # Count only initial render-blocking assets (HTML/CSS/first JS), not lazy images/media
+    # Count initial render-blocking assets captured during passive load (deterministic, no wall-clock cutoff)
     critical_bytes = sum(
         int(r.get("size_bytes") or 0)
         for r in responses
-        if r.get("resource_type") in ("document", "stylesheet", "script")
-        and (start_ts <= 0.0 or float(r.get("ts") or 0.0) - start_ts <= 4.0)
+        if r.get("phase", "PASSIVE_LOAD") == "PASSIVE_LOAD"
+        and r.get("resource_type") in ("document", "stylesheet", "script")
     )
     if critical_bytes <= 0:
         total_bytes = int(getattr(ctx, "total_bytes", 0) or 0)
         critical_bytes = min(total_bytes, 600 * 1024)
-    # Estimate cold Slow-4G (1.6 Mbps = 200 KB/s, +300ms RTT overhead) from critical-path bytes
+    # Deterministic Slow-4G estimate (1.6 Mbps = 200 KB/s, fixed 400ms reference RTT) so CDN/Wi-Fi jitter won't flip results
     wire_ms = round((critical_bytes * 8 / 1_600_000) * 1000) if critical_bytes > 0 else 0
-    est_slow4g_ms = max(int(fcp_ms or 0), ttfb_ms + 300 + wire_ms) if (fcp_ms is not None or critical_bytes > 0) else None
+    if critical_bytes > 0:
+        est_slow4g_ms: int | None = 400 + wire_ms
+        if fcp_ms is not None and int(fcp_ms) > severe_ms + 2000:
+            est_slow4g_ms = max(est_slow4g_ms, int(fcp_ms))
+    else:
+        est_slow4g_ms = int(fcp_ms) if fcp_ms is not None else None
 
     skeleton_early_ok = (
         site_profile == "인증·백엔드 앱"
@@ -528,7 +531,7 @@ async def check_bn03_fast_load(
             severity="warning",
             title="저속망 백지 지옥",
             detail=(
-                f"핵심 리소스({size_str})·FCP 기준 Slow 4G 환산 {detail_fcp} ({site_profile} 기준 {limit_s}초 초과, {tier_tag}) 및 스켈레톤 보완이 필요합니다."
+                f"핵심 초기 리소스({size_str}) 기준 Slow 4G 환산 {detail_fcp} ({site_profile} 기준 {limit_s}초 초과, {tier_tag}) 및 스켈레톤 보완이 필요합니다."
             ),
             metric=f"환산 FCP {detail_fcp} · {tier_tag}",
             evidence_selector="body",
@@ -540,7 +543,7 @@ async def check_bn03_fast_load(
         passed=True,
         severity="warning",
         title="저속망 백지 지옥",
-        detail=f"핵심 리소스 FCP 기준 Slow 4G 환산 {fcp_label}({site_profile})로 백지 지연 없이 초기 화면이 렌더링됩니다.",
+        detail=f"핵심 초기 리소스 기준 Slow 4G 환산 {fcp_label}({site_profile})로 백지 지연 없이 초기 화면이 렌더링됩니다.",
     )
 
 

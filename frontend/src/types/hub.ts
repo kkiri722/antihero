@@ -1,6 +1,27 @@
-export type TalismanPurpose = 'saas' | 'landing' | 'ai_tool' | 'commerce' | 'admin'
+export type TalismanPurpose =
+  | 'saas'
+  | 'landing'
+  | 'ai_tool'
+  | 'commerce'
+  | 'admin'
+  | 'community'
+  | 'portfolio'
 
-export type TalismanMood = 'toss_clean' | 'linear_dark' | 'editorial' | 'terminal' | 'warm_natural'
+export type TalismanStack =
+  | 'nextjs_supabase'
+  | 'vite_react'
+  | 'nextjs_prisma'
+  | 'lovable_bolt'
+  | 'python_fastapi'
+  | 'auto_any'
+
+export type TalismanMood =
+  | 'toss_clean'
+  | 'linear_dark'
+  | 'editorial'
+  | 'terminal'
+  | 'warm_natural'
+  | 'brutalist_mono'
 
 export type TalismanGuardId =
   | 'no_double_click'
@@ -8,12 +29,16 @@ export type TalismanGuardId =
   | 'rls_shield'
   | 'mobile_390'
   | 'anti_slop'
+  | 'seo_og_ready'
+  | 'error_resilience'
+  | 'perf_lightweight'
   | 'safe_refactor'
 
 export type TalismanFormat = 'compact' | 'fullstack'
 
 export interface TalismanConfig {
   purpose: TalismanPurpose
+  stack: TalismanStack
   mood: TalismanMood
   talismans: TalismanGuardId[]
   format: TalismanFormat
@@ -29,7 +54,7 @@ export interface TalismanPreset {
 
 export type ArmoryCategory = 'ui' | 'motion' | 'visual' | 'guard' | 'launch'
 
-type ArmoryLicense = 'MIT' | 'Apache-2.0' | 'ISC' | 'BSD-3' | 'OFL-1.1'
+export type ArmoryLicense = 'MIT' | 'Apache-2.0' | 'ISC' | 'BSD-3' | 'OFL-1.1'
 
 export interface ArmoryItem {
   id: string

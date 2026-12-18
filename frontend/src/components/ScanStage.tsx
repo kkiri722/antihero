@@ -11,26 +11,26 @@ interface ScanStageProps {
 }
 
 const STEPS = [
-  { threshold: 0, text: '첫 화면 로드 · 레이아웃 점검 중...' },
-  { threshold: 2.5, text: '모바일(390px) · 팝업 · AI 티 점검 중...' },
-  { threshold: 5.0, text: '보안 헤더 · 시크릿 · 누수 점검 중...' },
-  { threshold: 7.5, text: '핵심 버튼 · 입력 동작 점검 중...' },
-  { threshold: 10.5, text: '판정 및 수정 프롬프트 작성 중...' },
+  { threshold: 0, text: '첫 화면 끝까지 렌더링 · 레이아웃 점검 중...' },
+  { threshold: 6, text: '모바일(390px) · 팝업 · AI 티 점검 중...' },
+  { threshold: 14, text: '보안 헤더 · 시크릿 · 누수 점검 중...' },
+  { threshold: 24, text: '핵심 버튼 · 입력 동작 실측 중...' },
+  { threshold: 36, text: '속도 · 다크모드 · 수정 지시서 작성 중...' },
 ]
 
 const DEEP_STEPS = [
-  { threshold: 0, text: '첫 화면 로드 · GitHub 레포 병렬 대조 중...' },
-  { threshold: 2.5, text: '모바일(390px) · 팝업 · AI 티 점검 중...' },
-  { threshold: 5.0, text: '보안 헤더 · 시크릿 · 소스 정밀 점검 중...' },
-  { threshold: 7.5, text: '핵심 버튼 · 중복 클릭 잠금 점검 중...' },
-  { threshold: 10.5, text: '판정 및 수정 프롬프트 작성 중...' },
+  { threshold: 0, text: '첫 화면 끝까지 렌더링 · GitHub 레포 병렬 대조 중...' },
+  { threshold: 7, text: '모바일(390px) · 팝업 · AI 티 점검 중...' },
+  { threshold: 16, text: '보안 헤더 · 시크릿 · 소스 정밀 점검 중...' },
+  { threshold: 27, text: '핵심 버튼 · 중복 클릭 잠금 실측 중...' },
+  { threshold: 40, text: '판정 및 수정 지시서 작성 중...' },
 ]
 
 const REPO_STEPS = [
   { threshold: 0, text: 'GitHub 레포 스냅샷 내려받는 중...' },
-  { threshold: 2.5, text: '시크릿·.env·위험 코드 스캔 중...' },
-  { threshold: 5.5, text: '고아 파일·미사용 패키지 정리 중...' },
-  { threshold: 8.5, text: '상용 기준 100점 채점 및 리포트 저장 중...' },
+  { threshold: 5, text: '시크릿·.env·위험 코드 스캔 중...' },
+  { threshold: 12, text: '고아 파일·미사용 패키지 정리 중...' },
+  { threshold: 20, text: '상용 기준 100점 채점 및 리포트 저장 중...' },
 ]
 
 const MASCOT_CYCLE = ['/mascot/tuk.webp', '/mascot/eat.webp', '/mascot/404.webp'] as const
@@ -48,10 +48,6 @@ export function ScanStage({
   const maxPctRef = useRef(8)
 
   useEffect(() => {
-    MASCOT_CYCLE.forEach((src) => {
-      const img = new Image()
-      img.src = src
-    })
     const start = performance.now()
     const id = window.setInterval(() => {
       setElapsed((performance.now() - start) / 1000)
@@ -97,7 +93,6 @@ export function ScanStage({
   maxPctRef.current = pct
 
   const activeMascotIdx = Math.floor(elapsed / MASCOT_CYCLE_SEC) % MASCOT_CYCLE.length
-  const mascotSrc = MASCOT_CYCLE[activeMascotIdx]
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-5 sm:px-8">
@@ -120,12 +115,21 @@ export function ScanStage({
 
       <main className="flex-1 flex flex-col items-center justify-center py-8">
         <div className="w-full max-w-[560px] flex flex-col items-center">
-          <div className="w-full max-w-[360px] h-[220px] sm:h-[260px] flex items-center justify-center mb-4">
-            <img
-              src={mascotSrc}
-              alt="anti-hero 검사 중"
-              className="w-full h-full max-h-[260px] object-contain select-none"
-            />
+          <div className="relative w-full max-w-[360px] h-[220px] sm:h-[260px] mb-4">
+            {MASCOT_CYCLE.map((src, idx) => {
+              const isActive = idx === activeMascotIdx
+              return (
+                <img
+                  key={src}
+                  src={src}
+                  alt={isActive ? 'anti-hero 검사 중' : ''}
+                  aria-hidden={!isActive}
+                  className={`absolute inset-0 w-full h-full max-h-[260px] object-contain select-none transition-opacity duration-200 ${
+                    isActive ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                  }`}
+                />
+              )
+            })}
           </div>
 
           <span className="font-mono text-[11px] font-bold text-danger border border-danger px-2 py-0.5 mb-3 tracking-wider tabular-nums">
@@ -136,9 +140,13 @@ export function ScanStage({
             {targetUrl}
           </p>
 
-          <h1 className="font-headline text-lg sm:text-[21px] font-bold text-on-surface keep-all text-center mb-7">
+          <h1 className="font-headline text-lg sm:text-[21px] font-bold text-on-surface keep-all text-center mb-2">
             {currentStep}
           </h1>
+
+          <p className="font-body text-xs text-on-surface-muted text-center keep-all mb-7">
+            화면을 끝까지 불러와 버튼·입력·보안을 모두 실측하는 정밀 검문이야 · 사이트 크기에 따라 최대 1분 정도 걸릴 수 있어.
+          </p>
 
           <div className="w-full mb-7">
             <div className="w-full flex items-center gap-4">
@@ -158,7 +166,7 @@ export function ScanStage({
                 {elapsed.toFixed(1).padStart(4, '0')}s
               </span>
             </div>
-            {elapsed >= 12 && (
+            {elapsed >= 40 && (
               <p className="mt-2 font-body text-xs text-on-surface-dim text-center keep-all">
                 외부 서버 응답 대기 중이야. 너무 오래 걸리면 우측 상단에서 취소할 수 있어.
               </p>
