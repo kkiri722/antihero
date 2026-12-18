@@ -745,7 +745,11 @@ async def scan_site_stream(req: ScanRequest, request: Request):
     async def _event_gen():
         try:
             while True:
-                item = await queue.get()
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=10.0)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
                 if item is None:
                     break
                 ev_name, data = item

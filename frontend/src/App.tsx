@@ -295,7 +295,7 @@ function App() {
     scanTimedOutRef.current = false
     scanCancelledRef.current = false
 
-    const SCAN_TIMEOUT_MS = 90000
+    const SCAN_TIMEOUT_MS = 180000
     const timeoutId = window.setTimeout(() => {
       scanTimedOutRef.current = true
       controller.abort()
@@ -379,7 +379,7 @@ function App() {
         return
       }
       if (scanTimedOutRef.current) {
-        setBannerMsg('검문 시간이 90초를 초과해 중단했어. 대상 사이트 응답이 너무 느리거나 차단 중일 수 있어.')
+        setBannerMsg('검문 시간이 3분을 초과해 중단했어. 대상 사이트 응답이 너무 느리거나 차단 중일 수 있어.')
       } else {
         setBannerMsg('백엔드 서버에 연결할 수 없어. API 서버가 켜져 있는지 확인해.')
       }
