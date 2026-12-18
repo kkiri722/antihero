@@ -14,6 +14,9 @@ import type { AuthUser, ScanResponse, ShowcaseItem, TargetPlatform } from './typ
 type ViewState = 'landing' | 'scanning' | 'report' | 'talisman' | 'armory' | 'showcase'
 type InputMode = 'quick' | 'repo' | 'deep'
 
+// Flip to true to restore 시작 프롬프트 / 추천 오픈소스 / 쇼케이스 tabs & auth UI
+const SHOW_HUB_TABS: boolean = false
+
 interface ScanPayload {
   url: string
   is_demo: boolean
@@ -219,36 +222,42 @@ function App() {
   }, [])
 
   useEffect(() => {
-    fetch('/api/auth/me', { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : { user: null }))
-      .then((data) => {
-        if (data?.user) setCurrentUser(data.user as AuthUser)
-      })
-      .catch(() => {
-        // Ignore transient auth check error
-      })
+    if (SHOW_HUB_TABS) {
+      fetch('/api/auth/me', { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : { user: null }))
+        .then((data) => {
+          if (data?.user) setCurrentUser(data.user as AuthUser)
+        })
+        .catch(() => {
+          // Ignore transient auth check error
+        })
+    }
 
     const syncFromLocation = () => {
       const p = window.location.pathname
-      if (p === '/talisman') {
-        setBannerMsg(null)
-        setBigtechRage(false)
-        setView('talisman')
-        return
-      }
-      if (p === '/armory') {
-        setBannerMsg(null)
-        setBigtechRage(false)
-        const defect = new URLSearchParams(window.location.search).get('defect')
-        setArmoryDefectFilter(defect ? defect.trim() : null)
-        setView('armory')
-        return
-      }
-      if (p === '/showcase') {
-        setBannerMsg(null)
-        setPublishedItem(null)
-        setView('showcase')
-        return
+      if (SHOW_HUB_TABS) {
+        if (p === '/talisman') {
+          setBannerMsg(null)
+          setBigtechRage(false)
+          setView('talisman')
+          return
+        }
+        if (p === '/armory') {
+          setBannerMsg(null)
+          setBigtechRage(false)
+          const defect = new URLSearchParams(window.location.search).get('defect')
+          setArmoryDefectFilter(defect ? defect.trim() : null)
+          setView('armory')
+          return
+        }
+        if (p === '/showcase') {
+          setBannerMsg(null)
+          setPublishedItem(null)
+          setView('showcase')
+          return
+        }
+      } else if (p === '/talisman' || p === '/armory' || p === '/showcase') {
+        window.history.replaceState(null, '', '/')
       }
       const match = p.match(/^\/r\/([A-Za-z0-9_-]+)$/)
       if (match) {
@@ -583,83 +592,88 @@ function App() {
         </a>
       </div>
 
-      <nav
-        aria-label="주 메뉴"
-        className="order-4 md:order-2 w-full md:w-auto flex flex-wrap items-center gap-x-5 sm:gap-x-7 gap-y-1 border-t border-hairline md:border-t-0 pt-2 md:pt-0"
-      >
-        <button
-          type="button"
-          onClick={handleReset}
-          className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
-            view === 'landing' || view === 'report'
-              ? 'border-primary text-on-surface font-bold'
-              : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
-          }`}
+      {SHOW_HUB_TABS && (
+        <nav
+          aria-label="주 메뉴"
+          className="order-4 md:order-2 w-full md:w-auto flex flex-wrap items-center gap-x-5 sm:gap-x-7 gap-y-1 border-t border-hairline md:border-t-0 pt-2 md:pt-0"
         >
-          검문소
-        </button>
-        <button
-          type="button"
-          onClick={goToTalisman}
-          className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
-            view === 'talisman'
-              ? 'border-primary text-on-surface font-bold'
-              : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
-          }`}
-        >
-          시작 프롬프트
-        </button>
-        <button
-          type="button"
-          onClick={() => goToArmory()}
-          className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
-            view === 'armory'
-              ? 'border-primary text-on-surface font-bold'
-              : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
-          }`}
-        >
-          추천 오픈소스
-        </button>
-        <button
-          type="button"
-          onClick={goToShowcase}
-          className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
-            view === 'showcase'
-              ? 'border-primary text-on-surface font-bold'
-              : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
-          }`}
-        >
-          쇼케이스
-        </button>
-      </nav>
+          <button
+            type="button"
+            onClick={handleReset}
+            className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
+              view === 'landing' || view === 'report'
+                ? 'border-primary text-on-surface font-bold'
+                : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
+            }`}
+          >
+            검문소
+          </button>
+          <button
+            type="button"
+            onClick={goToTalisman}
+            className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
+              view === 'talisman'
+                ? 'border-primary text-on-surface font-bold'
+                : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
+            }`}
+          >
+            시작 프롬프트
+          </button>
+          <button
+            type="button"
+            onClick={() => goToArmory()}
+            className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
+              view === 'armory'
+                ? 'border-primary text-on-surface font-bold'
+                : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
+            }`}
+          >
+            추천 오픈소스
+          </button>
+          <button
+            type="button"
+            onClick={goToShowcase}
+            className={`md:h-16 py-1.5 md:py-0 inline-flex items-center border-b-2 -mb-px font-body text-xs sm:text-sm transition-colors cursor-pointer keep-all ${
+              view === 'showcase'
+                ? 'border-primary text-on-surface font-bold'
+                : 'border-transparent text-on-surface-muted hover:text-on-surface font-medium'
+            }`}
+          >
+            쇼케이스
+          </button>
+        </nav>
+      )}
 
       {centerNode && <div className="order-5 lg:order-3">{centerNode}</div>}
 
-      <div className="order-2 md:order-4 ml-auto md:ml-0 flex items-center gap-2 sm:gap-2.5 flex-wrap">
-        {extraRight}
-        {currentUser ? (
-          <div className="inline-flex items-center gap-2 pl-2 border-l border-hairline">
-            <span className="font-body text-xs sm:text-sm font-medium text-on-surface keep-all">
-              {currentUser.nickname}
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              className="min-h-[34px] px-2.5 py-1 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface hover:border-input-border transition-colors cursor-pointer keep-all"
-            >
-              로그아웃
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => openAuthModal()}
-            className="min-h-[34px] px-3.5 py-1 rounded-xs border border-hairline bg-card font-body text-xs sm:text-[13px] font-medium text-on-surface-muted hover:border-input-border hover:text-on-surface transition-colors cursor-pointer keep-all"
-          >
-            로그인
-          </button>
-        )}
-      </div>
+      {(extraRight || SHOW_HUB_TABS) && (
+        <div className="order-2 md:order-4 ml-auto md:ml-0 flex items-center gap-2 sm:gap-2.5 flex-wrap">
+          {extraRight}
+          {SHOW_HUB_TABS &&
+            (currentUser ? (
+              <div className="inline-flex items-center gap-2 pl-2 border-l border-hairline">
+                <span className="font-body text-xs sm:text-sm font-medium text-on-surface keep-all">
+                  {currentUser.nickname}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="min-h-[34px] px-2.5 py-1 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface hover:border-input-border transition-colors cursor-pointer keep-all"
+                >
+                  로그아웃
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuthModal()}
+                className="min-h-[34px] px-3.5 py-1 rounded-xs border border-hairline bg-card font-body text-xs sm:text-[13px] font-medium text-on-surface-muted hover:border-input-border hover:text-on-surface transition-colors cursor-pointer keep-all"
+              >
+                로그인
+              </button>
+            ))}
+        </div>
+      )}
     </header>
   )
 
@@ -710,7 +724,7 @@ function App() {
     )
   }
 
-  if (view === 'talisman') {
+  if (SHOW_HUB_TABS && view === 'talisman') {
     return (
       <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-4 sm:px-8">
         {renderTopHeader()}
@@ -722,7 +736,7 @@ function App() {
     )
   }
 
-  if (view === 'armory') {
+  if (SHOW_HUB_TABS && view === 'armory') {
     return (
       <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-4 sm:px-8">
         {renderTopHeader()}
@@ -738,7 +752,7 @@ function App() {
     )
   }
 
-  if (view === 'showcase') {
+  if (SHOW_HUB_TABS && view === 'showcase') {
     return (
       <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-4 sm:px-8">
         {renderTopHeader()}
@@ -759,13 +773,22 @@ function App() {
     const reportScore = result.verdict.total_score ?? 0
     const isDemo = result.target_url === 'https://demo-target.anti-hero.kr'
     const canPublish =
-      !result.is_public_masked && !isDemo && result.verdict.grade !== 'DOA' && reportScore >= 70
+      SHOW_HUB_TABS &&
+      !result.is_public_masked &&
+      !isDemo &&
+      result.verdict.grade !== 'DOA' &&
+      reportScore >= 70
     const showScoreNudge =
-      !result.is_public_masked && !isDemo && (result.verdict.grade === 'DOA' || reportScore < 70)
+      SHOW_HUB_TABS &&
+      !result.is_public_masked &&
+      !isDemo &&
+      (result.verdict.grade === 'DOA' || reportScore < 70)
 
     const showDeepNudge =
       result.scan_mode !== 'deep' && result.target_url !== 'https://demo-target.anti-hero.kr'
-    const hasActionStrip = Boolean(publishedItem || canPublish || showScoreNudge || showDeepNudge)
+    const hasActionStrip = Boolean(
+      (SHOW_HUB_TABS && (publishedItem || canPublish || showScoreNudge)) || showDeepNudge
+    )
 
     return (
       <div className="min-h-screen w-full flex flex-col bg-surface text-on-surface max-w-[1440px] mx-auto px-5 sm:px-8">
@@ -818,46 +841,47 @@ function App() {
           />
           {hasActionStrip && (
             <div className="flex flex-col divide-y divide-hairline border border-hairline bg-card rounded-xs">
-              {publishedItem ? (
-                <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p className="font-body text-xs sm:text-sm text-on-surface keep-all">
-                    <strong className="text-success">{publishedItem.name}</strong>이(가) 쇼케이스 보드에 등록되었어.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={goToShowcase}
-                    className="min-h-[36px] px-3.5 py-1.5 rounded-xs bg-success/15 border border-success/60 text-success font-headline text-xs font-bold hover:bg-success hover:text-on-primary transition-colors cursor-pointer shrink-0 keep-all"
-                  >
-                    쇼케이스에서 보기 →
-                  </button>
-                </div>
-              ) : canPublish ? (
-                <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p className="font-body text-xs sm:text-sm text-on-surface keep-all">
-                    검문 <strong className="text-primary font-mono tabular-nums">{reportScore}점</strong> 통과! 만족스럽다면 내 서비스 강점을 적고 쇼케이스 보드에서 무료로 홍보해봐.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleOpenPublish}
-                    className="min-h-[38px] px-4 py-1.5 rounded-xs bg-primary text-on-primary font-headline text-xs font-bold hover:bg-on-surface transition-colors cursor-pointer shrink-0 keep-all"
-                  >
-                    쇼케이스에 올리기
-                  </button>
-                </div>
-              ) : showScoreNudge ? (
-                <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
-                    70점 이상을 통과하면 <strong className="text-on-surface">쇼케이스 보드</strong>에 내 웹·앱을 무료 홍보 등록할 수 있어. 아래 패치 프롬프트로 고치고 재검문해봐.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={goToShowcase}
-                    className="min-h-[36px] px-3 py-1.5 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface hover:border-input-border transition-colors cursor-pointer shrink-0 keep-all"
-                  >
-                    쇼케이스 구경하기 →
-                  </button>
-                </div>
-              ) : null}
+              {SHOW_HUB_TABS &&
+                (publishedItem ? (
+                  <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="font-body text-xs sm:text-sm text-on-surface keep-all">
+                      <strong className="text-success">{publishedItem.name}</strong>이(가) 쇼케이스 보드에 등록되었어.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={goToShowcase}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-xs bg-success/15 border border-success/60 text-success font-headline text-xs font-bold hover:bg-success hover:text-on-primary transition-colors cursor-pointer shrink-0 keep-all"
+                    >
+                      쇼케이스에서 보기 →
+                    </button>
+                  </div>
+                ) : canPublish ? (
+                  <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="font-body text-xs sm:text-sm text-on-surface keep-all">
+                      검문 <strong className="text-primary font-mono tabular-nums">{reportScore}점</strong> 통과! 만족스럽다면 내 서비스 강점을 적고 쇼케이스 보드에서 무료로 홍보해봐.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleOpenPublish}
+                      className="min-h-[38px] px-4 py-1.5 rounded-xs bg-primary text-on-primary font-headline text-xs font-bold hover:bg-on-surface transition-colors cursor-pointer shrink-0 keep-all"
+                    >
+                      쇼케이스에 올리기
+                    </button>
+                  </div>
+                ) : showScoreNudge ? (
+                  <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
+                      70점 이상을 통과하면 <strong className="text-on-surface">쇼케이스 보드</strong>에 내 웹·앱을 무료 홍보 등록할 수 있어. 아래 패치 프롬프트로 고치고 재검문해봐.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={goToShowcase}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface hover:border-input-border transition-colors cursor-pointer shrink-0 keep-all"
+                    >
+                      쇼케이스 구경하기 →
+                    </button>
+                  </div>
+                ) : null)}
 
               {showDeepNudge && (
                 <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -887,7 +911,7 @@ function App() {
             modules={result.modules}
             slopScore={result.verdict.slop_score}
             result={result}
-            onOpenArmory={(defectCode) => goToArmory(defectCode)}
+            onOpenArmory={SHOW_HUB_TABS ? (defectCode) => goToArmory(defectCode) : undefined}
           />
           <PatchPrompt
             heroTurn={result.hero_turn}
@@ -1066,13 +1090,17 @@ function App() {
           )}
         </section>
 
-        {/* Right Column: Hanji Talisman + Large Animated Grim Reaper Mascot side-by-side */}
+        {/* Right Column: Overlapping Crooked Hanji Talisman + Foreground Grim Reaper Mascot */}
         <aside className="relative flex items-center justify-center py-4">
-          <div className="flex items-end justify-center gap-2 sm:gap-5 w-full max-w-[520px]">
+          <div className="relative flex items-end justify-center w-full max-w-[520px]">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 w-[78%] h-8 rounded-full bg-black/70 blur-xl"
+            />
             <img
               src="/mascot/bujuk-home.webp"
               alt="404 적어라 너의 주소 한지 부적"
-              className="w-[150px] sm:w-[180px] lg:w-[200px] h-auto -rotate-1 drop-shadow-[0_24px_48px_rgba(0,0,0,0.85)] select-none shrink-0"
+              className="relative z-0 w-[155px] sm:w-[190px] lg:w-[215px] h-auto -rotate-[6deg] origin-top drop-shadow-[0_22px_42px_rgba(0,0,0,0.85)] select-none shrink-0"
             />
             <img
               src={
@@ -1085,7 +1113,7 @@ function App() {
                   : '/mascot/basic.webp'
               }
               alt="anti-hero 404 부적 저승사자 마스코트"
-              className="w-[185px] sm:w-[240px] lg:w-[275px] h-auto object-contain select-none shrink-0"
+              className="relative z-10 -ml-3 sm:-ml-5 lg:-ml-6 translate-y-2 w-[185px] sm:w-[240px] lg:w-[280px] h-auto object-contain drop-shadow-[-12px_14px_24px_rgba(0,0,0,0.88)] select-none shrink-0"
             />
           </div>
         </aside>
