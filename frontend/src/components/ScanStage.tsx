@@ -145,7 +145,11 @@ export function ScanStage({
           </h1>
 
           <p className="font-body text-xs text-on-surface-muted text-center keep-all mb-7">
-            화면을 끝까지 불러와 버튼·입력·보안을 모두 실측하는 정밀 검문이야 · 사이트 크기에 따라 최대 1분 정도 걸릴 수 있어.
+            {scanMode === 'deep'
+              ? '배포 화면 실측과 GitHub 소스 정밀 대조를 함께 진행해 · 사이트 크기에 따라 최대 1분 정도 걸릴 수 있어.'
+              : scanMode === 'repo'
+              ? 'GitHub 소스에서 시크릿·위험 패턴·고아 파일을 점검하고 있어 · 레포 크기에 따라 20~40초 정도 걸릴 수 있어.'
+              : '화면을 끝까지 불러와 버튼·입력·보안을 실측하는 중이야 · 사이트 크기에 따라 최대 1분 정도 걸릴 수 있어.'}
           </p>
 
           <div className="w-full mb-7">
