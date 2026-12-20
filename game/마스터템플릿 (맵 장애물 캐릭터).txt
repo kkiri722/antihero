@@ -1,0 +1,16 @@
+Maintaining the exact 40-degree top-down 2D game combat arena camera perspective, stylized 3D indie game diorama art style, exact arena boundaries, and bottom-center entrance stairway layout of the attached reference arena matte:
+A full-bleed 16:9 top-down combat arena background matte for [층 이름 및 컨셉].
+The wide open central arena floor (covering about 75 percent of the image) is a flat, unobstructed, low-contrast [중앙 바닥 재질 및 어두운 톤 설명] with a subtle, low-contrast weathered circular [중앙 문양 설명 — 이전 층 톱니바퀴/사슬 문양은 완전 제거] carved flat into the floor so bright characters and projectiles stand out clearly.
+Surrounding only the four outer perimeter edges are [사방 외곽 벽·난간·테두리 소품 설명].
+Soft moody [조명 색감] atmospheric underworld lighting with subtle natural vignette toward the outer edges.
+Completely empty playable floor with zero characters, zero monsters, zero central pillars or props, zero UI elements, and zero text.
+
+Pure lineless 3D CGI matte vinyl toy figurine render (zero 2D black outlines, zero comic line art, zero hand-drawn ink borders), matching the exact smooth matte vinyl material, chunky 3D sculpted proportions, and soft studio lighting of the attached reference character(s):
+A single 2D game [enemy / boss] sprite of [몬스터·보스 이름 및 컨셉] facing right in a 35-degree slightly top-down 3/4 game perspective.
+[일반 원귀면: Plump 2-heads-tall matte vinyl chibi body / 보스면: Broad-shouldered imposing 3D matte vinyl boss figurine] with [피부·눈·의상·무기·포인트 소품 묘사].
+Clean crisp silhouette, centered with generous margin, zero ground shadows, zero drop shadows, zero text (텍스트가 필요하면 여기에 명시), isolated on a transparent background.
+
+Pure lineless stylized 3D indie game prop render (zero 2D black outlines) matching the exact 3D sculpted texture, lighting, and camera angle of the attached reference prop and arena matte:
+A single 2D game cover obstacle / gimmick prop sprite of [오브젝트 이름 및 형태] viewed from a 35-degree slightly top-down 3/4 game perspective.
+Built from [재질·문양·포인트 발광 요소 묘사].
+Solid sturdy silhouette clearly readable on a dark arena floor, centered with generous clean margin, zero ground shadows, zero drop shadows, zero text, isolated on a transparent background.

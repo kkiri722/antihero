@@ -5,9 +5,16 @@ venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.ruff_cache/
 node_modules/
 frontend/dist/
 backend/data/
 .tmp_*
 debug.log
 *.tsbuildinfo
+textures/
+v2_project/
+stitch_anti_hero_pre_launch_checkpoint/
+.vscode/
+assets/gameassets/
+assets/bujuk22.png
