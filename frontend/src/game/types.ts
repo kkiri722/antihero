@@ -62,6 +62,7 @@ export interface HudSnapshot {
   roomLabel: string
   enemiesLeft: number
   bossName: string | null
+  bossBanner: string | null
   bossHp: number
   bossMaxHp: number
   soulCdPct: number

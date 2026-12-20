@@ -106,13 +106,23 @@ export function SoulVerdictModal({
 }: SoulVerdictModalProps) {
   return (
     <main className="min-h-screen w-full bg-surface text-on-surface flex items-center justify-center px-5 py-10">
-      <section className="relative w-full max-w-[780px] bg-card border border-hairline rounded-xs p-6 sm:p-8 flex flex-col gap-6">
+      <section className="relative overflow-hidden w-full max-w-[780px] bg-card border border-hairline rounded-xs p-6 sm:p-8 flex flex-col gap-6">
+        <div
+          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.14]"
+          style={{ backgroundImage: 'url(/game/textures/card-onyx.webp)' }}
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.05]"
+          style={{ backgroundImage: 'url(/game/textures/card-hanji.webp)' }}
+          aria-hidden="true"
+        />
         <span className="pointer-events-none absolute top-0 left-0 w-3 h-3 border-t border-l border-danger" aria-hidden="true" />
         <span className="pointer-events-none absolute top-0 right-0 w-3 h-3 border-t border-r border-danger" aria-hidden="true" />
         <span className="pointer-events-none absolute bottom-0 left-0 w-3 h-3 border-b border-l border-danger" aria-hidden="true" />
         <span className="pointer-events-none absolute bottom-0 right-0 w-3 h-3 border-b border-r border-danger" aria-hidden="true" />
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-hairline pb-5">
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-hairline pb-5">
           <div className="flex items-center gap-4">
             <img
               src={verdict.cleared ? '/mascot/angel.webp' : '/mascot/404.webp'}
@@ -137,7 +147,7 @@ export function SoulVerdictModal({
           </div>
         </div>
 
-        <div className="flex flex-col gap-4">
+        <div className="relative z-10 flex flex-col gap-4">
           {([
             ['처음 레포 태생', verdict.initialAxes],
             ['내 플레이 본능', verdict.finalAxes],
@@ -163,17 +173,17 @@ export function SoulVerdictModal({
           ))}
         </div>
 
-        <p className="bg-surface border border-hairline px-4 py-3 rounded-xs font-body text-sm text-on-surface keep-all leading-relaxed">
+        <p className="relative z-10 bg-surface border border-hairline px-4 py-3 rounded-xs font-body text-sm text-on-surface keep-all leading-relaxed">
           &ldquo;{verdict.comment}&rdquo;
         </p>
 
         {profile.mode === 'solo' && (
-          <p className="font-body text-xs text-primary keep-all">
+          <p className="relative z-10 font-body text-xs text-primary keep-all">
             혼자 패려니 손이 모자라지? 다음 판엔 네 GitHub 레포 주소를 넣고 진짜 망령 파트너를 데려와봐.
           </p>
         )}
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-hairline">
+        <footer className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-hairline">
           <button
             type="button"
             onClick={() => downloadVerdictCardPng(profile, verdict)}

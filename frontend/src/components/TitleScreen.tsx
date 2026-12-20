@@ -10,6 +10,7 @@ interface TitleScreenProps {
   savedRepos: Record<string, SavedRepoEntry>
   onSummon: (githubUrl: string) => void
   onSoloStart: () => void
+  onWatchIntro: () => void
 }
 
 export function TitleScreen({
@@ -19,6 +20,7 @@ export function TitleScreen({
   savedRepos,
   onSummon,
   onSoloStart,
+  onWatchIntro,
 }: TitleScreenProps) {
   const [tab, setTab] = useState<LobbyTab>('gate')
   const [url, setUrl] = useState(initialUrl)
@@ -88,7 +90,15 @@ export function TitleScreen({
           })}
         </nav>
 
-        <div className="hidden md:block w-[120px] shrink-0" aria-hidden="true" />
+        <div className="flex items-center justify-end shrink-0 md:w-[120px]">
+          <button
+            type="button"
+            onClick={onWatchIntro}
+            className="px-3 py-1.5 rounded-xs border border-hairline bg-card font-body text-xs text-on-surface-muted hover:border-primary hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
+          >
+            오프닝 영상
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 w-full px-5 pb-12 flex flex-col items-center justify-center">

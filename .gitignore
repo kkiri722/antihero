@@ -12,9 +12,10 @@ backend/data/
 .tmp_*
 debug.log
 *.tsbuildinfo
-textures/
+/textures/
 v2_project/
 stitch_anti_hero_pre_launch_checkpoint/
 .vscode/
 assets/gameassets/
 assets/bujuk22.png
+assets/story/

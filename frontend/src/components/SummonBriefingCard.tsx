@@ -8,6 +8,7 @@ interface SummonBriefingCardProps {
   onSwapAxes: () => void
   onToggleInvertTraits: () => void
   onStart: () => void
+  onWatchIntroAndStart: () => void
   onBack: () => void
 }
 
@@ -19,6 +20,7 @@ export function SummonBriefingCard({
   onSwapAxes,
   onToggleInvertTraits,
   onStart,
+  onWatchIntroAndStart,
   onBack,
 }: SummonBriefingCardProps) {
   const mainMeta = AXIS_META[mainAxis]
@@ -26,13 +28,23 @@ export function SummonBriefingCard({
 
   return (
     <main className="min-h-screen w-full bg-surface text-on-surface flex items-center justify-center px-5 py-10">
-      <section className="relative w-full max-w-[880px] bg-card border border-hairline rounded-xs p-6 sm:p-8 flex flex-col gap-6">
+      <section className="relative overflow-hidden w-full max-w-[880px] bg-card border border-hairline rounded-xs p-6 sm:p-8 flex flex-col gap-6">
+        <div
+          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.14]"
+          style={{ backgroundImage: 'url(/game/textures/card-onyx.webp)' }}
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.05]"
+          style={{ backgroundImage: 'url(/game/textures/card-hanji.webp)' }}
+          aria-hidden="true"
+        />
         <span className="pointer-events-none absolute top-0 left-0 w-3 h-3 border-t border-l border-danger" aria-hidden="true" />
         <span className="pointer-events-none absolute top-0 right-0 w-3 h-3 border-t border-r border-danger" aria-hidden="true" />
         <span className="pointer-events-none absolute bottom-0 left-0 w-3 h-3 border-b border-l border-danger" aria-hidden="true" />
         <span className="pointer-events-none absolute bottom-0 right-0 w-3 h-3 border-b border-r border-danger" aria-hidden="true" />
 
-        <header className="flex items-start justify-between gap-4 border-b border-hairline pb-4 flex-wrap">
+        <header className="relative z-10 flex items-start justify-between gap-4 border-b border-hairline pb-4 flex-wrap">
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="font-mono text-[11px] font-bold text-danger border border-danger px-2 py-0.5">
@@ -53,16 +65,25 @@ export function SummonBriefingCard({
               {profile.owner} / {profile.repo}
             </h1>
           </div>
-          <button
-            type="button"
-            onClick={onBack}
-            className="min-h-[34px] px-3 py-1 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface cursor-pointer"
-          >
-            ← 다른 레포 고르기
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onWatchIntroAndStart}
+              className="min-h-[34px] px-3 py-1 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:border-primary hover:text-primary transition-colors cursor-pointer keep-all"
+            >
+              오프닝 보고 출발
+            </button>
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[34px] px-3 py-1 rounded-xs border border-hairline font-body text-xs text-on-surface-muted hover:text-on-surface cursor-pointer"
+            >
+              ← 다른 레포 고르기
+            </button>
+          </div>
         </header>
 
-        <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-6 items-center">
+        <div className="relative z-10 grid grid-cols-1 md:grid-cols-[200px_1fr] gap-6 items-center">
           <div className="flex flex-col items-center gap-3 bg-surface border border-hairline p-4 rounded-xs">
             <div
               className="w-28 h-28 flex items-center justify-center rounded-full"
@@ -130,7 +151,7 @@ export function SummonBriefingCard({
         </div>
 
         {profile.traits.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-hairline">
+          <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-hairline">
             {profile.traits.map((tr) => (
               <div key={tr.id} className="bg-surface border border-hairline px-3.5 py-2.5 rounded-xs flex flex-col gap-0.5">
                 <div className="flex items-center justify-between gap-2">
@@ -147,7 +168,7 @@ export function SummonBriefingCard({
           </div>
         )}
 
-        <footer className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-hairline">
+        <footer className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-hairline">
           <div className="flex flex-wrap items-center gap-2">
             {profile.mode !== 'solo' && mainAxis !== subAxis && (
               <button

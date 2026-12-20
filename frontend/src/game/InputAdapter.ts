@@ -66,8 +66,9 @@ export class DesktopInputAdapter {
     }
 
     const pointer = this.scene.input.activePointer
-    const dx = pointer.worldX - heroX
-    const dy = pointer.worldY - heroY
+    const worldPt = this.scene.cameras.main.getWorldPoint(pointer.x, pointer.y)
+    const dx = worldPt.x - heroX
+    const dy = worldPt.y - heroY
     const aLen = Math.hypot(dx, dy) || 1
 
     const soulPressed = this.rightQueued || Phaser.Input.Keyboard.JustDown(this.keys.e)

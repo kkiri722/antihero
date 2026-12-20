@@ -32,8 +32,20 @@ export function GameHudOverlay({
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-4 select-none">
+      {/* Screen-space vignette + subtle matte surface grit */}
+      <div
+        className="pointer-events-none fixed inset-0"
+        style={{ background: 'radial-gradient(ellipse at center, transparent 48%, rgba(4,6,10,0.68) 100%)' }}
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none fixed inset-0 bg-repeat opacity-[0.06] mix-blend-overlay"
+        style={{ backgroundImage: 'url(/game/textures/surface-grit.webp)', backgroundSize: '384px 384px' }}
+        aria-hidden="true"
+      />
+
       {/* Top Bar ONLY — Bottom-Left & Bottom-Right stay completely clear for future Thumb Safe-Zones */}
-      <div className="flex items-start justify-between gap-3">
+      <div className="relative z-10 flex items-start justify-between gap-3">
         {/* Top-Left: HP + Skills + Live 4-Axis */}
         {hud && (
           <div className="bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-3 py-2 flex flex-col gap-1.5 min-w-[205px]">
@@ -128,11 +140,32 @@ export function GameHudOverlay({
         </div>
       </div>
 
+      {/* Boss Entrance Banner */}
+      {hud?.bossBanner && (
+        <div className="pointer-events-none fixed inset-x-0 top-28 z-30 flex justify-center px-4">
+          <div className="relative overflow-hidden bg-surface/95 border border-danger/80 rounded-xs px-6 py-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.85)]">
+            <div
+              className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-35"
+              style={{ backgroundImage: 'url(/game/textures/card-metal.webp)' }}
+              aria-hidden="true"
+            />
+            <span className="relative z-10 font-headline text-sm sm:text-base font-bold text-on-surface keep-all">
+              {hud.bossBanner}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Room Clear 3-Choice Brand Selection (1-click instant or press 1/2/3) */}
       {brandChoices && brandChoices.length > 0 && (
         <div className="pointer-events-auto fixed inset-0 z-50 bg-black/75 flex items-center justify-center px-4">
-          <div className="w-full max-w-[820px] bg-card border border-hairline rounded-xs p-6 flex flex-col gap-5">
-            <div className="flex items-center justify-between gap-2 border-b border-hairline pb-3">
+          <div className="relative overflow-hidden w-full max-w-[820px] bg-card border border-hairline rounded-xs p-6 flex flex-col gap-5">
+            <div
+              className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.14]"
+              style={{ backgroundImage: 'url(/game/textures/card-onyx.webp)' }}
+              aria-hidden="true"
+            />
+            <div className="relative z-10 flex items-center justify-between gap-2 border-b border-hairline pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="font-mono text-[11px] font-bold text-primary border border-primary px-2 py-0.5">
                   방 돌파 완료
@@ -143,7 +176,7 @@ export function GameHudOverlay({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="relative z-10 grid grid-cols-1 md:grid-cols-3 gap-3">
               {brandChoices.map((choice, idx) => {
                 const meta = AXIS_META[choice.axis]
                 return (

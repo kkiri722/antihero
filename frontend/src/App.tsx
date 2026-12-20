@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameHudOverlay } from './components/GameHudOverlay'
+import { IntroCutscene } from './components/IntroCutscene'
 import { type SavedRepoEntry } from './components/LobbyTabs'
 import { SoulVerdictModal } from './components/SoulVerdictModal'
 import { SummonBriefingCard } from './components/SummonBriefingCard'
@@ -10,10 +11,27 @@ import { GameEventBus } from './game/EventBus'
 import { HellArenaScene } from './game/HellArenaScene'
 import type { BrandChoice, HudSnapshot, RepoSoulProfile, RunConfig, RunVerdict, SoulAxis } from './game/types'
 
-type Screen = 'title' | 'briefing' | 'playing' | 'verdict'
+type Screen = 'title' | 'briefing' | 'cutscene' | 'playing' | 'verdict'
 
 const LAST_URL_KEY = 'ah_v3_last_repo'
 const META_SAVE_KEY = 'ah_v3_awakened_repos'
+const INTRO_SEEN_KEY = 'ah_v3_intro_seen'
+
+function hasSeenIntro(): boolean {
+  try {
+    return window.localStorage.getItem(INTRO_SEEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markIntroSeen(): void {
+  try {
+    window.localStorage.setItem(INTRO_SEEN_KEY, '1')
+  } catch {
+    // Ignore storage restrictions
+  }
+}
 
 function readSavedRepos(): Record<string, SavedRepoEntry> {
   try {
@@ -64,6 +82,7 @@ function App() {
   const [brandChoices, setBrandChoices] = useState<BrandChoice[] | null>(null)
   const [verdict, setVerdict] = useState<RunVerdict | null>(null)
   const [runSeed, setRunSeed] = useState(0)
+  const [cutsceneNextScreen, setCutsceneNextScreen] = useState<'playing' | 'title'>('playing')
 
   const mountRef = useRef<HTMLDivElement | null>(null)
   const sceneRef = useRef<HellArenaScene | null>(null)
@@ -98,11 +117,13 @@ function App() {
       setSubAxis(next.sub_axis)
       setInvertTraits(false)
       if (next.mode === 'solo') {
-        setBrandChoices(null)
-        setHud(null)
-        setVerdict(null)
-        setRunSeed((n) => n + 1)
-        setScreen('playing')
+        if (!hasSeenIntro()) {
+          markIntroSeen()
+          setCutsceneNextScreen('playing')
+          setScreen('cutscene')
+        } else {
+          launchGameRun()
+        }
       } else {
         setScreen('briefing')
       }
@@ -113,12 +134,22 @@ function App() {
     }
   }
 
-  const handleStartRun = () => {
+  const launchGameRun = () => {
     setBrandChoices(null)
     setHud(null)
     setVerdict(null)
     setRunSeed((n) => n + 1)
     setScreen('playing')
+  }
+
+  const handleStartRun = () => {
+    if (!hasSeenIntro()) {
+      markIntroSeen()
+      setCutsceneNextScreen('playing')
+      setScreen('cutscene')
+      return
+    }
+    launchGameRun()
   }
 
   const handlePickBrand = useCallback((choice: BrandChoice) => {
@@ -164,6 +195,22 @@ function App() {
     }
   }, [screen, runSeed, mainAxis, subAxis, invertTraits])
 
+  if (screen === 'cutscene') {
+    const repoLabel = profile && profile.mode !== 'solo' ? `${profile.owner}/${profile.repo}` : null
+    return (
+      <IntroCutscene
+        repoLabel={repoLabel}
+        onComplete={() => {
+          if (cutsceneNextScreen === 'playing' && profile) {
+            launchGameRun()
+          } else {
+            setScreen('title')
+          }
+        }}
+      />
+    )
+  }
+
   if (screen === 'briefing' && profile) {
     return (
       <SummonBriefingCard
@@ -177,6 +224,11 @@ function App() {
         }}
         onToggleInvertTraits={() => setInvertTraits((v) => !v)}
         onStart={handleStartRun}
+        onWatchIntroAndStart={() => {
+          markIntroSeen()
+          setCutsceneNextScreen('playing')
+          setScreen('cutscene')
+        }}
         onBack={() => setScreen('title')}
       />
     )
@@ -223,6 +275,10 @@ function App() {
       savedRepos={savedRepos}
       onSummon={(u) => void requestSummon(u)}
       onSoloStart={() => void requestSummon('')}
+      onWatchIntro={() => {
+        setCutsceneNextScreen('title')
+        setScreen('cutscene')
+      }}
     />
   )
 }
