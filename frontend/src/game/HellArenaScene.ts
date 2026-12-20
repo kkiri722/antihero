@@ -1,6 +1,17 @@
 import Phaser from 'phaser'
+import { ENEMY_ROLES, computeTodoStep, stepBatAI, type BatPhase } from './enemyBehavior'
 import type { GameEventBus } from './EventBus'
+import {
+  ARENA,
+  FLOOR1_ROOMS,
+  HERO_SPAWN,
+  PILLAR_COLLIDER,
+  WORLD_H,
+  WORLD_W,
+  type WaveSpawnSpec,
+} from './floor1Layout'
 import { DesktopInputAdapter } from './InputAdapter'
+import { playSound } from './sound'
 import { SoulDriftTracker } from './SoulDriftTracker'
 import {
   AXIS_META,
@@ -9,10 +20,7 @@ import {
   type SoulAxis,
 } from './types'
 
-const WORLD_W = 2048
-const WORLD_H = 1152
-const ARENA = { minX: 275, maxX: 1773, minY: 336, maxY: 1005 } as const
-const TOTAL_ROOMS = 3
+const TOTAL_ROOMS = FLOOR1_ROOMS.length
 
 const FOG_W = 1024
 const FOG_H = 576
@@ -44,9 +52,13 @@ interface EnemyEntity {
   staggerTimer: number
   attackTimer: number
   patternStep: number
-  summoned70: boolean
-  summoned35: boolean
+  phaseSummoned: boolean
   bobOffset: number
+  batPhase: BatPhase
+  orbitDir: 1 | -1
+  lungeDirX: number
+  lungeDirY: number
+  baseScale: number
 }
 
 interface ProjEntity {
@@ -100,17 +112,10 @@ interface TurretEntity {
   fireCd: number
 }
 
-interface WaveSpawnSpec {
-  kind: 'todo' | 'bat'
-  x: number
-  y: number
-  elite: boolean
-}
-
 interface PendingWave {
   triggerEnemies: number
   triggerTime: number
-  spawns: WaveSpawnSpec[]
+  spawns: readonly WaveSpawnSpec[]
 }
 
 export class HellArenaScene extends Phaser.Scene {
@@ -132,6 +137,7 @@ export class HellArenaScene extends Phaser.Scene {
   private fogBrush!: Phaser.GameObjects.Image
   private fogStamp!: Phaser.GameObjects.Image
   private offscreenGfx!: Phaser.GameObjects.Graphics
+  private telegraphGfx!: Phaser.GameObjects.Graphics
   private explored = new Uint8Array(FOG_COLS * FOG_ROWS)
   private lastRevealX = -9999
   private lastRevealY = -9999
@@ -281,6 +287,7 @@ export class HellArenaScene extends Phaser.Scene {
     this.fogRT = this.add.renderTexture(0, 0, FOG_W, FOG_H).setOrigin(0, 0).setScale(2).setDepth(42)
     this.fogBrush = this.make.image({ key: 'fx-fog-brush', add: false }).setOrigin(0.5)
     this.fogStamp = this.make.image({ key: 'tex-fog-wisps', add: false }).setOrigin(0, 0).setAlpha(0.16)
+    this.telegraphGfx = this.add.graphics().setDepth(32)
     this.offscreenGfx = this.add.graphics().setDepth(46)
 
     this.inputAdapter = new DesktopInputAdapter(this)
@@ -479,6 +486,7 @@ export class HellArenaScene extends Phaser.Scene {
       t.glow.destroy()
     }
     this.turrets = []
+    this.telegraphGfx?.clear()
     this.offscreenGfx?.clear()
   }
 
@@ -545,8 +553,8 @@ export class HellArenaScene extends Phaser.Scene {
     this.clearEntities()
     this.currentRoom = roomNum
     this.roomElapsed = 0
-    this.heroX = WORLD_W / 2
-    this.heroY = 890
+    this.heroX = HERO_SPAWN.x
+    this.heroY = HERO_SPAWN.y
     this.soulX = this.heroX - 36
     this.soulY = this.heroY - 50
     this.camFocusX = this.heroX
@@ -565,73 +573,28 @@ export class HellArenaScene extends Phaser.Scene {
 
     this.resetFogForRoom(roomNum)
 
-    if (roomNum === 1) {
-      // Room 1: 15 enemies (6 immediate + 9 wave 2 via portal)
-      this.spawnEnemy('todo', 480, 480, false)
-      this.spawnEnemy('todo', 1560, 480, false)
-      this.spawnEnemy('todo', 780, 430, false)
-      this.spawnEnemy('todo', 1270, 430, false)
-      this.spawnEnemy('bat', 420, 680, false)
-      this.spawnEnemy('bat', 1620, 680, false)
-
+    const layout = FLOOR1_ROOMS[roomNum - 1] ?? FLOOR1_ROOMS[0]
+    for (const p of layout.pillars) {
+      this.spawnPillar(p.x, p.y)
+    }
+    for (const z of layout.slowZones) {
+      this.spawnSlowZone(z.x, z.y, z.w, z.h)
+    }
+    for (const sp of layout.initialSpawns) {
+      this.spawnEnemy(sp.kind, sp.x, sp.y, sp.elite)
+    }
+    for (const w of layout.waves) {
       this.pendingWaves.push({
-        triggerEnemies: 3,
-        triggerTime: 6.0,
-        spawns: [
-          { kind: 'todo', x: 390, y: 450, elite: false },
-          { kind: 'todo', x: 690, y: 400, elite: false },
-          { kind: 'todo', x: 1024, y: 410, elite: false },
-          { kind: 'todo', x: 1360, y: 400, elite: false },
-          { kind: 'todo', x: 1650, y: 450, elite: false },
-          { kind: 'todo', x: 520, y: 820, elite: false },
-          { kind: 'bat', x: 1520, y: 780, elite: false },
-          { kind: 'bat', x: 620, y: 580, elite: false },
-          { kind: 'bat', x: 1420, y: 580, elite: false },
-        ],
+        triggerEnemies: w.triggerEnemies,
+        triggerTime: w.triggerTime,
+        spawns: w.spawns,
       })
-    } else if (roomNum === 2) {
-      // Room 2: 4 pillars + 2 leak slow swamps + 18 enemies (9 + 9 wave 2)
-      this.spawnPillar(620, 560)
-      this.spawnPillar(1428, 560)
-      this.spawnPillar(620, 820)
-      this.spawnPillar(1428, 820)
-      this.spawnSlowZone(1024, 520, 290, 145)
-      this.spawnSlowZone(1024, 790, 290, 145)
+    }
 
-      this.spawnEnemy('todo', 1024, 420, true)
-      this.spawnEnemy('todo', 430, 460, false)
-      this.spawnEnemy('todo', 1620, 460, false)
-      this.spawnEnemy('todo', 420, 740, false)
-      this.spawnEnemy('todo', 1620, 740, false)
-      this.spawnEnemy('todo', 820, 620, false)
-      this.spawnEnemy('bat', 540, 410, false)
-      this.spawnEnemy('bat', 1500, 410, false)
-      this.spawnEnemy('bat', 1240, 620, false)
-
-      this.pendingWaves.push({
-        triggerEnemies: 4,
-        triggerTime: 7.0,
-        spawns: [
-          { kind: 'todo', x: 1024, y: 400, elite: true },
-          { kind: 'todo', x: 370, y: 540, elite: false },
-          { kind: 'todo', x: 1680, y: 540, elite: false },
-          { kind: 'todo', x: 480, y: 900, elite: false },
-          { kind: 'todo', x: 1560, y: 900, elite: false },
-          { kind: 'bat', x: 760, y: 420, elite: false },
-          { kind: 'bat', x: 1290, y: 420, elite: false },
-          { kind: 'bat', x: 380, y: 760, elite: false },
-          { kind: 'bat', x: 1660, y: 760, elite: false },
-        ],
-      })
-    } else {
-      // Room 3: Boss Arena with 4 outer pillars + dramatic banner
-      this.spawnPillar(500, 560)
-      this.spawnPillar(1548, 560)
-      this.spawnPillar(500, 840)
-      this.spawnPillar(1548, 840)
-      this.spawnEnemy('boss', WORLD_W / 2, 520, true)
+    if (roomNum === 3) {
       this.bossBanner = "태만판관 '만년초안' — \"내일 고치면 될 걸 왜 벌써 왔어...\""
       this.bossBannerTimer = 1.35
+      playSound('gong')
     }
 
     this.spawnRing(this.heroX, this.heroY - 26, 0xf5c542, 90)
@@ -675,7 +638,14 @@ export class HellArenaScene extends Phaser.Scene {
   private spawnPillar(x: number, y: number): void {
     const shadow = this.add.image(x, y - 4, 'fx-shadow').setDepth(10).setScale(1.38, 0.78).setAlpha(0.6)
     const sprite = this.add.image(x, y, 'pillar-f1').setOrigin(0.5, 0.93).setScale(0.56).setDepth(20 + y * 0.01)
-    this.pillars.push({ sprite, shadow, x, y: y - 12, rx: 46, ry: 26 })
+    this.pillars.push({
+      sprite,
+      shadow,
+      x,
+      y: y + PILLAR_COLLIDER.yOffset,
+      rx: PILLAR_COLLIDER.rx,
+      ry: PILLAR_COLLIDER.ry,
+    })
   }
 
   private spawnSlowZone(x: number, y: number, w: number, h: number): void {
@@ -701,7 +671,14 @@ export class HellArenaScene extends Phaser.Scene {
     const tex = kind === 'boss' ? 'boss-f1' : kind === 'bat' ? 'mob-bat' : 'mob-todo'
     const baseScale = kind === 'boss' ? 0.62 : kind === 'bat' ? 0.29 : elite ? 0.38 : 0.30
     const originY = kind === 'bat' ? 0.5 : 0.94
-    const maxHp = kind === 'boss' ? 1450 : kind === 'bat' ? 58 : elite ? 185 : 78
+    const maxHp =
+      kind === 'boss'
+        ? 1450
+        : kind === 'bat'
+          ? ENEMY_ROLES.bat.maxHp
+          : elite
+            ? ENEMY_ROLES.todo.eliteMaxHp
+            : ENEMY_ROLES.todo.maxHp
     const shadowScale = kind === 'boss' ? 2.0 : kind === 'bat' ? 0.52 : elite ? 0.8 : 0.64
     const shadow = this.add.image(x, y, 'fx-shadow').setDepth(10).setScale(shadowScale, shadowScale * 0.52).setAlpha(kind === 'bat' ? 0.3 : 0.52)
     const sprite = this.add.image(x, y, tex).setOrigin(0.5, originY).setScale(baseScale).setDepth(20 + y * 0.01)
@@ -726,21 +703,46 @@ export class HellArenaScene extends Phaser.Scene {
       y,
       vx: 0,
       vy: 0,
-      radius: kind === 'boss' ? 60 : kind === 'bat' ? 19 : elite ? 26 : 20,
+      radius:
+        kind === 'boss'
+          ? 60
+          : kind === 'bat'
+            ? ENEMY_ROLES.bat.radius
+            : elite
+              ? ENEMY_ROLES.todo.eliteRadius
+              : ENEMY_ROLES.todo.radius,
       hp: maxHp,
       maxHp,
-      speed: kind === 'boss' ? 105 : kind === 'bat' ? 148 : elite ? 98 : 84,
-      dmg: kind === 'boss' ? 16 : kind === 'bat' ? 9 : 11,
+      speed:
+        kind === 'boss'
+          ? 105
+          : kind === 'bat'
+            ? ENEMY_ROLES.bat.speed
+            : elite
+              ? ENEMY_ROLES.todo.eliteSpeed
+              : ENEMY_ROLES.todo.speed,
+      dmg:
+        kind === 'boss'
+          ? 16
+          : kind === 'bat'
+            ? ENEMY_ROLES.bat.dmg
+            : elite
+              ? ENEMY_ROLES.todo.eliteDmg
+              : ENEMY_ROLES.todo.dmg,
       elite,
       burnTimer: 0,
       burnTick: 0,
       burnStacks: 0,
       staggerTimer: 0,
-      attackTimer: kind === 'boss' ? 1.85 : kind === 'bat' ? 1.6 + Math.random() * 0.9 : 99,
+      attackTimer: kind === 'boss' ? 1.85 : kind === 'bat' ? 0.75 + Math.random() * 0.75 : 99,
       patternStep: 0,
-      summoned70: false,
-      summoned35: false,
+      phaseSummoned: false,
       bobOffset: Math.random() * Math.PI * 2,
+      batPhase: 'orbit',
+      orbitDir: id % 2 === 0 ? 1 : -1,
+      lungeDirX: 0,
+      lungeDirY: 0,
+      baseScale,
     })
   }
 
@@ -795,6 +797,7 @@ export class HellArenaScene extends Phaser.Scene {
 
     // Dash
     if (inp.dashPressed && this.dashCd <= 0 && this.dashTimer <= 0) {
+      playSound('dash')
       this.dashTimer = 0.18
       this.iFrameTimer = Math.max(this.iFrameTimer, 0.22)
       this.dashCd = 1.0 * this.dashCdMult
@@ -984,7 +987,7 @@ export class HellArenaScene extends Phaser.Scene {
       const ax = cx + cos * t
       const ay = cy + sin * t
 
-      g.fillStyle(e.kind === 'boss' ? 0xf5c542 : 0xe63946, 0.92)
+      g.fillStyle(e.kind === 'boss' ? 0xf5c542 : e.kind === 'bat' ? 0xe63946 : 0xffac1c, 0.92)
       g.fillTriangle(
         ax + cos * arrowSize,
         ay + sin * arrowSize,
@@ -997,6 +1000,7 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   private firePrimaryTalisman(aimX: number, aimY: number): void {
+    playSound('throw')
     const isSolo = this.cfg.profile.mode === 'solo'
     const effSub = isSolo ? 'frontend' : this.subAxis
     const isBe3rd = !isSolo && effSub === 'backend' && this.shotCount % 3 === 0
@@ -1013,6 +1017,7 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   private castMainSoulSkill(aimX: number, aimY: number): void {
+    playSound('soul')
     const commits = this.cfg.profile.recent_commits
     if (commits.length > 0) {
       this.commitBubble = `"${commits[this.commitIndex % commits.length]}"`
@@ -1090,6 +1095,7 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   private castAwakeningBurst(): void {
+    playSound('soul')
     const color = AXIS_META[this.mainAxis].tint
     this.cameras.main.shake(180, 0.009)
     this.spawnRing(this.heroX, this.heroY - 26, color, 280)
@@ -1329,7 +1335,15 @@ export class HellArenaScene extends Phaser.Scene {
     this.projectiles.splice(idx, 1)
   }
 
+  private restoreEnemyTint(e: EnemyEntity): void {
+    if (e.elite && e.kind === 'todo') e.sprite.setTint(0xf5c542)
+    else if (e.kind === 'bat' && (e.batPhase === 'windup' || e.batPhase === 'lunge')) e.sprite.setTint(0xff6b6b)
+    else e.sprite.clearTint()
+  }
+
   private updateEnemies(dt: number): void {
+    this.telegraphGfx.clear()
+    const todoPeers = this.enemies.filter((o) => o.kind === 'todo' && o.hp > 0)
     const pulse = 0.55 + Math.sin(this.time.now * 0.008) * 0.2
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i]
@@ -1340,7 +1354,7 @@ export class HellArenaScene extends Phaser.Scene {
         e.burnTick -= dt
         if (e.burnTick <= 0) {
           e.burnTick = 0.55
-          this.damageEnemy(e, 7 * e.burnStacks, 0, 0)
+          this.damageEnemy(e, 7 * e.burnStacks, 0, 0, false, true)
           if (e.hp <= 0) continue
         }
       }
@@ -1352,39 +1366,85 @@ export class HellArenaScene extends Phaser.Scene {
       e.staggerTimer = Math.max(0, e.staggerTimer - dt)
 
       if (e.kind === 'todo') {
-        e.x += (dx / dist) * e.speed * moveMult * dt + e.vx * dt
-        e.y += (dy / dist) * e.speed * moveMult * dt + e.vy * dt
+        const { mx, my } = computeTodoStep({
+          id: e.id,
+          x: e.x,
+          y: e.y,
+          radius: e.radius,
+          speed: e.speed,
+          staggerTimer: e.staggerTimer,
+          flankBias: Math.sin(e.bobOffset),
+          heroX: this.heroX,
+          heroY: this.heroY,
+          peers: todoPeers,
+        })
+        e.x += (mx + e.vx) * dt
+        e.y += (my + e.vy) * dt
+        if (e.staggerTimer > 0) e.sprite.setScale(e.baseScale * 1.08, e.baseScale * 0.92)
+        else e.sprite.setScale(e.baseScale)
       } else if (e.kind === 'bat') {
-        const want = dist > 300 ? 1 : dist < 190 ? -0.6 : 0
-        e.x += ((dx / dist) * want + (-dy / dist) * 0.45) * e.speed * moveMult * dt + e.vx * dt
-        e.y += ((dy / dist) * want + (dx / dist) * 0.45) * e.speed * moveMult * dt + e.vy * dt
-        e.attackTimer -= dt
-        if (e.attackTimer <= 0) {
-          e.attackTimer = 2.5
-          this.spawnEnemyOrb(e.x, e.y, (dx / dist) * 285, (dy / dist) * 285, e.dmg, 0.65)
+        const prevPhase = e.batPhase
+        const res = stepBatAI(
+          {
+            phase: e.batPhase,
+            timer: e.attackTimer,
+            orbitDir: e.orbitDir,
+            lungeDirX: e.lungeDirX,
+            lungeDirY: e.lungeDirY,
+          },
+          {
+            x: e.x,
+            y: e.y,
+            heroX: this.heroX,
+            heroY: this.heroY,
+            speed: e.speed,
+            staggerTimer: e.staggerTimer,
+            dt,
+            rand: Math.random(),
+          }
+        )
+        e.batPhase = res.nextState.phase
+        e.attackTimer = res.nextState.timer
+        e.orbitDir = res.nextState.orbitDir
+        e.lungeDirX = res.nextState.lungeDirX
+        e.lungeDirY = res.nextState.lungeDirY
+        e.x += (res.mx + e.vx) * dt
+        e.y += (res.my + e.vy) * dt
+
+        if (res.enteredWindup) {
+          this.spawnRing(e.x, e.y, 0xe63946, 38)
+          this.restoreEnemyTint(e)
+        } else if (res.enteredLunge) {
+          this.spawnRing(e.x, e.y, 0xff4d6d, 28)
+          this.restoreEnemyTint(e)
+        } else if (prevPhase !== e.batPhase) {
+          this.restoreEnemyTint(e)
+        }
+
+        if (e.batPhase === 'windup') {
+          const prog = 1 - Math.max(0, e.attackTimer / ENEMY_ROLES.bat.windupSec)
+          this.telegraphGfx.lineStyle(2 + prog * 3, 0xe63946, 0.3 + prog * 0.55)
+          this.telegraphGfx.lineBetween(e.x, e.y, e.x + e.lungeDirX * 180, e.y + e.lungeDirY * 180)
+          e.sprite.setScale(e.baseScale * 0.92, e.baseScale * 1.08)
+        } else if (e.batPhase === 'lunge') {
+          e.sprite.setScale(e.baseScale * 1.18, e.baseScale * 0.86)
+        } else {
+          e.sprite.setScale(e.baseScale)
         }
       } else {
         // Boss: 만년초안
         e.x += (dx / dist) * e.speed * 0.72 * moveMult * dt + e.vx * dt
         e.y += (dy / dist) * e.speed * 0.72 * moveMult * dt + e.vy * dt
         e.attackTimer -= dt
-        if (!e.summoned70 && e.hp <= e.maxHp * 0.7) {
-          e.summoned70 = true
+        if (!e.phaseSummoned && e.hp <= e.maxHp * 0.5) {
+          e.phaseSummoned = true
           this.spawnRing(e.x, e.y - 45, 0xf59e0b, 180)
-          this.spawnPortalEnemy('bat', 420, 460, false)
-          this.spawnPortalEnemy('bat', 1620, 460, false)
-          this.spawnPortalEnemy('bat', WORLD_W / 2, 400, false)
-        }
-        if (!e.summoned35 && e.hp <= e.maxHp * 0.35) {
-          e.summoned35 = true
-          this.spawnRing(e.x, e.y - 45, 0xe63946, 200)
-          this.spawnPortalEnemy('todo', 420, 860, false)
-          this.spawnPortalEnemy('todo', 1620, 860, false)
-          this.spawnPortalEnemy('bat', 620, 420, false)
-          this.spawnPortalEnemy('bat', 1420, 420, false)
+          for (const sp of FLOOR1_ROOMS[this.currentRoom - 1]?.bossSummons ?? []) {
+            this.spawnPortalEnemy(sp.kind, sp.x, sp.y, sp.elite)
+          }
         }
         if (e.attackTimer <= 0) {
-          e.patternStep = (e.patternStep + 1) % 3
+          e.patternStep = (e.patternStep + 1) % 2
           if (e.patternStep === 0) {
             e.attackTimer = 2.6
             const baseAng = Math.atan2(dy, dx)
@@ -1392,60 +1452,84 @@ export class HellArenaScene extends Phaser.Scene {
               const ang = baseAng + (Math.PI * 2 * k) / 12
               this.spawnEnemyOrb(e.x, e.y - 58, Math.cos(ang) * 280, Math.sin(ang) * 280, 14, 0.85)
             }
-          } else if (e.patternStep === 1) {
+          } else {
             e.attackTimer = 2.3
             const g = this.add.graphics().setDepth(9)
             this.zones.push({ g, x: this.heroX, y: this.heroY, w: 140, h: 140, kind: 'seal', life: 1.05, maxLife: 1.05 })
-          } else {
-            e.attackTimer = 2.1
-            e.vx = (dx / dist) * 460
-            e.vy = (dy / dist) * 460
-            this.cameras.main.shake(90, 0.004)
           }
         }
       }
 
       e.vx *= Math.pow(0.06, dt)
       e.vy *= Math.pow(0.06, dt)
+      const preX = e.x
+      const preY = e.y
       this.clampAndPushPillars(e.x, e.y, e.radius * 0.8, (nx, ny) => {
         e.x = nx
         e.y = ny
       })
+      if (e.kind === 'bat' && e.batPhase === 'lunge' && Math.hypot(e.x - preX, e.y - preY) > 2) {
+        e.batPhase = 'recover'
+        e.attackTimer = ENEMY_ROLES.bat.recoverSec
+        this.restoreEnemyTint(e)
+      }
 
       const bob = e.kind === 'bat' ? Math.sin(this.time.now * 0.008 + e.bobOffset) * 9 : Math.abs(Math.sin(this.time.now * 0.006 + e.bobOffset)) * -4
       e.sprite.setPosition(e.x, e.y + bob)
-      e.sprite.setFlipX(dx < 0)
+      e.sprite.setFlipX(e.kind === 'bat' && (e.batPhase === 'windup' || e.batPhase === 'lunge') ? e.lungeDirX < 0 : dx < 0)
       e.sprite.setDepth(20 + e.y * 0.01)
       e.shadow.setPosition(e.x, e.kind === 'bat' ? e.y + 26 : e.y - 2)
 
       // Eerie eyes glow stronger through unexplored smog
       const eyeY = e.y + bob - (e.kind === 'boss' ? 88 : e.kind === 'bat' ? 4 : 32)
       e.eyeGlow.setPosition(e.x, eyeY)
-      e.eyeGlow.setAlpha(this.isExplored(e.x, e.y) ? 0.12 : pulse)
+      if (e.kind === 'bat' && e.batPhase === 'windup') {
+        e.eyeGlow.setScale(0.78).setAlpha(0.95)
+      } else if (e.kind === 'bat' && e.batPhase === 'lunge') {
+        e.eyeGlow.setScale(0.65).setAlpha(0.9)
+      } else {
+        e.eyeGlow.setScale(e.kind === 'boss' ? 0.95 : 0.42).setAlpha(this.isExplored(e.x, e.y) ? 0.12 : pulse)
+      }
 
       if (dist <= e.radius + 16) {
         this.damageHero(e.dmg)
+        if (e.kind === 'bat' && e.batPhase === 'lunge') {
+          e.batPhase = 'recover'
+          e.attackTimer = ENEMY_ROLES.bat.recoverSec
+          this.restoreEnemyTint(e)
+        }
       }
     }
   }
 
-  private damageEnemy(e: EnemyEntity, rawDmg: number, knockX: number, knockY: number, isCrit = false): void {
+  private damageEnemy(e: EnemyEntity, rawDmg: number, knockX: number, knockY: number, isCrit = false, isDot = false): void {
     if (e.hp <= 0) return
     let dmg = rawDmg
     if (this.hasLowStarBossTrait && (e.kind === 'boss' || this.enemies.length === 1)) {
       dmg = Math.round(dmg * 1.2)
     }
     e.hp -= dmg
-    e.vx += knockX * (e.kind === 'boss' ? 0.2 : 1.0)
-    e.vy += knockY * (e.kind === 'boss' ? 0.2 : 1.0)
+    const knockScale =
+      e.kind === 'boss'
+        ? 0.2
+        : e.kind === 'todo'
+          ? e.elite
+            ? ENEMY_ROLES.todo.eliteKnockbackScale
+            : ENEMY_ROLES.todo.knockbackScale
+          : ENEMY_ROLES.bat.knockbackScale
+    e.vx += knockX * knockScale
+    e.vy += knockY * knockScale
+    if (e.kind === 'todo' && !isDot) {
+      e.staggerTimer = Math.max(
+        e.staggerTimer,
+        e.elite ? ENEMY_ROLES.todo.eliteHitFlinchSec : ENEMY_ROLES.todo.hitFlinchSec
+      )
+    }
     this.awakening = Math.min(100, this.awakening + (e.kind === 'boss' ? 1.8 : 2.6))
 
     e.sprite.setTintFill(0xffffff)
     this.time.delayedCall(55, () => {
-      if (e.sprite.active) {
-        if (e.elite && e.kind === 'todo') e.sprite.setTint(0xf5c542)
-        else e.sprite.clearTint()
-      }
+      if (e.sprite.active) this.restoreEnemyTint(e)
     })
     if (isCrit) {
       this.hitstopTimer = 0.032
@@ -1463,6 +1547,7 @@ export class HellArenaScene extends Phaser.Scene {
 
     if (e.hp <= 0) {
       this.kills += 1
+      playSound('kill')
       if (this.hasHighStarOrbTrait && (e.elite || e.kind === 'boss')) {
         this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 16)
       }
@@ -1480,12 +1565,14 @@ export class HellArenaScene extends Phaser.Scene {
     if (this.heroShield > 0) {
       this.heroShield -= 1
       this.iFrameTimer = 0.7
+      playSound('hit')
       const files = this.cfg.profile.key_files
       this.shieldFileBubble = files.length > 0 ? `[${files[Math.floor(Math.random() * files.length)]}] 방어` : '철벽 방어'
       this.shieldFileTimer = 1.6
       this.spawnRing(this.heroX, this.heroY - 26, 0xf87171, 88)
       return
     }
+    playSound('hit')
     this.heroHp = Math.max(0, this.heroHp - dmg)
     this.iFrameTimer = 0.75
     this.cameras.main.shake(130, 0.006)
@@ -1563,6 +1650,7 @@ export class HellArenaScene extends Phaser.Scene {
 
   private finishRun(cleared: boolean): void {
     this.runEnded = true
+    playSound(cleared ? 'clear' : 'death')
     const verdict = this.tracker.buildVerdict({
       cleared,
       reachedRoom: this.currentRoom,
@@ -1576,7 +1664,7 @@ export class HellArenaScene extends Phaser.Scene {
 
   private emitHud(): void {
     const boss = this.enemies.find((e) => e.kind === 'boss')
-    const roomLabels = ['1층 나태지옥 · 1/3 입구', '1층 나태지옥 · 2/3 시계 회랑', '1층 나태지옥 · 3/3 판관 보스']
+    const roomLabel = FLOOR1_ROOMS[this.currentRoom - 1]?.label ?? FLOOR1_ROOMS[0].label
     const queuedCount = this.pendingWaves.reduce((sum, w) => sum + w.spawns.length, 0)
     this.bus.emit('hud', {
       hp: Math.round(this.heroHp),
@@ -1584,7 +1672,7 @@ export class HellArenaScene extends Phaser.Scene {
       shield: this.heroShield,
       room: this.currentRoom,
       totalRooms: TOTAL_ROOMS,
-      roomLabel: roomLabels[this.currentRoom - 1] ?? roomLabels[0],
+      roomLabel,
       enemiesLeft: this.enemies.length + this.pendingPortalCount + queuedCount,
       bossName: boss ? "태만판관 '만년초안'" : null,
       bossBanner: this.bossBanner,

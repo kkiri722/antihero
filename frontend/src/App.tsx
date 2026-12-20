@@ -5,10 +5,22 @@ import { IntroCutscene } from './components/IntroCutscene'
 import { type SavedRepoEntry } from './components/LobbyTabs'
 import { SoulVerdictModal } from './components/SoulVerdictModal'
 import { SummonBriefingCard } from './components/SummonBriefingCard'
+import { SummonRitualOverlay } from './components/SummonRitualOverlay'
 import { TitleScreen } from './components/TitleScreen'
 import { createPhaserConfig } from './game/config'
 import { GameEventBus } from './game/EventBus'
 import { HellArenaScene } from './game/HellArenaScene'
+import {
+  installAudioUnlock,
+  isBgmEnabled,
+  isMuted,
+  setBgmSuspended,
+  subscribeBgm,
+  subscribeMute,
+  toggleBgm,
+  toggleMuted,
+  unlockAudio,
+} from './game/sound'
 import type { BrandChoice, HudSnapshot, RepoSoulProfile, RunConfig, RunVerdict, SoulAxis } from './game/types'
 
 type Screen = 'title' | 'briefing' | 'cutscene' | 'playing' | 'verdict'
@@ -81,6 +93,14 @@ function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null)
   const [brandChoices, setBrandChoices] = useState<BrandChoice[] | null>(null)
   const [verdict, setVerdict] = useState<RunVerdict | null>(null)
+  const [prevRepoRecord, setPrevRepoRecord] = useState<SavedRepoEntry | null>(null)
+  const [ritual, setRitual] = useState<{
+    isSolo: boolean
+    targetLabel: string
+    profile: RepoSoulProfile | null
+  } | null>(null)
+  const [muted, setMuted] = useState<boolean>(() => isMuted())
+  const [bgmEnabled, setBgmEnabled] = useState<boolean>(() => isBgmEnabled())
   const [runSeed, setRunSeed] = useState(0)
   const [cutsceneNextScreen, setCutsceneNextScreen] = useState<'playing' | 'title'>('playing')
 
@@ -89,9 +109,39 @@ function App() {
   const profileRef = useRef<RepoSoulProfile | null>(null)
   profileRef.current = profile
 
+  useEffect(() => {
+    installAudioUnlock()
+    const offMute = subscribeMute(setMuted)
+    const offBgm = subscribeBgm(setBgmEnabled)
+    return () => {
+      offMute()
+      offBgm()
+    }
+  }, [])
+
+  useEffect(() => {
+    setBgmSuspended(screen === 'cutscene')
+    return () => setBgmSuspended(false)
+  }, [screen])
+
+  const handleToggleMute = useCallback(() => {
+    toggleMuted()
+  }, [])
+
+  const handleToggleBgm = useCallback(() => {
+    toggleBgm()
+  }, [])
+
   const requestSummon = async (githubUrl: string) => {
+    unlockAudio()
+    const trimmed = githubUrl.trim()
     setLoading(true)
     setErrorMsg(null)
+    setRitual({
+      isSolo: !trimmed,
+      targetLabel: trimmed || '사공사자 단독 출정',
+      profile: null,
+    })
     try {
       const resp = await fetch('/api/soul/summon', {
         method: 'POST',
@@ -100,6 +150,8 @@ function App() {
       })
       const data = await resp.json()
       if (!resp.ok) {
+        setRitual(null)
+        setLoading(false)
         setErrorMsg(typeof data?.detail === 'string' ? data.detail : '소환에 실패했어.')
         return
       }
@@ -116,28 +168,48 @@ function App() {
       setMainAxis(next.main_axis)
       setSubAxis(next.sub_axis)
       setInvertTraits(false)
-      if (next.mode === 'solo') {
-        if (!hasSeenIntro()) {
-          markIntroSeen()
-          setCutsceneNextScreen('playing')
-          setScreen('cutscene')
-        } else {
-          launchGameRun()
-        }
-      } else {
-        setScreen('briefing')
-      }
+      setRitual((prev) =>
+        prev
+          ? {
+              isSolo: next.mode === 'solo',
+              targetLabel: next.mode === 'solo' ? '사공사자 단독 출정' : `${next.owner}/${next.repo}`,
+              profile: next,
+            }
+          : null
+      )
     } catch {
-      setErrorMsg('백엔드 API 서버에 연결할 수 없어. 서버가 켜져 있는지 확인해줘.')
-    } finally {
+      setRitual(null)
       setLoading(false)
+      setErrorMsg('백엔드 API 서버에 연결할 수 없어. 서버가 켜져 있는지 확인해줘.')
     }
   }
+
+  const handleRitualComplete = useCallback((next: RepoSoulProfile) => {
+    setRitual(null)
+    setLoading(false)
+    if (next.mode === 'solo') {
+      if (!hasSeenIntro()) {
+        markIntroSeen()
+        setCutsceneNextScreen('playing')
+        setScreen('cutscene')
+      } else {
+        setBrandChoices(null)
+        setHud(null)
+        setVerdict(null)
+        setPrevRepoRecord(null)
+        setRunSeed((n) => n + 1)
+        setScreen('playing')
+      }
+    } else {
+      setScreen('briefing')
+    }
+  }, [])
 
   const launchGameRun = () => {
     setBrandChoices(null)
     setHud(null)
     setVerdict(null)
+    setPrevRepoRecord(null)
     setRunSeed((n) => n + 1)
     setScreen('playing')
   }
@@ -176,7 +248,13 @@ function App() {
     const offBrand = bus.on('brandChoices', (choices) => setBrandChoices(choices))
     const offEnd = bus.on('runEnd', (res) => {
       if (profileRef.current) {
-        setSavedRepos(recordRunResult(profileRef.current, res))
+        const p = profileRef.current
+        const prevMap = readSavedRepos()
+        const key = `${p.owner.toLowerCase()}/${p.repo.toLowerCase()}`
+        setPrevRepoRecord(p.mode === 'soul' ? (prevMap[key] ?? null) : null)
+        setSavedRepos(recordRunResult(p, res))
+      } else {
+        setPrevRepoRecord(null)
       }
       setBrandChoices(null)
       setVerdict(res)
@@ -242,6 +320,10 @@ function App() {
           hud={hud}
           brandChoices={brandChoices}
           isSolo={profile.mode === 'solo'}
+          muted={muted}
+          bgmEnabled={bgmEnabled}
+          onToggleMute={handleToggleMute}
+          onToggleBgm={handleToggleBgm}
           onPickBrand={handlePickBrand}
           onQuit={() => {
             setBrandChoices(null)
@@ -257,9 +339,12 @@ function App() {
       <SoulVerdictModal
         profile={profile}
         verdict={verdict}
+        initialMainAxis={mainAxis}
+        previousRecord={prevRepoRecord}
         onRetry={handleStartRun}
         onBackToTitle={() => {
           setVerdict(null)
+          setPrevRepoRecord(null)
           setErrorMsg(null)
           setScreen('title')
         }}
@@ -268,18 +353,32 @@ function App() {
   }
 
   return (
-    <TitleScreen
-      initialUrl={lastUrl}
-      loading={loading}
-      errorMsg={errorMsg}
-      savedRepos={savedRepos}
-      onSummon={(u) => void requestSummon(u)}
-      onSoloStart={() => void requestSummon('')}
-      onWatchIntro={() => {
-        setCutsceneNextScreen('title')
-        setScreen('cutscene')
-      }}
-    />
+    <>
+      <TitleScreen
+        initialUrl={lastUrl}
+        loading={loading}
+        errorMsg={errorMsg}
+        savedRepos={savedRepos}
+        muted={muted}
+        bgmEnabled={bgmEnabled}
+        onToggleMute={handleToggleMute}
+        onToggleBgm={handleToggleBgm}
+        onSummon={(u) => void requestSummon(u)}
+        onSoloStart={() => void requestSummon('')}
+        onWatchIntro={() => {
+          setCutsceneNextScreen('title')
+          setScreen('cutscene')
+        }}
+      />
+      {ritual && (
+        <SummonRitualOverlay
+          isSolo={ritual.isSolo}
+          targetLabel={ritual.targetLabel}
+          profile={ritual.profile}
+          onComplete={handleRitualComplete}
+        />
+      )}
+    </>
   )
 }
 

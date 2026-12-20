@@ -5,6 +5,10 @@ interface GameHudOverlayProps {
   hud: HudSnapshot | null
   brandChoices: BrandChoice[] | null
   isSolo: boolean
+  muted: boolean
+  bgmEnabled: boolean
+  onToggleMute: () => void
+  onToggleBgm: () => void
   onPickBrand: (choice: BrandChoice) => void
   onQuit: () => void
 }
@@ -13,6 +17,10 @@ export function GameHudOverlay({
   hud,
   brandChoices,
   isSolo,
+  muted,
+  bgmEnabled,
+  onToggleMute,
+  onToggleBgm,
   onPickBrand,
   onQuit,
 }: GameHudOverlayProps) {
@@ -130,6 +138,33 @@ export function GameHudOverlay({
           <span className="hidden md:inline bg-surface/80 border border-hairline rounded-xs px-2.5 py-1 font-mono text-[10px] text-on-surface-dim">
             WASD · 좌클릭 · 우클릭/E · SPACE · Q
           </span>
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-pressed={muted}
+            className={`bg-surface/85 border rounded-xs px-2.5 py-1 font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
+              muted
+                ? 'border-danger/60 text-danger hover:border-danger'
+                : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
+            }`}
+          >
+            {muted ? '음소거' : '소리'}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleBgm}
+            aria-pressed={bgmEnabled}
+            title={muted && bgmEnabled ? '전체 음소거 해제 시 BGM이 재생됩니다' : undefined}
+            className={`bg-surface/85 border rounded-xs px-2.5 py-1 font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
+              !bgmEnabled
+                ? 'border-danger/60 text-danger hover:border-danger'
+                : muted
+                  ? 'border-hairline text-on-surface-dim hover:border-primary hover:text-primary'
+                  : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
+            }`}
+          >
+            {bgmEnabled ? 'BGM 켜짐' : 'BGM 꺼짐'}
+          </button>
           <button
             type="button"
             onClick={onQuit}

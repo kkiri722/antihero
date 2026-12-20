@@ -8,6 +8,10 @@ interface TitleScreenProps {
   loading: boolean
   errorMsg: string | null
   savedRepos: Record<string, SavedRepoEntry>
+  muted: boolean
+  bgmEnabled: boolean
+  onToggleMute: () => void
+  onToggleBgm: () => void
   onSummon: (githubUrl: string) => void
   onSoloStart: () => void
   onWatchIntro: () => void
@@ -18,6 +22,10 @@ export function TitleScreen({
   loading,
   errorMsg,
   savedRepos,
+  muted,
+  bgmEnabled,
+  onToggleMute,
+  onToggleBgm,
   onSummon,
   onSoloStart,
   onWatchIntro,
@@ -90,7 +98,34 @@ export function TitleScreen({
           })}
         </nav>
 
-        <div className="flex items-center justify-end shrink-0 md:w-[120px]">
+        <div className="flex items-center justify-end gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-pressed={muted}
+            className={`px-3 py-1.5 rounded-xs border bg-card font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
+              muted
+                ? 'border-danger/60 text-danger hover:border-danger'
+                : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
+            }`}
+          >
+            {muted ? '음소거' : '소리 켜짐'}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleBgm}
+            aria-pressed={bgmEnabled}
+            title={muted && bgmEnabled ? '전체 음소거 해제 시 BGM이 재생됩니다' : undefined}
+            className={`px-3 py-1.5 rounded-xs border bg-card font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
+              !bgmEnabled
+                ? 'border-danger/60 text-danger hover:border-danger'
+                : muted
+                  ? 'border-hairline text-on-surface-dim hover:border-primary hover:text-primary'
+                  : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
+            }`}
+          >
+            {bgmEnabled ? 'BGM 켜짐' : 'BGM 꺼짐'}
+          </button>
           <button
             type="button"
             onClick={onWatchIntro}

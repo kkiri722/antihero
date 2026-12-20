@@ -1,13 +1,27 @@
-import { ALL_AXES, AXIS_META, type RepoSoulProfile, type RunVerdict } from '../game/types'
+import { ALL_AXES, AXIS_META, type RepoSoulProfile, type RunVerdict, type SoulAxis } from '../game/types'
+import {
+  buildEvolutionSummary,
+  evaluateRecordProgress,
+  formatDuration,
+  formatRoomReached,
+  type SavedRepoRecord,
+} from '../game/verdictSummary'
 
 interface SoulVerdictModalProps {
   profile: RepoSoulProfile
   verdict: RunVerdict
+  initialMainAxis: SoulAxis
+  previousRecord: SavedRepoRecord | null
   onRetry: () => void
   onBackToTitle: () => void
 }
 
-function downloadVerdictCardPng(profile: RepoSoulProfile, verdict: RunVerdict): void {
+function downloadVerdictCardPng(
+  profile: RepoSoulProfile,
+  verdict: RunVerdict,
+  initialMainAxis: SoulAxis,
+  previousRecord: SavedRepoRecord | null
+): void {
   const W = 1080
   const H = 1350
   const c = document.createElement('canvas')
@@ -15,6 +29,9 @@ function downloadVerdictCardPng(profile: RepoSoulProfile, verdict: RunVerdict): 
   c.height = H
   const ctx = c.getContext('2d')
   if (!ctx) return
+
+  const record = evaluateRecordProgress(profile.mode, verdict, previousRecord)
+  const evolution = buildEvolutionSummary(profile.mode, verdict, initialMainAxis)
 
   ctx.fillStyle = '#080808'
   ctx.fillRect(0, 0, W, H)
@@ -30,24 +47,96 @@ function downloadVerdictCardPng(profile: RepoSoulProfile, verdict: RunVerdict): 
   ctx.fillRect(64, 72, W - 128, 6)
 
   ctx.fillStyle = accent
-  ctx.font = 'bold 24px "JetBrains Mono", monospace'
-  ctx.fillText(verdict.cleared ? '1층 나태지옥 돌파 완료' : `1층 나태지옥 ${verdict.reachedRoom}/${verdict.totalRooms}방 사망`, 112, 160)
+  ctx.font = 'bold 23px "JetBrains Mono", monospace'
+  ctx.fillText(
+    verdict.cleared
+      ? '1층 나태지옥 돌파 완료'
+      : `1층 나태지옥 ${verdict.reachedRoom}/${verdict.totalRooms}방 사망`,
+    112,
+    144
+  )
+
+  if (record.isNewRecord && record.recordBadge) {
+    ctx.fillStyle = '#F5C542'
+    ctx.font = 'bold 21px "JetBrains Mono", monospace'
+    ctx.fillText(`★ ${record.recordBadge}`, 560, 144)
+  }
 
   ctx.fillStyle = '#F4F4F5'
-  ctx.font = 'bold 42px "Noto Sans KR", sans-serif'
-  ctx.fillText(`${profile.owner} / ${profile.repo}`, 112, 232)
+  ctx.font = 'bold 40px "Noto Sans KR", sans-serif'
+  ctx.fillText(
+    record.runNumber ? `${profile.owner} / ${profile.repo} · ${record.runNumber}회차` : `${profile.owner} / ${profile.repo}`,
+    112,
+    206
+  )
 
   ctx.fillStyle = '#F5C542'
-  ctx.font = 'bold 48px "Noto Sans KR", sans-serif'
-  ctx.fillText(`【 ${verdict.title} 】`, 112, 340)
+  ctx.font = 'bold 46px "Noto Sans KR", sans-serif'
+  ctx.fillText(`【 ${verdict.title} 】`, 112, 276)
 
-  ctx.fillStyle = '#9CA3AF'
-  ctx.font = '24px "JetBrains Mono", monospace'
-  ctx.fillText(`처치 ${verdict.kills}기 · 소요 ${verdict.durationSec}초 · 성향 변화(Drift) ${verdict.driftRate}%`, 112, 404)
-
-  const drawAxisBlock = (label: string, axes: typeof verdict.initialAxes, y: number) => {
+  // 2x2 summary block
+  const drawSummaryCell = (x: number, y: number, w: number, h: number, label: string, value: string, sub: string, valueColor = '#F4F4F5') => {
+    ctx.fillStyle = '#080808'
+    ctx.fillRect(x, y, w, h)
+    ctx.strokeStyle = '#1F1F23'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(x, y, w, h)
+    ctx.fillStyle = '#787882'
+    ctx.font = 'bold 17px "JetBrains Mono", monospace'
+    ctx.fillText(label, x + 20, y + 30)
+    ctx.fillStyle = valueColor
+    ctx.font = 'bold 24px "Noto Sans KR", sans-serif'
+    ctx.fillText(value, x + 20, y + 66)
     ctx.fillStyle = '#9CA3AF'
-    ctx.font = 'bold 22px "Noto Sans KR", sans-serif'
+    ctx.font = '17px "JetBrains Mono", monospace'
+    ctx.fillText(sub, x + 20, y + 96)
+  }
+
+  const colW = (W - 224 - 20) / 2
+  const cellH = 114
+  drawSummaryCell(
+    112,
+    318,
+    colW,
+    cellH,
+    '도달 구역',
+    verdict.cleared ? `1층 돌파 (${verdict.totalRooms}/${verdict.totalRooms}방)` : `1층 ${verdict.reachedRoom}/${verdict.totalRooms}방`,
+    record.prevBestLabel ?? (profile.mode === 'soul' ? '첫 출정 기록' : '기록 미저장 모드'),
+    accent
+  )
+  drawSummaryCell(
+    112 + colW + 20,
+    318,
+    colW,
+    cellH,
+    '처치 · 생존',
+    `${verdict.kills}기 처치`,
+    `생존 ${formatDuration(verdict.durationSec)}`
+  )
+  drawSummaryCell(
+    112,
+    318 + cellH + 16,
+    colW,
+    cellH,
+    '망령 진화',
+    evolution.headline,
+    evolution.detail,
+    evolution.mainSwapped ? '#F5C542' : AXIS_META[evolution.finalAxis].hex
+  )
+  drawSummaryCell(
+    112 + colW + 20,
+    318 + cellH + 16,
+    colW,
+    cellH,
+    '성향 판정',
+    verdict.isPurebloodConsistent ? '순혈 일관' : `성향 변이 ${verdict.driftRate}%`,
+    record.isNewRecord ? '최고 기록 경신' : (record.prevBestLabel ?? `최종 주축 ${AXIS_META[verdict.topAxis].short}`),
+    record.isNewRecord ? '#F5C542' : '#F4F4F5'
+  )
+
+  const drawAxisBlock = (label: string, axes: typeof verdict.initialAxes, y: number, baseline?: typeof verdict.initialAxes) => {
+    ctx.fillStyle = '#9CA3AF'
+    ctx.font = 'bold 21px "Noto Sans KR", sans-serif'
     ctx.fillText(label, 112, y)
 
     let bx = 112
@@ -55,32 +144,34 @@ function downloadVerdictCardPng(profile: RepoSoulProfile, verdict: RunVerdict): 
     ALL_AXES.forEach((axis) => {
       const sw = (axes[axis] / 100) * bw
       ctx.fillStyle = AXIS_META[axis].hex
-      ctx.fillRect(bx, y + 20, sw, 26)
+      ctx.fillRect(bx, y + 18, sw, 26)
       bx += sw
     })
 
     let lx = 112
-    ctx.font = 'bold 22px "JetBrains Mono", monospace'
+    ctx.font = 'bold 20px "JetBrains Mono", monospace'
     ALL_AXES.forEach((axis) => {
+      const diff = baseline ? axes[axis] - baseline[axis] : 0
+      const diffStr = baseline && diff !== 0 ? ` (${diff > 0 ? `+${diff}` : diff})` : ''
       ctx.fillStyle = AXIS_META[axis].hex
-      ctx.fillText(`${AXIS_META[axis].short} ${axes[axis]}%`, lx, y + 84)
+      ctx.fillText(`${AXIS_META[axis].short} ${axes[axis]}%${diffStr}`, lx, y + 76)
       lx += 215
     })
   }
 
-  drawAxisBlock('처음 레포 태생 비율', verdict.initialAxes, 520)
-  drawAxisBlock('내 플레이 본능 비율', verdict.finalAxes, 690)
+  drawAxisBlock('처음 레포 태생 비율', verdict.initialAxes, 616)
+  drawAxisBlock('내 플레이 본능 비율', verdict.finalAxes, 756, verdict.initialAxes)
 
   ctx.fillStyle = '#F4F4F5'
-  ctx.font = '28px "Noto Sans KR", sans-serif'
+  ctx.font = '27px "Noto Sans KR", sans-serif'
   const words = verdict.comment.split(' ')
   let line = ''
-  let cy = 910
+  let cy = 948
   for (const w of words) {
     const test = line ? `${line} ${w}` : w
     if (ctx.measureText(test).width > W - 224 && line) {
       ctx.fillText(line, 112, cy)
-      cy += 44
+      cy += 42
       line = w
     } else {
       line = test
@@ -101,12 +192,19 @@ function downloadVerdictCardPng(profile: RepoSoulProfile, verdict: RunVerdict): 
 export function SoulVerdictModal({
   profile,
   verdict,
+  initialMainAxis,
+  previousRecord,
   onRetry,
   onBackToTitle,
 }: SoulVerdictModalProps) {
+  const record = evaluateRecordProgress(profile.mode, verdict, previousRecord)
+  const evolution = buildEvolutionSummary(profile.mode, verdict, initialMainAxis)
+  const roomText = formatRoomReached(verdict)
+  const durationText = formatDuration(verdict.durationSec)
+
   return (
     <main className="min-h-screen w-full bg-surface text-on-surface flex items-center justify-center px-5 py-10">
-      <section className="relative overflow-hidden w-full max-w-[780px] bg-card border border-hairline rounded-xs p-6 sm:p-8 flex flex-col gap-6">
+      <section className="relative overflow-hidden w-full max-w-[800px] bg-card border border-hairline rounded-xs p-6 sm:p-8 flex flex-col gap-5">
         <div
           className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.14]"
           style={{ backgroundImage: 'url(/game/textures/card-onyx.webp)' }}
@@ -129,29 +227,98 @@ export function SoulVerdictModal({
               alt="판정 마스코트"
               className="w-20 h-20 object-contain shrink-0 bg-surface border border-hairline p-1.5"
             />
-            <div className="flex flex-col gap-1">
-              <span
-                className={`font-mono text-[11px] font-bold px-2 py-0.5 border w-fit ${
-                  verdict.cleared ? 'text-success border-success' : 'text-danger border-danger'
-                }`}
-              >
-                {verdict.cleared ? '1층 돌파 완료' : `1층 ${verdict.reachedRoom}/${verdict.totalRooms}방 사망`}
-              </span>
-              <h1 className="font-headline text-2xl font-bold text-primary keep-all">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`font-mono text-[11px] font-bold px-2 py-0.5 border w-fit ${
+                    verdict.cleared ? 'text-success border-success' : 'text-danger border-danger'
+                  }`}
+                >
+                  {verdict.cleared ? '1층 돌파 완료' : `1층 ${verdict.reachedRoom}/${verdict.totalRooms}방 사망`}
+                </span>
+                {record.isNewRecord && record.recordBadge && (
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-primary text-primary bg-primary/10 w-fit">
+                    {record.recordBadge}
+                  </span>
+                )}
+              </div>
+              <h1 className="font-headline text-2xl sm:text-[26px] font-bold text-primary keep-all">
                 【 {verdict.title} 】
               </h1>
               <span className="font-mono text-xs text-on-surface-muted tabular-nums">
-                {profile.owner}/{profile.repo} · 처치 {verdict.kills}기 · {verdict.durationSec}초 · 변화율 {verdict.driftRate}%
+                {profile.owner}/{profile.repo}
+                {record.runNumber ? ` · ${record.runNumber}회차 도전` : ''}
+                {profile.mode === 'tourist' ? ' · 관광 모드 (기록 미저장)' : ''}
               </span>
             </div>
           </div>
         </div>
 
+        {/* Top run reward summary */}
+        <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="bg-surface border border-hairline rounded-xs p-3 flex flex-col gap-1">
+            <span className="font-mono text-[10px] text-on-surface-dim uppercase tracking-wider">
+              도달 구역
+            </span>
+            <span
+              className={`font-headline text-sm font-bold keep-all ${
+                verdict.cleared ? 'text-success' : 'text-on-surface'
+              }`}
+            >
+              {roomText}
+            </span>
+            <span className="font-mono text-[11px] text-on-surface-muted tabular-nums">
+              {record.prevBestLabel ?? (verdict.cleared ? '전방 돌파 완료' : profile.mode === 'soul' ? '첫 출정 기록' : '기록 미저장')}
+            </span>
+          </div>
+
+          <div className="bg-surface border border-hairline rounded-xs p-3 flex flex-col gap-1">
+            <span className="font-mono text-[10px] text-on-surface-dim uppercase tracking-wider">
+              처치 · 생존
+            </span>
+            <span className="font-headline text-sm font-bold text-on-surface tabular-nums">
+              {verdict.kills}기 처치
+            </span>
+            <span className="font-mono text-[11px] text-on-surface-muted tabular-nums">
+              생존 {durationText}
+            </span>
+          </div>
+
+          <div className="bg-surface border border-hairline rounded-xs p-3 flex flex-col gap-1">
+            <span className="font-mono text-[10px] text-on-surface-dim uppercase tracking-wider">
+              망령 진화
+            </span>
+            <span
+              className="font-headline text-sm font-bold tabular-nums"
+              style={{
+                color: evolution.mainSwapped ? '#F5C542' : AXIS_META[evolution.finalAxis].hex,
+              }}
+            >
+              {evolution.headline}
+            </span>
+            <span className="font-mono text-[11px] text-on-surface-muted keep-all">
+              {evolution.detail}
+            </span>
+          </div>
+
+          <div className="bg-surface border border-hairline rounded-xs p-3 flex flex-col gap-1">
+            <span className="font-mono text-[10px] text-on-surface-dim uppercase tracking-wider">
+              획득 칭호
+            </span>
+            <span className="font-headline text-sm font-bold text-primary keep-all leading-snug">
+              {verdict.title}
+            </span>
+            <span className="font-mono text-[11px] text-on-surface-muted tabular-nums">
+              {verdict.isPurebloodConsistent ? '순혈 일관' : `성향 변이 ${verdict.driftRate}%`}
+            </span>
+          </div>
+        </div>
+
         <div className="relative z-10 flex flex-col gap-4">
           {([
-            ['처음 레포 태생', verdict.initialAxes],
-            ['내 플레이 본능', verdict.finalAxes],
-          ] as const).map(([label, axes]) => (
+            ['처음 레포 태생', verdict.initialAxes, false],
+            ['내 플레이 본능', verdict.finalAxes, true],
+          ] as const).map(([label, axes, showDelta]) => (
             <div key={label} className="flex flex-col gap-1.5">
               <span className="font-body text-xs text-on-surface-muted">{label}</span>
               <div className="w-full h-3 flex overflow-hidden rounded-xs border border-hairline">
@@ -162,12 +329,20 @@ export function SoulVerdictModal({
                   />
                 ))}
               </div>
-              <div className="grid grid-cols-4 gap-2 font-mono text-xs tabular-nums">
-                {ALL_AXES.map((axis) => (
-                  <span key={axis} style={{ color: AXIS_META[axis].hex }}>
-                    {AXIS_META[axis].short} {axes[axis]}%
-                  </span>
-                ))}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs tabular-nums">
+                {ALL_AXES.map((axis) => {
+                  const diff = showDelta ? axes[axis] - verdict.initialAxes[axis] : 0
+                  return (
+                    <span key={axis} style={{ color: AXIS_META[axis].hex }}>
+                      {AXIS_META[axis].short} {axes[axis]}%
+                      {showDelta && diff !== 0 && (
+                        <span className="text-on-surface-muted ml-1">
+                          ({diff > 0 ? `+${diff}` : diff})
+                        </span>
+                      )}
+                    </span>
+                  )
+                })}
               </div>
             </div>
           ))}
@@ -186,8 +361,8 @@ export function SoulVerdictModal({
         <footer className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-hairline">
           <button
             type="button"
-            onClick={() => downloadVerdictCardPng(profile, verdict)}
-            className="min-h-[40px] px-4 py-2 rounded-xs border border-primary text-primary font-headline text-xs sm:text-sm font-bold hover:bg-primary hover:text-on-primary transition-colors cursor-pointer keep-all"
+            onClick={() => downloadVerdictCardPng(profile, verdict, initialMainAxis, previousRecord)}
+            className="min-h-[42px] px-4 py-2 rounded-xs border border-primary text-primary font-headline text-xs sm:text-sm font-bold hover:bg-primary hover:text-on-primary transition-colors cursor-pointer keep-all"
           >
             4:5 성향 카드 PNG 저장
           </button>
@@ -196,16 +371,16 @@ export function SoulVerdictModal({
             <button
               type="button"
               onClick={onBackToTitle}
-              className="min-h-[40px] px-4 py-2 rounded-xs border border-hairline bg-surface font-body text-xs sm:text-sm text-on-surface-muted hover:text-on-surface cursor-pointer keep-all"
+              className="min-h-[42px] px-4 py-2 rounded-xs border border-hairline bg-surface font-body text-xs sm:text-sm text-on-surface-muted hover:text-on-surface cursor-pointer keep-all"
             >
               새 레포 소환
             </button>
             <button
               type="button"
               onClick={onRetry}
-              className="min-h-[40px] px-5 py-2 rounded-xs bg-primary text-on-primary font-headline text-xs sm:text-sm font-bold hover:bg-on-surface transition-colors cursor-pointer keep-all"
+              className="min-h-[46px] px-6 py-2.5 rounded-xs bg-primary text-on-primary font-headline text-sm sm:text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer keep-all shadow-[0_0_24px_rgba(245,197,66,0.22)]"
             >
-              같은 레포로 재도전 →
+              {profile.mode === 'solo' ? '다시 도전 →' : '같은 레포로 다시 도전 →'}
             </button>
           </div>
         </footer>
