@@ -1,5 +1,11 @@
 export type RaidKey = 'W' | 'A' | 'S' | 'D' | 'SPACE'
 
+export const QTE_WRONG_GRACE_SEC = 0.18
+
+export function shouldIgnoreWrongQteKey(elapsedSec: number): boolean {
+  return elapsedSec < QTE_WRONG_GRACE_SEC
+}
+
 const DIRECTION_KEYS: readonly RaidKey[] = ['W', 'A', 'S', 'D']
 
 /**

@@ -51,7 +51,6 @@ export class Floor1Controller implements FloorController {
   private todoPeers: EnemyEntity[] = []
 
   preload(scene: Phaser.Scene): void {
-    scene.load.image('arena-f1', '/game/arenas/floor1-arena.webp')
     scene.load.image('pillar-f1', '/game/props/pillar-f1.webp')
     scene.load.image('mob-todo', '/game/sprites/mob-todo.webp')
     scene.load.image('mob-bat', '/game/sprites/mob-bat.webp')

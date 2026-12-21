@@ -122,7 +122,6 @@ export class Floor3Controller implements FloorController {
   private tetherDrawn = false
 
   preload(scene: Phaser.Scene): void {
-    scene.load.image('arena-f3', '/game/arenas/floor3-arena.webp')
     scene.load.image('mob-scarecrow-f3', '/game/sprites/mob-scarecrow-f3.webp')
     scene.load.image('mob-tentacle-f3', '/game/sprites/mob-tentacle-f3.webp')
     scene.load.image('boss-f3', '/game/sprites/boss-f3.webp')

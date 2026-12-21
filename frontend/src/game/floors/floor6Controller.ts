@@ -114,7 +114,6 @@ export class Floor6Controller implements FloorController {
   private auraPulse = 0
 
   preload(scene: Phaser.Scene): void {
-    scene.load.image('arena-f6', '/game/arenas/floor6-arena.webp')
     scene.load.image('boss-f6', '/game/sprites/boss-f6.webp')
     scene.load.image('boss-f6-rage', '/game/sprites/boss-f6-rage.webp')
     scene.load.image('mob-cheonnyeo-f6', '/game/sprites/mob-cheonnyeo-f6.webp')
@@ -415,6 +414,7 @@ export class Floor6Controller implements FloorController {
     }
     this.formatSeal.decal?.destroy()
     this.formatSeal.ringGfx?.destroy()
+    this.counterCooldown = Math.max(this.counterCooldown, 3.2)
     this.formatSeal = {
       active: false,
       timer: 0,
@@ -455,6 +455,7 @@ export class Floor6Controller implements FloorController {
       decal,
       ringGfx,
     }
+    this.counterCooldown = Math.max(this.counterCooldown, 3.2)
     host.setBossBanner('rm -rf 선고! 붉은 선과 연결된 과열 화로를 파괴해 차단하라!', 3.6)
     host.setNotice('과열 화로 파괴 → 염라대왕 그로기 (피해 1.5배)!', 2.4)
     host.shakeCamera(220, 0.01)
@@ -794,7 +795,7 @@ export class Floor6Controller implements FloorController {
         if (this.counterCooldown <= 0) {
           this.counterCooldown = 9.0
           host.startJustSpaceCounter({
-            title: '심판 참격 예고! 타이밍 맞춰 SPACE 카운터!',
+            title: '심판 참격 예고! 타이밍 맞춰 F 카운터!',
             boss: e,
             durationSec: 0.9,
             windowSec: 0.36,
@@ -1000,6 +1001,7 @@ export class Floor6Controller implements FloorController {
     this.rageAura = undefined
     this.formatSeal.decal?.destroy()
     this.formatSeal.ringGfx?.destroy()
+    this.counterCooldown = Math.max(this.counterCooldown, 3.2)
     this.formatSeal = {
       active: false,
       timer: 0,

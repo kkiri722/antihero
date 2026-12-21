@@ -25,6 +25,7 @@ import {
   isFloorEntryRoom,
 } from './enemyRegistry'
 import type { GameEventBus } from './EventBus'
+import { ARENA_TEXTURE_URLS, getArenaTextureKeyForRoom, getEvictableArenaTextures } from './arenaTextures'
 import { ARENA, HERO_SPAWN, PILLAR_COLLIDER, WORLD_H, WORLD_W } from './floor1Layout'
 import { FLOOR4_CENTER } from './floor4Layout'
 import { createFloorControllers, type FloorController } from './floors'
@@ -33,11 +34,20 @@ import {
   evaluateJustSpaceWindow,
   generateKeySequence,
   isShockwaveHittingHero,
+  shouldIgnoreWrongQteKey,
   stepKeySequence,
   type RaidKey,
 } from './raidMechanics'
 import { playSound } from './sound'
 import { SoulDriftTracker } from './SoulDriftTracker'
+import {
+  TUTORIAL_DONE_STORAGE_KEY,
+  createInitialTutorialState,
+  isTutorialComplete,
+  markTutorialStep,
+  shouldShowTutorial,
+  type TutorialStepState,
+} from './tutorialState'
 import {
   AXIS_META,
   DUO_SYNERGY_META,
@@ -97,6 +107,16 @@ export class HellArenaScene extends Phaser.Scene {
   private explored = new Uint8Array(FOG_COLS * FOG_ROWS)
   private lastRevealX = -9999
   private lastRevealY = -9999
+  private lastDarknessMs = -999
+  private lastDarknessSig = ''
+  private pendingArenaTex: string | null = null
+  private loadingArenaKeys = new Set<string>()
+  private dmgTextPool: Phaser.GameObjects.Text[] = []
+  private dmgTextCursor = 0
+  private ringPool: Phaser.GameObjects.Image[] = []
+  private ringCursor = 0
+  private tutorialState: TutorialStepState
+  private tutorialMoveDist = 0
 
   private camFocusX = WORLD_W / 2
   private camFocusY = 660
@@ -198,6 +218,7 @@ export class HellArenaScene extends Phaser.Scene {
     title: string
     keys: RaidKey[]
     index: number
+    elapsed: number
     timeLeft: number
     maxTime: number
     wrongFlashTimer: number
@@ -252,9 +273,19 @@ export class HellArenaScene extends Phaser.Scene {
       }
     }
     this.activeFloor = this.floors[0]
+    let tutDone = false
+    try {
+      tutDone = typeof window !== 'undefined' && window.localStorage.getItem(TUTORIAL_DONE_STORAGE_KEY) === '1'
+    } catch {
+      tutDone = false
+    }
+    this.tutorialState = createInitialTutorialState(cfg.profile.mode === 'solo', tutDone)
   }
 
   preload(): void {
+    const startTex = getArenaTextureKeyForRoom(this.cfg.startRoom ?? 1)
+    const startUrl = ARENA_TEXTURE_URLS[startTex]
+    if (startUrl) this.load.image(startTex, startUrl)
     this.load.spritesheet('hero-front', '/game/sprites/hero-walk-front.webp', { frameWidth: 256, frameHeight: 256 })
     this.load.spritesheet('hero-back', '/game/sprites/hero-walk-back.webp', { frameWidth: 256, frameHeight: 256 })
     this.load.spritesheet('hero-action', '/game/sprites/hero-action.webp', { frameWidth: 256, frameHeight: 256 })
@@ -277,7 +308,9 @@ export class HellArenaScene extends Phaser.Scene {
     this.cameras.main.setBounds(0, 0, WORLD_W, WORLD_H)
     this.cameras.main.setZoom(1.15)
 
-    this.arenaBg = this.add.image(WORLD_W / 2, WORLD_H / 2, 'arena-f1').setDisplaySize(WORLD_W, WORLD_H).setDepth(0)
+    const initialArenaTex = getArenaTextureKeyForRoom(this.cfg.startRoom ?? 1)
+    this.pendingArenaTex = initialArenaTex
+    this.arenaBg = this.add.image(WORLD_W / 2, WORLD_H / 2, initialArenaTex).setDisplaySize(WORLD_W, WORLD_H).setDepth(0)
 
     this.anims.create({
       key: 'walk-front',
@@ -422,12 +455,14 @@ export class HellArenaScene extends Phaser.Scene {
         playSound('clear')
         playSound('gong')
         this.clearEnemyProjectiles()
+        this.iFrameTimer = Math.max(this.iFrameTimer, 0.6)
         this.hitstopTimer = Math.max(this.hitstopTimer, 0.14)
         this.cameras.main.shake(220, 0.011)
         this.spawnLightFlash(this.heroX, this.heroY - 26, 0xf5c542, 3.2, 380)
         done()
         this.emitHud()
       } else {
+        if (shouldIgnoreWrongQteKey(q.elapsed)) return
         q.timeLeft = Math.max(0.05, q.timeLeft - 0.4)
         q.wrongFlashTimer = 0.22
         playSound('hit')
@@ -605,6 +640,9 @@ export class HellArenaScene extends Phaser.Scene {
       grantIFrame: (minSec) => {
         self.iFrameTimer = Math.max(self.iFrameTimer, minSec)
       },
+      grantWarpHaste: (sec) => {
+        self.dustHasteTimer = Math.max(self.dustHasteTimer, sec)
+      },
       setBossBarrierCooldown: (sec) => {
         self.bossBarrierCooldown = sec
       },
@@ -650,6 +688,19 @@ export class HellArenaScene extends Phaser.Scene {
       shakeCamera: (duration, intensity) => self.cameras.main.shake(duration, intensity),
       redrawDynamicDarkness: (fillHex, fillAlpha, lights) => {
         if (self.fogClearedForRoom) return
+        let sig = `${fillHex}|${fillAlpha.toFixed(2)}|${lights.length}`
+        for (let i = 0; i < lights.length; i++) {
+          const l = lights[i]
+          sig += `|${Math.round(l.x / 4)},${Math.round(l.y / 4)},${Math.round(l.radius / 4)}`
+        }
+        if (sig === self.lastDarknessSig) return
+        const structChanged =
+          self.lastDarknessSig === '' ||
+          self.lastDarknessSig.slice(0, self.lastDarknessSig.indexOf('|', self.lastDarknessSig.indexOf('|') + 1)) !==
+            sig.slice(0, sig.indexOf('|', sig.indexOf('|') + 1))
+        if (!structChanged && self.time.now - self.lastDarknessMs < 33) return
+        self.lastDarknessSig = sig
+        self.lastDarknessMs = self.time.now
         self.fogRT.clear()
         self.fogRT.fill(fillHex, fillAlpha)
         for (let i = 0; i < lights.length; i++) {
@@ -999,6 +1050,16 @@ export class HellArenaScene extends Phaser.Scene {
     }
     for (const sw of this.shockwaves) sw.sprite.destroy()
     this.shockwaves = []
+    for (const txt of this.dmgTextPool) {
+      this.tweens.killTweensOf(txt)
+      txt.setVisible(false)
+    }
+    for (const ring of this.ringPool) {
+      this.tweens.killTweensOf(ring)
+      ring.setVisible(false)
+    }
+    this.lastDarknessSig = ''
+    this.lastDarknessMs = -999
     this.soulIsolated = false
     for (const f of this.floors) f.clear()
     this.turretLinkGfx?.clear()
@@ -1019,6 +1080,8 @@ export class HellArenaScene extends Phaser.Scene {
     this.fogClearedForRoom = false
     this.lastRevealX = -9999
     this.lastRevealY = -9999
+    this.lastDarknessSig = ''
+    this.lastDarknessMs = -999
 
     this.tweens.killTweensOf(this.fogRT)
     this.fogRT.setAlpha(1)
@@ -1114,15 +1177,18 @@ export class HellArenaScene extends Phaser.Scene {
     this.activeFloor = this.floors[floorNum - 1] ?? this.floors[0]
     const theme = this.activeFloor.theme
     const layout = ALL_FLOOR_ROOMS[roomNum - 1] ?? ALL_FLOOR_ROOMS[0]
-    const arenaTex =
-      'arenaTex' in layout
-        ? layout.arenaTex
-        : floorNum === 3
-          ? 'arena-f3'
-          : floorNum === 2
-            ? 'arena-f2'
-            : 'arena-f1'
-    this.arenaBg.setTexture(arenaTex).setDisplaySize(WORLD_W, WORLD_H)
+    const arenaTex = getArenaTextureKeyForRoom(roomNum)
+    this.pendingArenaTex = arenaTex
+    this.ensureArenaTexture(arenaTex, true)
+    const nextTex = roomNum < TOTAL_ROOMS ? getArenaTextureKeyForRoom(roomNum + 1) : null
+    if (nextTex && nextTex !== arenaTex) {
+      this.ensureArenaTexture(nextTex, false)
+    }
+    for (const oldKey of getEvictableArenaTextures(Object.keys(ARENA_TEXTURE_URLS), floorNum, arenaTex, nextTex)) {
+      if (this.textures.exists(oldKey) && !this.loadingArenaKeys.has(oldKey)) {
+        this.textures.remove(oldKey)
+      }
+    }
     this.groundMistLayer.setTint(theme.groundMistTint)
     this.mistLayer.setTint(theme.mistTint)
 
@@ -1328,10 +1394,13 @@ export class HellArenaScene extends Phaser.Scene {
     const id = this.nextEnemyId++
     const spec = ENEMY_SPAWN_SPECS[kind]
     const baseScale = elite && spec.eliteScale !== undefined ? spec.eliteScale : spec.scale
-    const maxHp = elite && spec.eliteMaxHp !== undefined ? spec.eliteMaxHp : spec.maxHp
+    const karmaHpMult = this.cfg.karmaHardMode ? 1.3 : 1.0
+    const karmaDmgMult = this.cfg.karmaHardMode ? 1.25 : 1.0
+    const maxHp = Math.round((elite && spec.eliteMaxHp !== undefined ? spec.eliteMaxHp : spec.maxHp) * karmaHpMult)
     const radius = elite && spec.eliteRadius !== undefined ? spec.eliteRadius : spec.radius
     const speed = elite && spec.eliteSpeed !== undefined ? spec.eliteSpeed : spec.speed
-    const dmg = elite && spec.eliteDmg !== undefined ? spec.eliteDmg : spec.dmg
+    const rawDmg = elite && spec.eliteDmg !== undefined ? spec.eliteDmg : spec.dmg
+    const dmg = rawDmg > 0 ? Math.round(rawDmg * karmaDmgMult) : 0
     const shadowScale = elite && spec.eliteShadowScale !== undefined ? spec.eliteShadowScale : spec.shadowScale
 
     const shadow = this.add
@@ -1454,6 +1523,7 @@ export class HellArenaScene extends Phaser.Scene {
     this.roomElapsed += dt
     // Update MMO raid gimmicks (QTE key sequence / Just-Space counter / Earthquake shockwave rings)
     if (this.activeQte) {
+      this.activeQte.elapsed += dt
       this.activeQte.timeLeft -= dt
       this.activeQte.wrongFlashTimer = Math.max(0, this.activeQte.wrongFlashTimer - dt)
       if (this.activeQte.timeLeft <= 0) {
@@ -1490,7 +1560,7 @@ export class HellArenaScene extends Phaser.Scene {
 
     const inp = this.inputAdapter.poll(this.heroX, this.heroY)
 
-    // Just-Space counter parry intercepts SPACE before normal dash
+    // Just-F counter parry (separate from SPACE dash)
     if (this.activeParry) {
       const parry = this.activeParry
       parry.timeLeft -= dt
@@ -1512,7 +1582,7 @@ export class HellArenaScene extends Phaser.Scene {
         parry.ringImg.destroy()
         parry.bossRingImg.destroy()
         this.activeParry = null
-      } else if (inp.dashPressed) {
+      } else if (inp.counterPressed) {
         const res = evaluateJustSpaceWindow(parry.timeLeft, parry.windowSec)
         parry.ringImg.destroy()
         parry.bossRingImg.destroy()
@@ -1558,8 +1628,9 @@ export class HellArenaScene extends Phaser.Scene {
       }
     }
 
-    // Dash (suppressed during QTE or active parry prompt)
-    if (!this.activeQte && !this.activeParry && inp.dashPressed && this.dashCd <= 0 && this.dashTimer <= 0) {
+    // Dash (suppressed only during QTE)
+    if (!this.activeQte && inp.dashPressed && this.dashCd <= 0 && this.dashTimer <= 0) {
+      this.completeTutorialStep('dashed')
       playSound('dash')
       this.dashTimer = 0.18
       this.iFrameTimer = Math.max(this.iFrameTimer, 0.22)
@@ -1650,9 +1721,15 @@ export class HellArenaScene extends Phaser.Scene {
         }
       }
     } else if (moving) {
-      const spd = 305 * this.moveSpeedMult * slowFactor
+      const spd = 305 * this.moveSpeedMult * slowFactor * (this.dustHasteTimer > 0 ? 1.18 : 1.0)
       this.heroX += inp.moveX * spd * dt
       this.heroY += inp.moveY * spd * dt
+      if (this.currentRoom === 1 && !this.tutorialState.moved) {
+        this.tutorialMoveDist += spd * dt
+        if (this.tutorialMoveDist >= 48) {
+          this.completeTutorialStep('moved')
+        }
+      }
       this.walkBob += dt * 11
       this.dustTimer -= dt
       if (this.dustTimer <= 0) {
@@ -1963,7 +2040,8 @@ export class HellArenaScene extends Phaser.Scene {
       const isStageBossRoom = isBossRoomNumber(this.currentRoom)
       if (!isStageBossRoom) {
         this.roomPaused = true
-        const heal = Math.min(10, this.heroMaxHp - this.heroHp)
+        const baseHeal = this.currentRoom === 16 ? 25 : 10
+        const heal = Math.min(baseHeal, this.heroMaxHp - this.heroHp)
         this.heroHp += heal
         this.evolvedNotice = heal > 0 ? `구역 돌파! 다음 방으로 이동 (HP +${Math.round(heal)})` : '구역 돌파! 다음 방으로 이동...'
         this.evolvedTimer = 1.4
@@ -1988,9 +2066,11 @@ export class HellArenaScene extends Phaser.Scene {
         })
       } else if (this.cfg.profile.mode === 'solo') {
         this.roomPaused = true
+        this.dmgMult += 0.25
+        this.fireRateMult += 0.12
         this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 25)
-        this.evolvedNotice = '보스 돌파! 다음 층으로 이동 (HP +25)'
-        this.evolvedTimer = 1.4
+        this.evolvedNotice = '단독 각성! 공격력 +25% · 연사 +12% · HP +25'
+        this.evolvedTimer = 1.6
         this.emitHud()
         this.roomAdvanceTimer = this.time.delayedCall(620, () => {
           this.roomAdvanceTimer = null
@@ -2053,6 +2133,7 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   private firePrimaryTalisman(aimX: number, aimY: number): void {
+    this.completeTutorialStep('fired')
     playSound('throw')
     const isSolo = this.cfg.profile.mode === 'solo'
     const effSub = isSolo ? 'frontend' : this.subAxis
@@ -2253,6 +2334,7 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   private castMainSoulSkill(aimX: number, aimY: number): void {
+    this.completeTutorialStep('skilled')
     playSound('soul')
     const commits = this.cfg.profile.recent_commits
     if (commits.length > 0) {
@@ -2690,7 +2772,10 @@ export class HellArenaScene extends Phaser.Scene {
     scale = 0.72,
     mirrorBouncesLeft = 0
   ): void {
-    const sprite = this.add.image(x, y, 'fx-enemy-orb').setScale(scale).setDepth(31)
+    const sprite = this.add
+      .image(x, y, 'fx-enemy-orb')
+      .setScale(scale)
+      .setDepth(this.activeFloor.floor === 5 ? 43 : 31)
     this.projectiles.push({
       sprite,
       x,
@@ -3215,7 +3300,9 @@ export class HellArenaScene extends Phaser.Scene {
       return
     }
 
-    wipe.timer -= dt
+    if (!this.activeQte) {
+      wipe.timer -= dt
+    }
     const prog = 1 - Math.max(0, wipe.timer / wipe.maxTimer)
     const pulse = 0.72 + Math.sin(this.time.now * 0.025) * 0.25
     const ringColor = wipe.kind === 'f2_404_pulse' ? 0xe63946 : wipe.kind === 'f4_mirror_flash' ? 0x22d3ee : 0xd4d0c8
@@ -3467,15 +3554,7 @@ export class HellArenaScene extends Phaser.Scene {
       this.hitstopTimer = 0.032
       this.cameras.main.shake(65, 0.003)
     }
-    const txt = this.add.text(e.x + (Math.random() * 18 - 9), e.y - (isBoss ? 128 : 50), `${dmg}`, {
-      fontFamily: 'Space Grotesk, sans-serif',
-      fontSize: isCrit ? '20px' : '15px',
-      fontStyle: 'bold',
-      color: isCrit ? '#F5C542' : '#F4F4F5',
-      stroke: '#080808',
-      strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(44)
-    this.tweens.add({ targets: txt, y: txt.y - 28, alpha: 0, duration: 420, onComplete: () => txt.destroy() })
+    this.spawnDamageText(e.x + (Math.random() * 18 - 9), e.y - (isBoss ? 128 : 50), dmg, isCrit)
 
     if (e.hp <= 0) {
       this.kills += 1
@@ -3634,26 +3713,124 @@ export class HellArenaScene extends Phaser.Scene {
     this.tweens.add({ targets: img, alpha: 0, duration: 170, onComplete: () => img.destroy() })
   }
 
+  private ensureArenaTexture(texKey: string, applyWhenReady: boolean): void {
+    if (this.textures.exists(texKey)) {
+      if (applyWhenReady) {
+        this.arenaBg.setTexture(texKey).setDisplaySize(WORLD_W, WORLD_H)
+      }
+      return
+    }
+    const url = ARENA_TEXTURE_URLS[texKey]
+    if (!url || this.loadingArenaKeys.has(texKey)) return
+    this.loadingArenaKeys.add(texKey)
+    this.load.once(`filecomplete-image-${texKey}`, () => {
+      this.loadingArenaKeys.delete(texKey)
+      if (this.arenaBg?.active && this.pendingArenaTex === texKey) {
+        this.arenaBg.setTexture(texKey).setDisplaySize(WORLD_W, WORLD_H)
+      }
+    })
+    this.load.image(texKey, url)
+    if (!this.load.isLoading()) {
+      this.load.start()
+    }
+  }
+
+  private spawnDamageText(x: number, y: number, dmg: number, isCrit: boolean): void {
+    let txt = this.dmgTextPool.find((t) => !t.visible)
+    if (!txt) {
+      if (this.dmgTextPool.length < 28) {
+        txt = this.add.text(x, y, '', {
+          fontFamily: 'Space Grotesk, sans-serif',
+          fontSize: '15px',
+          fontStyle: 'bold',
+          color: '#F4F4F5',
+          stroke: '#080808',
+          strokeThickness: 3,
+        }).setOrigin(0.5).setDepth(44)
+        this.dmgTextPool.push(txt)
+      } else {
+        txt = this.dmgTextPool[this.dmgTextCursor % this.dmgTextPool.length]
+        this.dmgTextCursor += 1
+      }
+    }
+    this.tweens.killTweensOf(txt)
+    txt
+      .setPosition(x, y)
+      .setText(`${dmg}`)
+      .setFontSize(isCrit ? '20px' : '15px')
+      .setColor(isCrit ? '#F5C542' : '#F4F4F5')
+      .setAlpha(1)
+      .setVisible(true)
+    this.tweens.add({
+      targets: txt,
+      y: y - 28,
+      alpha: 0,
+      duration: 420,
+      onComplete: () => {
+        if (txt.active) txt.setVisible(false)
+      },
+    })
+  }
+
+  public dismissTutorial(): void {
+    if (this.tutorialState.dismissed) return
+    this.tutorialState = { ...this.tutorialState, dismissed: true }
+    try {
+      window.localStorage.setItem(TUTORIAL_DONE_STORAGE_KEY, '1')
+    } catch {
+      // Ignore storage restrictions
+    }
+    this.emitHud()
+  }
+
+  private completeTutorialStep(step: 'moved' | 'fired' | 'skilled' | 'dashed'): void {
+    if (this.currentRoom !== 1 || this.tutorialState.dismissed) return
+    const res = markTutorialStep(this.tutorialState, step, this.roomElapsed)
+    if (res.state === this.tutorialState) return
+    this.tutorialState = res.state
+    if (res.justCompleted) {
+      try {
+        window.localStorage.setItem(TUTORIAL_DONE_STORAGE_KEY, '1')
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
+    this.emitHud()
+  }
+
   private spawnRing(x: number, y: number, tint: number, radius: number): void {
     const startScale = Math.max(0.14, (radius * 0.28) / 110)
     const endScale = Math.max(0.32, (radius * 1.06) / 110)
-    const ring = this.add
-      .image(x, y, 'fx-ring-brush')
-      .setDepth(33)
-      .setBlendMode(Phaser.BlendModes.ADD)
+    let ring = this.ringPool.find((r) => !r.visible)
+    if (!ring) {
+      if (this.ringPool.length < 40) {
+        ring = this.add.image(x, y, 'fx-ring-brush').setDepth(33).setBlendMode(Phaser.BlendModes.ADD)
+        this.ringPool.push(ring)
+      } else {
+        ring = this.ringPool[this.ringCursor % this.ringPool.length]
+        this.ringCursor += 1
+      }
+    }
+    this.tweens.killTweensOf(ring)
+    const rot = Math.random() * Math.PI * 2
+    ring
+      .setPosition(x, y)
       .setTint(tint)
       .setScale(startScale, startScale * 0.74)
-      .setRotation(Math.random() * Math.PI * 2)
+      .setRotation(rot)
       .setAlpha(0.88)
+      .setVisible(true)
     this.tweens.add({
       targets: ring,
       alpha: 0,
       scaleX: endScale,
       scaleY: endScale * 0.74,
-      rotation: ring.rotation + 0.35,
+      rotation: rot + 0.35,
       duration: 300,
       ease: 'Cubic.easeOut',
-      onComplete: () => ring.destroy(),
+      onComplete: () => {
+        if (ring.active) ring.setVisible(false)
+      },
     })
   }
 
@@ -3678,14 +3855,17 @@ export class HellArenaScene extends Phaser.Scene {
   private finishRun(cleared: boolean): void {
     this.runEnded = true
     playSound(cleared ? 'clear' : 'death')
-    const verdict = this.tracker.buildVerdict({
-      cleared,
-      reachedRoom: this.currentRoom,
-      totalRooms: TOTAL_ROOMS,
-      durationSec: (this.time.now - this.runStartMs) / 1000,
-      kills: this.kills,
-      initialMain: this.initialMain,
-    })
+    const verdict = {
+      ...this.tracker.buildVerdict({
+        cleared,
+        reachedRoom: this.currentRoom,
+        totalRooms: TOTAL_ROOMS,
+        durationSec: (this.time.now - this.runStartMs) / 1000,
+        kills: this.kills,
+        initialMain: this.initialMain,
+      }),
+      karmaHardMode: Boolean(this.cfg.karmaHardMode),
+    }
     this.bus.emit('runEnd', verdict)
   }
 
@@ -3702,6 +3882,7 @@ export class HellArenaScene extends Phaser.Scene {
       title: opts.title,
       keys,
       index: 0,
+      elapsed: 0,
       timeLeft: opts.durationSec,
       maxTime: opts.durationSec,
       wrongFlashTimer: 0,
@@ -3851,6 +4032,16 @@ export class HellArenaScene extends Phaser.Scene {
             title: this.activeParry.title,
             progress: Math.max(0, Math.min(1, 1 - this.activeParry.timeLeft / this.activeParry.maxTime)),
             inWindow: this.activeParry.timeLeft <= this.activeParry.windowSec && this.activeParry.timeLeft > 0,
+          }
+        : null,
+      tutorial: shouldShowTutorial(this.tutorialState, this.currentRoom, this.roomElapsed)
+        ? {
+            moved: this.tutorialState.moved,
+            fired: this.tutorialState.fired,
+            skilled: this.tutorialState.skilled,
+            dashed: this.tutorialState.dashed,
+            isSolo: this.tutorialState.isSolo,
+            complete: isTutorialComplete(this.tutorialState),
           }
         : null,
     })

@@ -4,6 +4,7 @@ import {
   evaluateJustSpaceWindow,
   generateKeySequence,
   isShockwaveHittingHero,
+  shouldIgnoreWrongQteKey,
   stepKeySequence,
 } from '../src/game/raidMechanics.ts'
 
@@ -36,4 +37,11 @@ test('isShockwaveHittingHero matches expanding ring sweep band', () => {
   assert.equal(isShockwaveHittingHero(200, 180, 210, 22), true)
   assert.equal(isShockwaveHittingHero(320, 180, 210, 22), false)
   assert.equal(isShockwaveHittingHero(80, 180, 210, 22), false)
+})
+
+test('shouldIgnoreWrongQteKey grants initial 0.18s grace period', () => {
+  assert.equal(shouldIgnoreWrongQteKey(0.05), true)
+  assert.equal(shouldIgnoreWrongQteKey(0.17), true)
+  assert.equal(shouldIgnoreWrongQteKey(0.18), false)
+  assert.equal(shouldIgnoreWrongQteKey(0.5), false)
 })

@@ -12,6 +12,7 @@ interface GameHudOverlayProps {
   onToggleBgm: () => void
   onPickBrand: (choice: BrandChoice) => void
   onJumpRoom?: (roomNum: number) => void
+  onDismissTutorial?: () => void
   onQuit: () => void
 }
 
@@ -25,6 +26,7 @@ export function GameHudOverlay({
   onToggleBgm,
   onPickBrand,
   onJumpRoom,
+  onDismissTutorial,
   onQuit,
 }: GameHudOverlayProps) {
   useEffect(() => {
@@ -192,7 +194,7 @@ export function GameHudOverlay({
             </select>
           )}
           <span className="hidden md:inline bg-surface/80 border border-hairline rounded-xs px-2.5 py-1 font-mono text-[10px] text-on-surface-dim">
-            WASD · 좌클릭 · 우클릭/E · SPACE · Q
+            WASD · 좌클릭 · 우클릭/E · SPACE · F 카운터 · Q
           </span>
           <button
             type="button"
@@ -309,7 +311,7 @@ export function GameHudOverlay({
                 hud.raidParry.inWindow ? 'text-primary' : 'text-[#38bdf8]'
               }`}
             >
-              {hud.raidParry.inWindow ? '⚡ 지금 SPACE! 카운터!' : hud.raidParry.title}
+              {hud.raidParry.inWindow ? '⚡ 지금 F! 카운터!' : hud.raidParry.title}
             </span>
             <div className="w-48 h-2 bg-track overflow-hidden rounded-full">
               <div
@@ -321,6 +323,56 @@ export function GameHudOverlay({
               />
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Room 1 Interactive Tutorial Checklist (non-blocking bottom pill) */}
+      {hud?.tutorial && !brandChoices && !hud.raidQte && !hud.raidParry && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex justify-center px-4">
+          {hud.tutorial.complete ? (
+            <div className="bg-[#081a12]/92 border border-[#4ade80]/70 rounded-xs px-4 py-2 backdrop-blur-md shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
+              <span className="font-headline text-xs sm:text-sm font-bold text-[#4ade80] keep-all">
+                ✓ 기본 조작 완료! 이제 1층 판관을 돌파하라
+              </span>
+            </div>
+          ) : (
+            <div className="bg-[#090b11]/88 border border-white/15 rounded-xs px-3.5 py-2 backdrop-blur-md shadow-[0_12px_32px_rgba(0,0,0,0.65)] flex items-center gap-2 sm:gap-3 flex-wrap justify-center">
+              <span className="font-mono text-[10px] font-bold text-primary tracking-wider">
+                기본 조작
+              </span>
+              {[
+                { key: 'WASD', label: '이동', done: hud.tutorial.moved },
+                { key: '좌클릭', label: '공격', done: hud.tutorial.fired },
+                ...(!hud.tutorial.isSolo
+                  ? [{ key: '우클릭/E', label: '주력 스킬', done: hud.tutorial.skilled }]
+                  : []),
+                { key: 'SPACE', label: '대시', done: hud.tutorial.dashed },
+              ].map((step) => (
+                <span
+                  key={step.key}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs border font-mono text-[10px] transition-colors ${
+                    step.done
+                      ? 'bg-[#4ade80]/15 border-[#4ade80]/60 text-[#4ade80]'
+                      : 'bg-surface/80 border-white/15 text-on-surface-muted'
+                  }`}
+                >
+                  {step.done && <span>✓</span>}
+                  <strong className={step.done ? 'text-[#4ade80]' : 'text-on-surface'}>{step.key}</strong>
+                  <span>{step.label}</span>
+                </span>
+              ))}
+              {onDismissTutorial && (
+                <button
+                  type="button"
+                  onClick={onDismissTutorial}
+                  aria-label="조작 안내 닫기"
+                  className="pointer-events-auto ml-0.5 px-1.5 py-0.5 rounded-xs text-[11px] font-mono text-on-surface-dim hover:text-on-surface hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 

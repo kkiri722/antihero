@@ -1,4 +1,3 @@
-import Phaser from 'phaser'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Act2TransitionCutscene } from './components/Act2TransitionCutscene'
 import { BuildCrashOverlay } from './components/BuildCrashOverlay'
@@ -9,9 +8,8 @@ import { SoulVerdictModal } from './components/SoulVerdictModal'
 import { SummonBriefingCard } from './components/SummonBriefingCard'
 import { SummonRitualOverlay } from './components/SummonRitualOverlay'
 import { TitleScreen } from './components/TitleScreen'
-import { createPhaserConfig } from './game/config'
+import { isDevToolsEnabled } from './game/devMode'
 import { GameEventBus } from './game/EventBus'
-import { HellArenaScene } from './game/HellArenaScene'
 import {
   installAudioUnlock,
   isBgmEnabled,
@@ -27,6 +25,13 @@ import { buildStyleProfile } from './game/stylePresets'
 import type { BrandChoice, HudSnapshot, RepoSoulProfile, RunConfig, RunVerdict, SoulAxis } from './game/types'
 
 type Screen = 'title' | 'briefing' | 'cutscene' | 'act2cutscene' | 'playing' | 'verdict'
+
+interface ArenaSceneHandle {
+  applyBrandChoice(choice: BrandChoice): void
+  jumpToRoom(roomNum: number): void
+  resumeFromFloorTransition(): void
+  dismissTutorial(): void
+}
 
 const LAST_URL_KEY = 'ah_v3_last_repo'
 const META_SAVE_KEY = 'ah_v3_awakened_repos'
@@ -109,9 +114,23 @@ function App() {
   const [bgmEnabled, setBgmEnabled] = useState<boolean>(() => isBgmEnabled())
   const [runSeed, setRunSeed] = useState(0)
   const [cutsceneNextScreen, setCutsceneNextScreen] = useState<'playing' | 'title'>('playing')
+  const [gameLoading, setGameLoading] = useState(false)
+  const [act2Unlocked, setAct2Unlocked] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ACT2_UNLOCKED_KEY) === 'true'
+    } catch {
+      return false
+    }
+  })
+  const [karmaHardMode, setKarmaHardMode] = useState(false)
+
+  const devEnabled = isDevToolsEnabled(
+    typeof window !== 'undefined' ? window.location.search : '',
+    import.meta.env.DEV
+  )
 
   const mountRef = useRef<HTMLDivElement | null>(null)
-  const sceneRef = useRef<HellArenaScene | null>(null)
+  const sceneRef = useRef<ArenaSceneHandle | null>(null)
   const profileRef = useRef<RepoSoulProfile | null>(null)
   profileRef.current = profile
   const startRoomRef = useRef<number>(1)
@@ -129,6 +148,9 @@ function App() {
 
   useEffect(() => {
     setBgmSuspended(screen === 'cutscene' || screen === 'act2cutscene')
+    if (screen === 'briefing' || screen === 'cutscene') {
+      void import('./game/HellArenaScene')
+    }
     return () => setBgmSuspended(false)
   }, [screen])
 
@@ -261,8 +283,16 @@ function App() {
     sceneRef.current?.jumpToRoom(roomNum)
   }, [])
 
+  const handleDismissTutorial = useCallback(() => {
+    sceneRef.current?.dismissTutorial()
+  }, [])
+
   useEffect(() => {
     if (screen !== 'playing' || !mountRef.current || !profileRef.current) return
+
+    let cancelled = false
+    let game: { destroy(removeCanvas: boolean): void } | null = null
+    setGameLoading(true)
 
     const container = mountRef.current
     container.innerHTML = ''
@@ -272,10 +302,9 @@ function App() {
       mainAxis,
       subAxis,
       invertTraits,
-      startRoom: startRoomRef.current,
+      startRoom: devEnabled ? startRoomRef.current : 1,
+      karmaHardMode: (act2Unlocked || devEnabled) && karmaHardMode,
     }
-    const scene = new HellArenaScene(runCfg, bus)
-    sceneRef.current = scene
 
     const offHud = bus.on('hud', (snap) => setHud(snap))
     const offBrand = bus.on('brandChoices', (choices) => setBrandChoices(choices))
@@ -299,24 +328,37 @@ function App() {
         } catch {
           // Ignore storage restrictions
         }
+        setAct2Unlocked(true)
         setScreen('act2cutscene')
       } else {
         setScreen('verdict')
       }
     })
 
-    const game = new Phaser.Game(createPhaserConfig(container, [scene]))
+    void Promise.all([
+      import('phaser'),
+      import('./game/config'),
+      import('./game/HellArenaScene'),
+    ]).then(([PhaserMod, configMod, sceneMod]) => {
+      if (cancelled) return
+      const scene = new sceneMod.HellArenaScene(runCfg, bus)
+      sceneRef.current = scene
+      game = new PhaserMod.default.Game(configMod.createPhaserConfig(container, [scene]))
+      setGameLoading(false)
+    })
 
     return () => {
+      cancelled = true
+      setGameLoading(false)
       offHud()
       offBrand()
       offFloor()
       offEnd()
       bus.clear()
       sceneRef.current = null
-      game.destroy(true)
+      game?.destroy(true)
     }
-  }, [screen, runSeed, mainAxis, subAxis, invertTraits])
+  }, [screen, runSeed, mainAxis, subAxis, invertTraits, devEnabled, act2Unlocked, karmaHardMode])
 
   if (screen === 'cutscene') {
     const repoLabel = profile && profile.mode !== 'solo' ? `${profile.owner}/${profile.repo}` : null
@@ -366,6 +408,13 @@ function App() {
     return (
       <div className="relative h-screen w-screen overflow-hidden bg-surface flex items-center justify-center">
         <div ref={mountRef} className="w-full h-full flex items-center justify-center" />
+        {gameLoading && (
+          <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-surface/90">
+            <span className="font-mono text-sm tracking-widest text-primary animate-pulse">
+              전장 소환 중...
+            </span>
+          </div>
+        )}
         <GameHudOverlay
           hud={hud}
           brandChoices={brandChoices}
@@ -375,7 +424,8 @@ function App() {
           onToggleMute={handleToggleMute}
           onToggleBgm={handleToggleBgm}
           onPickBrand={handlePickBrand}
-          onJumpRoom={handleJumpRoom}
+          onJumpRoom={devEnabled ? handleJumpRoom : undefined}
+          onDismissTutorial={handleDismissTutorial}
           onQuit={() => {
             setBrandChoices(null)
             setCrashFloor(null)
@@ -446,6 +496,10 @@ function App() {
         }}
         startRoom={startRoom}
         onChangeStartRoom={setStartRoom}
+        showDevTools={devEnabled}
+        act2Unlocked={act2Unlocked}
+        karmaHardMode={karmaHardMode}
+        onToggleKarmaHardMode={() => setKarmaHardMode((v) => !v)}
       />
       {ritual && (
         <SummonRitualOverlay

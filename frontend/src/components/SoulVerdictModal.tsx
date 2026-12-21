@@ -49,9 +49,11 @@ function downloadVerdictCardPng(
   ctx.fillStyle = accent
   ctx.font = 'bold 23px "JetBrains Mono", monospace'
   ctx.fillText(
-    verdict.cleared
-      ? `${formatRoomReached(verdict)} 완료`
-      : `${formatRoomReached(verdict)} 사망`,
+    `${verdict.karmaHardMode ? '[업보 각성] ' : ''}${
+      verdict.cleared
+        ? `${formatRoomReached(verdict)} 완료`
+        : `${formatRoomReached(verdict)} 사망`
+    }`,
     112,
     144
   )
@@ -239,6 +241,11 @@ export function SoulVerdictModal({
                 {record.isNewRecord && record.recordBadge && (
                   <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-primary text-primary bg-primary/10 w-fit">
                     {record.recordBadge}
+                  </span>
+                )}
+                {verdict.karmaHardMode && (
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-primary/80 text-primary bg-danger/15 w-fit">
+                    🔥 업보 각성
                   </span>
                 )}
                 {verdict.cleared && verdict.totalRooms >= 17 && (

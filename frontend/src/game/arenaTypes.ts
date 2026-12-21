@@ -194,6 +194,7 @@ export interface ArenaHost {
   setHeroPos(x: number, y: number): void
   healHero(amount: number): void
   grantIFrame(minSec: number): void
+  grantWarpHaste(sec: number): void
   setBossBarrierCooldown(sec: number): void
   setBossBanner(msg: string, durationSec: number): void
   spawnEnemy(kind: AnyEnemyKind, x: number, y: number, elite: boolean): void

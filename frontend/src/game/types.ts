@@ -44,6 +44,7 @@ export interface RunConfig {
   subAxis: SoulAxis
   invertTraits: boolean
   startRoom?: number
+  karmaHardMode?: boolean
 }
 
 export interface BrandChoice {
@@ -90,6 +91,15 @@ export interface RaidParryHudState {
   inWindow: boolean
 }
 
+export interface TutorialHudState {
+  moved: boolean
+  fired: boolean
+  skilled: boolean
+  dashed: boolean
+  isSolo: boolean
+  complete: boolean
+}
+
 export interface HudSnapshot {
   hp: number
   maxHp: number
@@ -118,6 +128,7 @@ export interface HudSnapshot {
   evolvedNotice: string | null
   raidQte?: RaidQteHudState | null
   raidParry?: RaidParryHudState | null
+  tutorial?: TutorialHudState | null
 }
 
 export interface RunVerdict {
@@ -135,6 +146,7 @@ export interface RunVerdict {
   topAxis: SoulAxis
   secondAxis: SoulAxis
   isPurebloodConsistent: boolean
+  karmaHardMode?: boolean
 }
 
 export const ALL_AXES: readonly SoulAxis[] = ['frontend', 'backend', 'data', 'system']

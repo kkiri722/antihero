@@ -20,6 +20,10 @@ interface TitleScreenProps {
   onWatchIntro: () => void
   startRoom: number
   onChangeStartRoom: (roomNum: number) => void
+  showDevTools: boolean
+  act2Unlocked: boolean
+  karmaHardMode: boolean
+  onToggleKarmaHardMode: () => void
 }
 
 const CLASS_CARD_COPY: Record<SoulAxis, { role: string; summary: string }> = {
@@ -56,6 +60,10 @@ export function TitleScreen({
   onWatchIntro,
   startRoom,
   onChangeStartRoom,
+  showDevTools,
+  act2Unlocked,
+  karmaHardMode,
+  onToggleKarmaHardMode,
 }: TitleScreenProps) {
   const [tab, setTab] = useState<LobbyTab>('gate')
   const [startMode, setStartMode] = useState<'style' | 'repo'>('style')
@@ -228,6 +236,30 @@ export function TitleScreen({
               <p className="font-body text-sm sm:text-[15px] text-on-surface/92 keep-all max-w-[580px] drop-shadow-[0_3px_14px_rgba(0,0,0,0.9)]">
                 사공사자가 되어 저승을 격파하는 액션슈터
               </p>
+              {(act2Unlocked || showDevTools) && (
+                <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
+                  {act2Unlocked && (
+                    <span className="px-2.5 py-1 rounded-full border border-danger/55 bg-danger/15 backdrop-blur-md font-mono text-[10px] font-bold text-[#ff8a93]">
+                      ⚡ 제2막 [7~12층 심연] 해금됨 · 준비 중
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={karmaHardMode}
+                    onClick={onToggleKarmaHardMode}
+                    title="적 HP +30% · 피해 +25%"
+                    className={`px-3 py-1 rounded-full border font-mono text-[10px] font-bold transition-colors cursor-pointer backdrop-blur-md ${
+                      karmaHardMode
+                        ? 'bg-[#e63946]/25 border-primary text-primary shadow-[0_0_16px_rgba(245,197,66,0.28)]'
+                        : 'bg-[#090b11]/72 border-white/15 text-on-surface-muted hover:border-danger/60 hover:text-on-surface'
+                    }`}
+                  >
+                    {karmaHardMode
+                      ? '🔥 업보 각성 ON (적 HP+30% · 피해+25%)'
+                      : '🔥 업보 각성 (하드 모드)'}
+                  </button>
+                </div>
+              )}
             </div>
 
             <div
@@ -358,44 +390,46 @@ export function TitleScreen({
               </div>
             )}
 
-            <div className="w-full max-w-[600px] bg-[#090b11]/78 backdrop-blur-md border border-white/12 rounded-xs px-3.5 py-2.5 flex flex-col gap-2 shadow-[0_12px_28px_rgba(0,0,0,0.48)]">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-mono text-[10px] font-bold text-primary tracking-wider">
-                  [DEV] 테스트 시작 위치
-                </span>
-                <div className="flex items-center gap-1 flex-wrap">
-                  {floorEntries.map((entry) => {
-                    const activeFloor = getFloorNumberForRoom(startRoom) === entry.floor
-                    return (
-                      <button
-                        key={entry.roomNum}
-                        type="button"
-                        onClick={() => onChangeStartRoom(entry.roomNum)}
-                        className={`px-2 py-0.5 rounded-xs border font-mono text-[10px] transition-colors cursor-pointer ${
-                          activeFloor
-                            ? 'bg-primary/20 border-primary text-primary font-bold'
-                            : 'bg-surface border-hairline text-on-surface-muted hover:border-primary/60 hover:text-on-surface'
-                        }`}
-                      >
-                        {entry.floor}층
-                      </button>
-                    )
-                  })}
+            {showDevTools && (
+              <div className="w-full max-w-[600px] bg-[#090b11]/78 backdrop-blur-md border border-white/12 rounded-xs px-3.5 py-2.5 flex flex-col gap-2 shadow-[0_12px_28px_rgba(0,0,0,0.48)]">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-mono text-[10px] font-bold text-primary tracking-wider">
+                    [DEV] 테스트 시작 위치
+                  </span>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {floorEntries.map((entry) => {
+                      const activeFloor = getFloorNumberForRoom(startRoom) === entry.floor
+                      return (
+                        <button
+                          key={entry.roomNum}
+                          type="button"
+                          onClick={() => onChangeStartRoom(entry.roomNum)}
+                          className={`px-2 py-0.5 rounded-xs border font-mono text-[10px] transition-colors cursor-pointer ${
+                            activeFloor
+                              ? 'bg-primary/20 border-primary text-primary font-bold'
+                              : 'bg-surface border-hairline text-on-surface-muted hover:border-primary/60 hover:text-on-surface'
+                          }`}
+                        >
+                          {entry.floor}층
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
+                <select
+                  aria-label="DEV 테스트 시작 방 선택"
+                  value={startRoom}
+                  onChange={(e) => onChangeStartRoom(Number(e.target.value))}
+                  className="w-full bg-input-surface border border-input-border rounded-xs px-2.5 py-1.5 font-mono text-[11px] text-on-surface focus:border-primary focus:outline-none cursor-pointer"
+                >
+                  {ALL_FLOOR_ROOMS.map((room, idx) => (
+                    <option key={room.label} value={idx + 1}>
+                      {idx + 1}방 · {room.label}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <select
-                aria-label="DEV 테스트 시작 방 선택"
-                value={startRoom}
-                onChange={(e) => onChangeStartRoom(Number(e.target.value))}
-                className="w-full bg-input-surface border border-input-border rounded-xs px-2.5 py-1.5 font-mono text-[11px] text-on-surface focus:border-primary focus:outline-none cursor-pointer"
-              >
-                {ALL_FLOOR_ROOMS.map((room, idx) => (
-                  <option key={room.label} value={idx + 1}>
-                    {idx + 1}방 · {room.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            )}
 
             <button
               type="button"

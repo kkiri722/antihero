@@ -190,9 +190,6 @@ export class Floor5Controller implements FloorController {
   private compression: CompressionState = { phase: 'idle', timer: 0, factor: 0, barSprites: [] }
 
   preload(scene: Phaser.Scene): void {
-    scene.load.image('arena-f5-r1', '/game/arenas/floor5-room1.webp')
-    scene.load.image('arena-f5-r2', '/game/arenas/floor5-room2.webp')
-    scene.load.image('arena-f5-r3', '/game/arenas/floor5-room3.webp')
     scene.load.image('mob-shadow-f5', '/game/sprites/mob-shadow-f5.webp')
     scene.load.image('mob-jailer-f5', '/game/sprites/mob-jailer-f5.webp')
     scene.load.image('mob-echo-f5', '/game/sprites/mob-echo-f5.webp')
@@ -572,7 +569,8 @@ export class Floor5Controller implements FloorController {
         }, host)
       } else if (e.patternStep === 2) {
         e.attackTimer = 2.6 * cdMult
-        castBossF5SummonShadows(e, host)
+        if (this.compression.phase === 'active') castBossF5KeyBarrage(e, dx, dy, host)
+        else castBossF5SummonShadows(e, host)
       } else if (e.patternStep === 3) {
         e.attackTimer = 2.9 * cdMult
         if (this.compression.phase === 'idle') castBossF5CompressWalls((h) => this.triggerCompression(h), host)

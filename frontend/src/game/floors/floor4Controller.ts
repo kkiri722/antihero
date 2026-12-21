@@ -129,9 +129,6 @@ export class Floor4Controller implements FloorController {
   }
 
   preload(scene: Phaser.Scene): void {
-    scene.load.image('arena-f4-r1', '/game/arenas/floor4-room1.webp')
-    scene.load.image('arena-f4-r2', '/game/arenas/floor4-room2.webp')
-    scene.load.image('arena-f4-r3', '/game/arenas/floor4-room3.webp')
     scene.load.image('mob-jiangshi-f4', '/game/sprites/mob-jiangshi-f4.webp')
     scene.load.image('mob-butterfly-f4', '/game/sprites/mob-butterfly-f4.webp')
     scene.load.image('mob-parrot-f4', '/game/sprites/mob-parrot-f4.webp')
@@ -280,14 +277,15 @@ export class Floor4Controller implements FloorController {
     g.clear()
     if (host.runEnded || host.roomPaused || host.floorIntroPaused) return
 
-    const ox = host.heroX
-    const oy = host.heroY - 26
     const dx = host.aimX
     const dy = host.aimY
     const dLen = Math.hypot(dx, dy)
     if (dLen < 0.01) return
     const rdx = dx / dLen
     const rdy = dy / dLen
+    // Match firePrimaryTalisman spawn offset so bank-shot preview aligns with real projectiles
+    const ox = host.heroX + rdx * 20
+    const oy = host.heroY - 34 + rdy * 12
 
     let bestT = 620
     let hitX = 0
@@ -314,10 +312,10 @@ export class Floor4Controller implements FloorController {
       }
     }
 
-    // Intersect circular mirror pillars
+    // Intersect circular mirror pillars (include slight projectile radius buffer)
     for (const pil of host.pillars) {
       if (!pil.isMirror) continue
-      const r = (pil.rx + pil.ry) * 0.5
+      const r = (pil.rx + pil.ry) * 0.5 + 8
       const fx = ox - pil.x
       const fy = oy - pil.y
       const b = 2 * (fx * rdx + fy * rdy)
@@ -340,7 +338,7 @@ export class Floor4Controller implements FloorController {
     const ref = reflectVelocityAcrossNormal(rdx, rdy, nx, ny)
     // Soft dotted incoming & reflected preview line
     g.lineStyle(2, 0x22d3ee, 0.28)
-    for (let d = 28; d < bestT; d += 26) {
+    for (let d = 8; d < bestT; d += 26) {
       const dEnd = Math.min(bestT, d + 12)
       g.lineBetween(ox + rdx * d, oy + rdy * d, ox + rdx * dEnd, oy + rdy * dEnd)
     }
@@ -757,7 +755,7 @@ export class Floor4Controller implements FloorController {
       if (this.counterCooldown <= 0) {
         this.counterCooldown = e.isRage ? 8.0 : 10.5
         host.startJustSpaceCounter({
-          title: '푸른 섬광! 타이밍 맞춰 SPACE 카운터!',
+          title: '푸른 섬광! 타이밍 맞춰 F 카운터!',
           boss: e,
           durationSec: 0.95,
           windowSec: 0.38,

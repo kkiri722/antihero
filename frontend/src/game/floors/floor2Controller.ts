@@ -113,7 +113,6 @@ export class Floor2Controller implements FloorController {
   private activeBossF2: EnemyEntity | null = null
 
   preload(scene: Phaser.Scene): void {
-    scene.load.image('arena-f2', '/game/arenas/floor2-arena.webp')
     scene.load.image('mob-chain-f2', '/game/sprites/mob-chain-f2.webp')
     scene.load.image('mob-wisp-f2', '/game/sprites/mob-wisp-f2.webp')
     scene.load.image('boss-f2', '/game/sprites/boss-f2.webp')
@@ -519,6 +518,7 @@ export class Floor2Controller implements FloorController {
         ct.timer -= dt
         if (heroOn && host.dashTimer <= 0) {
           host.damageHero(14)
+          host.spawnFloatingText(host.heroX, host.heroY - 56, '발판 추락!', '#ff6b74', 650)
           const dx = WORLD_W / 2 - host.heroX
           const dy = 670 - host.heroY
           const d = Math.hypot(dx, dy) || 1
@@ -583,7 +583,9 @@ export class Floor2Controller implements FloorController {
         host.spawnRing(wp.x, wp.y, wp.color, 95)
         host.spawnLightFlash(wp.x, wp.y, wp.color, 1.8, 180)
         host.setHeroPos(wp.targetX, wp.targetY)
-        host.grantIFrame(0.3)
+        host.grantIFrame(0.35)
+        host.grantWarpHaste(1.6)
+        host.spawnFloatingText(host.heroX, host.heroY - 58, '302 가속!', '#38bdf8', 750)
         playSound('dash')
         host.spawnRing(host.heroX, host.heroY, wp.color, 110)
         host.spawnLightFlash(host.heroX, host.heroY, wp.color, 2.0, 220)

@@ -7,6 +7,7 @@ export interface GameInputState {
   aimY: number
   firing: boolean
   dashPressed: boolean
+  counterPressed: boolean
   soulPressed: boolean
   ultPressed: boolean
 }
@@ -23,6 +24,7 @@ export class DesktopInputAdapter {
     down: Phaser.Input.Keyboard.Key
     right: Phaser.Input.Keyboard.Key
     space: Phaser.Input.Keyboard.Key
+    f: Phaser.Input.Keyboard.Key
     e: Phaser.Input.Keyboard.Key
     q: Phaser.Input.Keyboard.Key
   }
@@ -45,6 +47,7 @@ export class DesktopInputAdapter {
       down: kb.addKey(Phaser.Input.Keyboard.KeyCodes.DOWN),
       right: kb.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT),
       space: kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE),
+      f: kb.addKey(Phaser.Input.Keyboard.KeyCodes.F),
       e: kb.addKey(Phaser.Input.Keyboard.KeyCodes.E),
       q: kb.addKey(Phaser.Input.Keyboard.KeyCodes.Q),
     }
@@ -81,6 +84,7 @@ export class DesktopInputAdapter {
       aimY: dy / aLen,
       firing: pointer.isDown && !pointer.rightButtonDown(),
       dashPressed: Phaser.Input.Keyboard.JustDown(this.keys.space),
+      counterPressed: Phaser.Input.Keyboard.JustDown(this.keys.f),
       soulPressed,
       ultPressed: Phaser.Input.Keyboard.JustDown(this.keys.q),
     }
