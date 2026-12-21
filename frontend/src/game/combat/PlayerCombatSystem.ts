@@ -45,7 +45,6 @@ export interface PlayerCombatHost {
   setSysOrbit(timerSec: number, sprites: Phaser.GameObjects.Image[]): void
   activateSysUlt(durationSec: number): void
   triggerCommitBubble(): void
-  completeTutorialStep(step: 'moved' | 'fired' | 'skilled' | 'dashed'): void
 }
 
 export class Act1CombatLoadout implements PlayerCombatLoadout {
@@ -57,7 +56,6 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
 
   firePrimary(aimX: number, aimY: number): void {
     const h = this.host
-    h.completeTutorialStep('fired')
     playSound('throw')
     const isSolo = h.isSolo
     const effSub = isSolo ? 'frontend' : h.subAxis
@@ -259,7 +257,6 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
 
   castMainSkill(aimX: number, aimY: number): void {
     const h = this.host
-    h.completeTutorialStep('skilled')
     playSound('soul')
     h.triggerCommitBubble()
     h.shakeCamera(90, 0.004)
@@ -657,7 +654,6 @@ export interface Act2CombatHost {
   flashHeroForeheadGold(): void
   triggerTxAnchor(aimX: number, aimY: number): void
   onActiveParryTriggered(radius: number, windowSec: number): void
-  completeTutorialStep(step: 'moved' | 'fired' | 'skilled' | 'dashed'): void
 }
 
 export class Act2CombatLoadout implements PlayerCombatLoadout {
@@ -669,7 +665,6 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
 
   firePrimary(aimX: number, aimY: number): void {
     const h = this.host
-    h.completeTutorialStep('fired')
     playSound('throw')
     const dmg = Math.round(20 * h.tracker.getDamageMult())
     const ox = h.heroX + aimX * 22
@@ -689,7 +684,6 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
 
   castMainSkill(aimX: number, aimY: number): void {
     const h = this.host
-    h.completeTutorialStep('skilled')
     playSound('soul')
     const core = h.tracker.mutationCore
     const lv = h.tracker.coreLevel

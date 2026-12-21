@@ -174,14 +174,14 @@ export function SummonBriefingCard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="bg-surface border border-hairline p-3 rounded-xs flex flex-col gap-1">
-                <span className="font-mono text-[11px] text-on-surface-dim">주력 스킬 (우클릭 / E)</span>
+                <span className="font-mono text-[11px] text-on-surface-dim">특수스킬 (E)</span>
                 <span className="font-headline text-sm font-bold" style={{ color: mainMeta.hex }}>
                   {mainMeta.label} · {mainMeta.mainSkill}
                 </span>
                 <span className="font-body text-xs text-on-surface-muted keep-all">{mainMeta.mainDesc}</span>
               </div>
               <div className="bg-surface border border-hairline p-3 rounded-xs flex flex-col gap-1">
-                <span className="font-mono text-[11px] text-on-surface-dim">평타 효과 (좌클릭)</span>
+                <span className="font-mono text-[11px] text-on-surface-dim">평타 효과 (Q 유지)</span>
                 <span className="font-headline text-sm font-bold" style={{ color: subMeta.hex }}>
                   {subMeta.label} · {subMeta.subSkill}
                 </span>

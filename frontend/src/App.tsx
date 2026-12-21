@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Act2TransitionCutscene } from './components/Act2TransitionCutscene'
 import { BuildCrashOverlay } from './components/BuildCrashOverlay'
+import { ControlsGuideModal } from './components/ControlsGuideModal'
 import { GameHudOverlay } from './components/GameHudOverlay'
 import { IntroCutscene } from './components/IntroCutscene'
 import { type SavedRepoEntry } from './components/LobbyTabs'
@@ -9,6 +10,7 @@ import { SummonBriefingCard } from './components/SummonBriefingCard'
 import { SummonRitualOverlay } from './components/SummonRitualOverlay'
 import { TitleScreen } from './components/TitleScreen'
 import type { Act2ChoiceCard } from './game/Act2LoadoutTracker'
+import type { ControlsGuideAct } from './game/controlsGuideState'
 import { isDevToolsEnabled } from './game/devMode'
 import { ACT2_FIRST_ROOM, type FloorNumber } from './game/enemyRegistry'
 import { GameEventBus, type Act2ChoiceModalPayload } from './game/EventBus'
@@ -33,7 +35,7 @@ interface ArenaSceneHandle {
   applyAct2Choice(choice: Act2ChoiceCard): void
   jumpToRoom(roomNum: number): void
   resumeFromFloorTransition(): void
-  dismissTutorial(): void
+  resumeFromControlsGuide(): void
 }
 
 const LAST_URL_KEY = 'ah_v3_last_repo'
@@ -106,6 +108,7 @@ function App() {
   const [brandChoices, setBrandChoices] = useState<BrandChoice[] | null>(null)
   const [act2Choices, setAct2Choices] = useState<Act2ChoiceModalPayload | null>(null)
   const [crashFloor, setCrashFloor] = useState<FloorNumber | null>(null)
+  const [controlsGuideAct, setControlsGuideAct] = useState<ControlsGuideAct | null>(null)
   const [chapter, setChapter] = useState<1 | 2>(1)
   const [startRoom, setStartRoom] = useState<number>(1)
   const [verdict, setVerdict] = useState<RunVerdict | null>(null)
@@ -243,6 +246,7 @@ function App() {
 
   const launchGameRun = () => {
     setBrandChoices(null)
+    setControlsGuideAct(null)
     setHud(null)
     setVerdict(null)
     setPrevRepoRecord(null)
@@ -292,6 +296,7 @@ function App() {
     setBrandChoices(null)
     setAct2Choices(null)
     setCrashFloor(null)
+    setControlsGuideAct(null)
     sceneRef.current?.jumpToRoom(roomNum)
   }, [])
 
@@ -301,14 +306,11 @@ function App() {
     startRoomRef.current = ACT2_FIRST_ROOM
     setBrandChoices(null)
     setAct2Choices(null)
+    setControlsGuideAct(null)
     setHud(null)
     setVerdict(null)
     setRunSeed((n) => n + 1)
     setScreen('playing')
-  }, [])
-
-  const handleDismissTutorial = useCallback(() => {
-    sceneRef.current?.dismissTutorial()
   }, [])
 
   useEffect(() => {
@@ -339,6 +341,7 @@ function App() {
     const offBrand = bus.on('brandChoices', (choices) => setBrandChoices(choices))
     const offAct2 = bus.on('act2Choices', (payload) => setAct2Choices(payload))
     const offFloor = bus.on('floorTransition', ({ floor }) => setCrashFloor(floor))
+    const offControlsGuide = bus.on('controlsGuide', ({ act }) => setControlsGuideAct(act))
     const offEnd = bus.on('runEnd', (res) => {
       if (profileRef.current) {
         const p = profileRef.current
@@ -352,6 +355,7 @@ function App() {
       setBrandChoices(null)
       setAct2Choices(null)
       setCrashFloor(null)
+      setControlsGuideAct(null)
       setVerdict(res)
       if (res.cleared && (res.act ?? 1) === 1 && res.totalRooms >= 17 && res.reachedRoom >= res.totalRooms) {
         try {
@@ -381,10 +385,12 @@ function App() {
     return () => {
       cancelled = true
       setGameLoading(false)
+      setControlsGuideAct(null)
       offHud()
       offBrand()
       offAct2()
       offFloor()
+      offControlsGuide()
       offEnd()
       bus.clear()
       sceneRef.current = null
@@ -459,11 +465,11 @@ function App() {
           onPickBrand={handlePickBrand}
           onPickAct2={handlePickAct2}
           onJumpRoom={devEnabled ? handleJumpRoom : undefined}
-          onDismissTutorial={handleDismissTutorial}
           onQuit={() => {
             setBrandChoices(null)
             setAct2Choices(null)
             setCrashFloor(null)
+            setControlsGuideAct(null)
             setScreen('title')
           }}
         />
@@ -476,6 +482,15 @@ function App() {
             onDone={() => {
               setCrashFloor(null)
               sceneRef.current?.resumeFromFloorTransition()
+            }}
+          />
+        )}
+        {controlsGuideAct !== null && crashFloor === null && (
+          <ControlsGuideModal
+            act={controlsGuideAct}
+            onConfirm={() => {
+              setControlsGuideAct(null)
+              sceneRef.current?.resumeFromControlsGuide()
             }}
           />
         )}

@@ -16,11 +16,12 @@ const AXIS_SIGNALS: Record<SoulAxis, string> = {
 }
 
 const CONTROLS: readonly { key: string; label: string }[] = [
-  { key: 'WASD / 방향키', label: '이동' },
-  { key: '좌클릭 (유지)', label: '404 부적 평타' },
-  { key: '우클릭 / E', label: '주력 스킬 발동' },
+  { key: '방향키 (↑↓←→)', label: '이동' },
+  { key: 'Q (유지)', label: '404 부적 평타' },
+  { key: 'E', label: '특수스킬 (주력 스킬)' },
+  { key: 'R', label: '필살기 (게이지 100%)' },
+  { key: 'F', label: '카운터 / 패링' },
   { key: 'Space', label: '무적 대시' },
-  { key: 'Q', label: '필살기 (게이지 100%)' },
   { key: '1 / 2 / 3', label: '스킬 강화 선택' },
 ]
 
@@ -152,7 +153,7 @@ export function BuildGuideView() {
 
               <div className="flex flex-col gap-1.5 pt-2.5 border-t" style={{ borderColor: `${meta.hex}2b` }}>
                 <span className="font-mono text-[11px] font-bold text-on-surface">
-                  좌클릭 · 평타 진화
+                  Q (유지) · 평타 진화
                 </span>
                 <ol className="flex flex-col gap-1">
                   {meta.primaryLevels.map((desc, idx) => (
@@ -174,7 +175,7 @@ export function BuildGuideView() {
 
               <div className="flex flex-col gap-2 pt-2.5 border-t" style={{ borderColor: `${meta.hex}2b` }}>
                 <span className="font-mono text-[11px] font-bold" style={{ color: meta.hex }}>
-                  우클릭 / E · 주력 스킬 · {meta.mainSkill}
+                  E · 특수스킬 · {meta.mainSkill}
                 </span>
                 <ol className="flex flex-col gap-1.5">
                   {meta.mainLevels.map((desc, idx) => (
@@ -199,7 +200,7 @@ export function BuildGuideView() {
                 style={{ borderColor: `${meta.hex}55`, backgroundColor: `${meta.hex}10` }}
               >
                 <span className="font-mono text-[11px] font-bold" style={{ color: meta.hex }}>
-                  Q · 전용 필살기 · {meta.ultName}
+                  R · 전용 필살기 · {meta.ultName}
                 </span>
                 <p className="font-body text-[11px] text-on-surface keep-all leading-relaxed">
                   {meta.ultDesc}

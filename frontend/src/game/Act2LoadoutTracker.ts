@@ -146,7 +146,7 @@ export const FORBIDDEN_PATCH_META: Record<
     name: '노캐시 직렬화',
     hex: '#38BDF8',
     pro: '변이 코어 쿨타임 -35%',
-    con: '좌클릭 연사 -18%',
+    con: 'Q 평타 연사 -18%',
     recommended: '앵커 / 패킷',
   },
   sudo_unlock: {

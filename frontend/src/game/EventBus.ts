@@ -1,4 +1,5 @@
 import type { Act2ChoiceCard } from './Act2LoadoutTracker'
+import type { ControlsGuideAct } from './controlsGuideState'
 import type { FloorNumber } from './enemyRegistry'
 import type { BrandChoice, HudSnapshot, RunVerdict } from './types'
 
@@ -14,6 +15,7 @@ type EventMap = {
   act2Choices: Act2ChoiceModalPayload
   runEnd: RunVerdict
   floorTransition: { floor: FloorNumber }
+  controlsGuide: { act: ControlsGuideAct }
 }
 
 type Listener<T> = (payload: T) => void

@@ -52,13 +52,10 @@ import {
 import { playSound } from './sound'
 import { SoulDriftTracker } from './SoulDriftTracker'
 import {
-  TUTORIAL_DONE_STORAGE_KEY,
-  createInitialTutorialState,
-  isTutorialComplete,
-  markTutorialStep,
-  shouldShowTutorial,
-  type TutorialStepState,
-} from './tutorialState'
+  consumeControlsGuideForFloor,
+  createControlsGuideState,
+  type ControlsGuideState,
+} from './controlsGuideState'
 import {
   AXIS_META,
   DUO_SYNERGY_META,
@@ -126,8 +123,9 @@ export class HellArenaScene extends Phaser.Scene {
   private dmgTextCursor = 0
   private ringPool: Phaser.GameObjects.Image[] = []
   private ringCursor = 0
-  private tutorialState: TutorialStepState
-  private tutorialMoveDist = 0
+  private controlsGuideState: ControlsGuideState = createControlsGuideState()
+  private controlsGuidePaused = false
+  private controlsGuidePauseStartMs = 0
 
   private camFocusX = WORLD_W / 2
   private camFocusY = 660
@@ -297,13 +295,6 @@ export class HellArenaScene extends Phaser.Scene {
       }
     }
     this.activeFloor = this.floors[0]
-    let tutDone = false
-    try {
-      tutDone = typeof window !== 'undefined' && window.localStorage.getItem(TUTORIAL_DONE_STORAGE_KEY) === '1'
-    } catch {
-      tutDone = false
-    }
-    this.tutorialState = createInitialTutorialState(cfg.profile.mode === 'solo', tutDone)
   }
 
   preload(): void {
@@ -497,7 +488,7 @@ export class HellArenaScene extends Phaser.Scene {
       get projectiles() { return self.projectileSystem.list },
       get feUltTimers() { return self.feUltTimers },
       get sysOrbitSprites() { return self.sysOrbitSprites },
-      get isRunBlocked() { return self.runEnded || self.roomPaused },
+      get isRunBlocked() { return self.runEnded || self.roomPaused || self.floorIntroPaused || self.controlsGuidePaused },
       getAxisLevels: () => self.getAxisLevels(),
       hasDuo: (id) => self.hasDuo(id),
       spawnPlayerProj: (x, y, vx, vy, opts) => self.projectileSystem.spawnPlayerProj(x, y, vx, vy, opts),
@@ -526,7 +517,6 @@ export class HellArenaScene extends Phaser.Scene {
           self.commitBubbleTimer = 2.0
         }
       },
-      completeTutorialStep: (step) => self.completeTutorialStep(step),
     })
     this.act2Loadout = new Act2CombatLoadout({
       scene: self,
@@ -584,7 +574,6 @@ export class HellArenaScene extends Phaser.Scene {
         playSound('moktak')
         self.spawnRing(self.heroX, self.heroY - 26, 0x38bdf8, radius * 0.9)
       },
-      completeTutorialStep: (step) => self.completeTutorialStep(step),
     })
     this.combatLoadout = this.act1Loadout
     for (const f of this.floors) {
@@ -593,12 +582,12 @@ export class HellArenaScene extends Phaser.Scene {
 
     this.inputAdapter = new DesktopInputAdapter(this)
     this.qteKeyHandler = (ev: KeyboardEvent) => {
-      if (ev.repeat || !this.activeQte || this.runEnded || this.roomPaused || this.floorIntroPaused) return
+      if (ev.repeat || !this.activeQte || this.runEnded || this.roomPaused || this.floorIntroPaused || this.controlsGuidePaused) return
       let key: RaidKey | null = null
-      if (ev.code === 'KeyW') key = 'W'
-      else if (ev.code === 'KeyA') key = 'A'
-      else if (ev.code === 'KeyS') key = 'S'
-      else if (ev.code === 'KeyD') key = 'D'
+      if (ev.code === 'ArrowUp') key = 'UP'
+      else if (ev.code === 'ArrowDown') key = 'DOWN'
+      else if (ev.code === 'ArrowLeft') key = 'LEFT'
+      else if (ev.code === 'ArrowRight') key = 'RIGHT'
       else if (ev.code === 'Space') key = 'SPACE'
       if (!key) return
       ev.preventDefault()
@@ -762,7 +751,26 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   resumeFromFloorTransition(): void {
+    if (!this.floorIntroPaused) return
     this.floorIntroPaused = false
+    const floorNum = getFloorNumberForRoom(this.currentRoom)
+    const { act, nextState } = consumeControlsGuideForFloor(this.controlsGuideState, floorNum)
+    this.controlsGuideState = nextState
+    if (act !== null) {
+      this.controlsGuidePaused = true
+      this.controlsGuidePauseStartMs = this.time.now
+      this.inputAdapter.reset()
+      this.bus.emit('controlsGuide', { act })
+      return
+    }
+    this.inputAdapter.reset()
+  }
+
+  resumeFromControlsGuide(): void {
+    if (!this.controlsGuidePaused) return
+    this.runStartMs += Math.max(0, this.time.now - this.controlsGuidePauseStartMs)
+    this.controlsGuidePaused = false
+    this.inputAdapter.reset()
   }
 
   applyAct2Choice(card: Act2ChoiceCard): void {
@@ -877,7 +885,7 @@ export class HellArenaScene extends Phaser.Scene {
       get dashTimer() { return self.dashTimer },
       get runEnded() { return self.runEnded },
       get roomPaused() { return self.roomPaused },
-      get floorIntroPaused() { return self.floorIntroPaused },
+      get floorIntroPaused() { return self.floorIntroPaused || self.controlsGuidePaused },
       get pendingPortalCount() { return self.pendingPortalCount },
       get bossBarrierCooldown() { return self.bossBarrierCooldown },
       get bossWipe() { return self.bossWipe },
@@ -1261,6 +1269,7 @@ export class HellArenaScene extends Phaser.Scene {
     this.bossWipe = null
     this.bossBarrierCooldown = 0
     this.floorIntroPaused = false
+    this.controlsGuidePaused = false
     this.bossWipeGfx?.clear()
     this.bossWipeText?.setVisible(false)
     for (const tm of this.portalTimers) tm.remove(false)
@@ -1733,6 +1742,7 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   update(_time: number, rawDelta: number): void {
+    if (this.controlsGuidePaused) return
     let dt = Math.min(0.05, rawDelta / 1000)
 
     const nowSec = _time * 0.001
@@ -1826,7 +1836,17 @@ export class HellArenaScene extends Phaser.Scene {
     this.bossBannerTimer = Math.max(0, this.bossBannerTimer - dt)
     if (this.bossBannerTimer <= 0) this.bossBanner = null
 
-    const inp = this.inputAdapter.poll(this.heroX, this.heroY)
+    const nearestTargetEnemy = this.findNearestEnemy(this.heroX, this.heroY, 960)
+    const nearestTarget = nearestTargetEnemy
+      ? {
+          x: nearestTargetEnemy.x,
+          y:
+            nearestTargetEnemy.kind === 'bat'
+              ? nearestTargetEnemy.y
+              : nearestTargetEnemy.y - nearestTargetEnemy.radius * 0.85,
+        }
+      : null
+    const inp = this.inputAdapter.poll(this.heroX, this.heroY, nearestTarget, this.heroY - 34)
 
     // Just-F counter parry (separate from SPACE dash)
     if (this.activeParry) {
@@ -1986,7 +2006,6 @@ export class HellArenaScene extends Phaser.Scene {
 
     // Dash (suppressed only during QTE)
     if (!this.activeQte && inp.dashPressed && this.dashCd <= 0 && this.dashTimer <= 0) {
-      this.completeTutorialStep('dashed')
       playSound('dash')
       this.dashTimer = 0.18
       this.iFrameTimer = Math.max(this.iFrameTimer, 0.22)
@@ -2087,12 +2106,6 @@ export class HellArenaScene extends Phaser.Scene {
       const spd = 305 * this.moveSpeedMult * slowFactor * (this.dustHasteTimer > 0 ? 1.18 : 1.0) * (this.isAct2 ? this.act2Tracker.getMoveSpeedMult() : 1.0)
       this.heroX += inp.moveX * spd * dt
       this.heroY += inp.moveY * spd * dt
-      if (this.currentRoom === 1 && !this.tutorialState.moved) {
-        this.tutorialMoveDist += spd * dt
-        if (this.tutorialMoveDist >= 48) {
-          this.completeTutorialStep('moved')
-        }
-      }
       this.walkBob += dt * 11
       this.dustTimer -= dt
       if (this.dustTimer <= 0) {
@@ -2218,7 +2231,7 @@ export class HellArenaScene extends Phaser.Scene {
       this.firePrimaryTalisman(inp.aimX, inp.aimY)
     }
 
-    // Right-click / E Main Soul skill (or Act 2 Mutation Core)
+    // E / Right-click Main Soul skill (or Act 2 Mutation Core)
     if (inp.soulPressed && this.soulCd <= 0 && (this.isAct2 || this.cfg.profile.mode !== 'solo')) {
       if (this.soulIsolated) {
         this.evolvedNotice = '🔒 망령이 케이지에 격리됨! 자물쇠를 부숴 구출해!'
@@ -2360,7 +2373,7 @@ export class HellArenaScene extends Phaser.Scene {
       this.sysUltAuraDrawn = false
     }
 
-    // Q Awakening burst
+    // R Awakening burst
     if (inp.ultPressed && this.awakening >= 100) {
       this.awakening = 0
       this.castAwakeningBurst(inp.aimX, inp.aimY)
@@ -3237,6 +3250,7 @@ export class HellArenaScene extends Phaser.Scene {
     let best: EnemyEntity | null = null
     let bestD = maxDist
     for (const e of this.enemies) {
+      if (e.hp <= 0 || (e.kind === 'tmpghost' && e.tmpGhostPhase === 'vanish')) continue
       const d = Math.hypot(e.x - x, e.y - y)
       if (d < bestD) {
         bestD = d
@@ -3354,32 +3368,6 @@ export class HellArenaScene extends Phaser.Scene {
         if (txt.active) txt.setVisible(false)
       },
     })
-  }
-
-  public dismissTutorial(): void {
-    if (this.tutorialState.dismissed) return
-    this.tutorialState = { ...this.tutorialState, dismissed: true }
-    try {
-      window.localStorage.setItem(TUTORIAL_DONE_STORAGE_KEY, '1')
-    } catch {
-      // Ignore storage restrictions
-    }
-    this.emitHud()
-  }
-
-  private completeTutorialStep(step: 'moved' | 'fired' | 'skilled' | 'dashed'): void {
-    if (this.currentRoom !== 1 || this.tutorialState.dismissed) return
-    const res = markTutorialStep(this.tutorialState, step, this.roomElapsed)
-    if (res.state === this.tutorialState) return
-    this.tutorialState = res.state
-    if (res.justCompleted) {
-      try {
-        window.localStorage.setItem(TUTORIAL_DONE_STORAGE_KEY, '1')
-      } catch {
-        // Ignore storage restrictions
-      }
-    }
-    this.emitHud()
   }
 
   private spawnRing(x: number, y: number, tint: number, radius: number): void {
@@ -3633,16 +3621,6 @@ export class HellArenaScene extends Phaser.Scene {
             title: this.activeParry.title,
             progress: Math.max(0, Math.min(1, 1 - this.activeParry.timeLeft / this.activeParry.maxTime)),
             inWindow: this.activeParry.timeLeft <= this.activeParry.windowSec && this.activeParry.timeLeft > 0,
-          }
-        : null,
-      tutorial: shouldShowTutorial(this.tutorialState, this.currentRoom, this.roomElapsed)
-        ? {
-            moved: this.tutorialState.moved,
-            fired: this.tutorialState.fired,
-            skilled: this.tutorialState.skilled,
-            dashed: this.tutorialState.dashed,
-            isSolo: this.tutorialState.isSolo,
-            complete: isTutorialComplete(this.tutorialState),
           }
         : null,
       act2: this.isAct2

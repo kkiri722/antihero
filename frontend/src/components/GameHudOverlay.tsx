@@ -1,16 +1,16 @@
 import { useEffect } from 'react'
 import type { Act2ChoiceCard } from '../game/Act2LoadoutTracker'
-import { ALL_FLOOR_ROOMS, getFloorNumberForRoom } from '../game/enemyRegistry'
+import { ALL_FLOOR_ROOMS } from '../game/enemyRegistry'
 import type { Act2ChoiceModalPayload } from '../game/EventBus'
 import { ALL_AXES, AXIS_META, DUO_SYNERGY_META, type BrandChoice, type HudSnapshot } from '../game/types'
+import type { RaidKey } from '../game/raidMechanics'
 
-const FLOOR_GIMMICK_TIPS: Partial<Record<number, string>> = {
-  2: '끊어진 타일 주의 · 보라 워프 패드 1.6초 가속',
-  3: '먹물 웅덩이 주의 · 기둥 뒤로 백지 삭제 엄폐',
-  4: '거울 기둥·원형 외벽에 튕기면 1.85배 반사 & 실드 파쇄',
-  5: '등불 빛 안으로 그림자 유인 · 쇠창살 압축 시 중앙 유지',
-  6: '황금 기둥 뒤로 빔 엄폐 · 붉은 선 화로 파괴',
-  7: '붉은 압축 폐기탄을 [F] 제로데이 패링으로 되돌려 장갑 파쇄',
+const RAID_KEY_LABELS: Record<RaidKey, string> = {
+  UP: '↑',
+  DOWN: '↓',
+  LEFT: '←',
+  RIGHT: '→',
+  SPACE: '␣',
 }
 
 interface GameHudOverlayProps {
@@ -25,7 +25,6 @@ interface GameHudOverlayProps {
   onPickBrand: (choice: BrandChoice) => void
   onPickAct2?: (choice: Act2ChoiceCard) => void
   onJumpRoom?: (roomNum: number) => void
-  onDismissTutorial?: () => void
   onQuit: () => void
 }
 
@@ -41,7 +40,6 @@ export function GameHudOverlay({
   onPickBrand,
   onPickAct2,
   onJumpRoom,
-  onDismissTutorial,
   onQuit,
 }: GameHudOverlayProps) {
   useEffect(() => {
@@ -99,29 +97,29 @@ export function GameHudOverlay({
 
             <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px] tabular-nums pt-0.5">
               <span className={hud.dashCdPct >= 1 ? 'text-on-surface' : 'text-on-surface-dim'}>
-                [SPC] 대시 {Math.round(hud.dashCdPct * 100)}%
+                대시 {Math.round(hud.dashCdPct * 100)}%
               </span>
               {hud.act === 2 && hud.act2 ? (
                 <>
                   <span className={hud.act2.parryReady ? 'text-[#38bdf8] font-bold' : 'text-on-surface-dim'}>
-                    [F] 패링 {Math.round(hud.act2.parryCdPct * 100)}%
+                    패링 {Math.round(hud.act2.parryCdPct * 100)}%
                   </span>
                   <span style={{ color: hud.soulCdPct >= 1 ? hud.act2.coreHex : '#787882' }}>
-                    [우클릭] {hud.act2.coreName ? `${hud.act2.coreName} Lv.${hud.act2.coreLevel}` : '파편 쇄도'} ({Math.round(hud.soulCdPct * 100)}%)
+                    {hud.act2.coreName ? `${hud.act2.coreName} Lv.${hud.act2.coreLevel}` : '파편 쇄도'} ({Math.round(hud.soulCdPct * 100)}%)
                   </span>
                   <span className={hud.awakeningPct >= 100 ? 'text-primary font-bold' : 'text-on-surface-dim'}>
-                    [Q] Reflog {hud.awakeningPct}%
+                    Reflog {hud.awakeningPct}%
                   </span>
                 </>
               ) : (
                 <>
                   {!isSolo && (
                     <span style={{ color: hud.soulCdPct >= 1 ? AXIS_META[hud.mainAxis].hex : '#787882' }}>
-                      [우클릭] {AXIS_META[hud.mainAxis].mainSkill} Lv.{hud.axisLevels[hud.mainAxis]} ({Math.round(hud.soulCdPct * 100)}%)
+                      {AXIS_META[hud.mainAxis].mainSkill} Lv.{hud.axisLevels[hud.mainAxis]} ({Math.round(hud.soulCdPct * 100)}%)
                     </span>
                   )}
                   <span className={hud.awakeningPct >= 100 ? 'text-primary font-bold' : 'text-on-surface-dim'}>
-                    [Q] {AXIS_META[hud.mainAxis].ultName} {hud.awakeningPct}%
+                    {AXIS_META[hud.mainAxis].ultName} {hud.awakeningPct}%
                   </span>
                 </>
               )}
@@ -211,11 +209,6 @@ export function GameHudOverlay({
             <div className="bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-3 py-1 font-mono text-[11px] text-on-surface tabular-nums">
               {hud.roomLabel} · 잔여 {hud.enemiesLeft}
             </div>
-            {!hud.bossBanner && FLOOR_GIMMICK_TIPS[getFloorNumberForRoom(hud.room)] && (
-              <div className="bg-[#090d14]/78 backdrop-blur-sm border border-white/10 rounded-full px-3 py-0.5 font-mono text-[10px] text-[#cbd5e1] keep-all text-center">
-                {FLOOR_GIMMICK_TIPS[getFloorNumberForRoom(hud.room)]}
-              </div>
-            )}
             {hud.bossName && (
               <div className={`w-full bg-surface/90 border rounded-xs px-3 py-1.5 flex flex-col gap-1 ${
                 hud.bossInvulnerable ? 'border-on-surface-dim' : 'border-danger/70'
@@ -275,9 +268,6 @@ export function GameHudOverlay({
               ))}
             </select>
           )}
-          <span className="hidden md:inline bg-surface/80 border border-hairline rounded-xs px-2.5 py-1 font-mono text-[10px] text-on-surface-dim">
-            WASD · 좌클릭 · 우클릭/E · SPACE · F 카운터 · Q
-          </span>
           <button
             type="button"
             onClick={onToggleMute}
@@ -357,7 +347,7 @@ export function GameHudOverlay({
                           : 'bg-surface/80 border-hairline text-on-surface-muted'
                     }`}
                   >
-                    {k === 'SPACE' ? '␣' : k}
+                    {RAID_KEY_LABELS[k]}
                   </div>
                 )
               })}
@@ -404,69 +394,6 @@ export function GameHudOverlay({
                 }}
               />
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Room 1 Interactive Tutorial Checklist (non-blocking bottom pill) */}
-      {hud?.tutorial && !brandChoices && !hud.raidQte && !hud.raidParry && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex justify-center px-4">
-          {hud.tutorial.complete ? (
-            <div className="bg-[#081a12]/92 border border-[#4ade80]/70 rounded-xs px-4 py-2 backdrop-blur-md shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
-              <span className="font-headline text-xs sm:text-sm font-bold text-[#4ade80] keep-all">
-                ✓ 기본 조작 완료! 이제 1층 판관을 돌파하라
-              </span>
-            </div>
-          ) : (
-            <div className="bg-[#090b11]/88 border border-white/15 rounded-xs px-3.5 py-2 backdrop-blur-md shadow-[0_12px_32px_rgba(0,0,0,0.65)] flex items-center gap-2 sm:gap-3 flex-wrap justify-center">
-              <span className="font-mono text-[10px] font-bold text-primary tracking-wider">
-                기본 조작
-              </span>
-              {[
-                { key: 'WASD', label: '이동', done: hud.tutorial.moved },
-                { key: '좌클릭', label: '공격', done: hud.tutorial.fired },
-                ...(!hud.tutorial.isSolo
-                  ? [{ key: '우클릭/E', label: '주력 스킬', done: hud.tutorial.skilled }]
-                  : []),
-                { key: 'SPACE', label: '대시', done: hud.tutorial.dashed },
-              ].map((step) => (
-                <span
-                  key={step.key}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xs border font-mono text-[10px] transition-colors ${
-                    step.done
-                      ? 'bg-[#4ade80]/15 border-[#4ade80]/60 text-[#4ade80]'
-                      : 'bg-surface/80 border-white/15 text-on-surface-muted'
-                  }`}
-                >
-                  {step.done && <span>✓</span>}
-                  <strong className={step.done ? 'text-[#4ade80]' : 'text-on-surface'}>{step.key}</strong>
-                  <span>{step.label}</span>
-                </span>
-              ))}
-              {onDismissTutorial && (
-                <button
-                  type="button"
-                  onClick={onDismissTutorial}
-                  aria-label="조작 안내 닫기"
-                  className="pointer-events-auto ml-0.5 px-1.5 py-0.5 rounded-xs text-[11px] font-mono text-on-surface-dim hover:text-on-surface hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Act 2 Room 18 compact control tip */}
-      {hud?.act === 2 && hud.room === 18 && !act2Choices && !brandChoices && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex justify-center px-4">
-          <div className="bg-[#090b11]/88 border border-[#38bdf8]/40 rounded-xs px-4 py-2 backdrop-blur-md shadow-[0_12px_32px_rgba(0,0,0,0.65)] flex items-center gap-3 flex-wrap justify-center font-mono text-[10px]">
-            <span className="font-bold text-[#38bdf8]">2막 · 7층</span>
-            <span className="text-on-surface">좌클릭 파편 투척</span>
-            <span className="text-[#fde047] font-bold">F 제로데이 패링 (상시 반사)</span>
-            <span className="text-on-surface-muted">SPACE 대시</span>
-            <span className="text-on-surface-dim">{hud.act2?.parryCount ?? 0}패링</span>
           </div>
         </div>
       )}

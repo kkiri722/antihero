@@ -1,4 +1,4 @@
-export type RaidKey = 'W' | 'A' | 'S' | 'D' | 'SPACE'
+export type RaidKey = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT' | 'SPACE'
 
 export const QTE_WRONG_GRACE_SEC = 0.18
 
@@ -6,7 +6,7 @@ export function shouldIgnoreWrongQteKey(elapsedSec: number): boolean {
   return elapsedSec < QTE_WRONG_GRACE_SEC
 }
 
-const DIRECTION_KEYS: readonly RaidKey[] = ['W', 'A', 'S', 'D']
+const DIRECTION_KEYS: readonly RaidKey[] = ['UP', 'DOWN', 'LEFT', 'RIGHT']
 
 /**
  * Generates an MMO-style QTE key sequence (never 3 identical keys in a row,
@@ -14,7 +14,7 @@ const DIRECTION_KEYS: readonly RaidKey[] = ['W', 'A', 'S', 'D']
  */
 export function generateKeySequence(length: number, rng: () => number = Math.random): RaidKey[] {
   const safeLen = Math.max(2, Math.min(8, Math.round(length)))
-  const pool: readonly RaidKey[] = ['W', 'A', 'S', 'D', 'SPACE']
+  const pool: readonly RaidKey[] = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'SPACE']
   const out: RaidKey[] = []
   for (let i = 0; i < safeLen; i++) {
     let picked = pool[Math.floor(rng() * pool.length) % pool.length]

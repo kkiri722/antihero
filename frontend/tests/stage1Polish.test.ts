@@ -3,12 +3,9 @@ import test from 'node:test'
 import { getArenaTextureKeyForRoom, getEvictableArenaTextures } from '../src/game/arenaTextures.ts'
 import { isDevToolsEnabled } from '../src/game/devMode.ts'
 import {
-  TUTORIAL_COMPLETE_HOLD_SEC,
-  createInitialTutorialState,
-  isTutorialComplete,
-  markTutorialStep,
-  shouldShowTutorial,
-} from '../src/game/tutorialState.ts'
+  consumeControlsGuideForFloor,
+  createControlsGuideState,
+} from '../src/game/controlsGuideState.ts'
 
 test('isDevToolsEnabled allows dev builds and matching secret key only in prod', () => {
   assert.equal(isDevToolsEnabled('', true), true)
@@ -54,27 +51,32 @@ test('getEvictableArenaTextures evicts other floors while keeping active, prefet
   )
 })
 
-test('tutorialState tracks normal 4-step, solo 3-step, hold duration, and Room 2 auto-hide', () => {
-  const done = createInitialTutorialState(false, true)
-  assert.equal(shouldShowTutorial(done, 1, 0), false)
+test('controlsGuideState shows Act 1 once on floor 1 and Act 2 once on floor 7+ (including direct entry)', () => {
+  // Full run: Floor 1 -> repeat / Floors 2..6 -> Floor 7 -> repeat / Floors 8..12
+  let st = createControlsGuideState()
+  let res = consumeControlsGuideForFloor(st, 1)
+  assert.equal(res.act, 1)
+  st = res.nextState
 
-  let st = createInitialTutorialState(false, false)
-  assert.equal(shouldShowTutorial(st, 1, 0), true)
-  assert.equal(shouldShowTutorial(st, 2, 0), false)
-  st = markTutorialStep(st, 'moved', 0.5).state
-  st = markTutorialStep(st, 'fired', 1.0).state
-  st = markTutorialStep(st, 'dashed', 1.5).state
-  assert.equal(isTutorialComplete(st), false)
-  const fin = markTutorialStep(st, 'skilled', 2.0)
-  assert.equal(fin.justCompleted, true)
-  assert.equal(shouldShowTutorial(fin.state, 1, 2.0 + TUTORIAL_COMPLETE_HOLD_SEC - 0.1), true)
-  assert.equal(shouldShowTutorial(fin.state, 1, 2.0 + TUTORIAL_COMPLETE_HOLD_SEC + 0.1), false)
+  for (const floor of [1, 2, 3, 4, 5, 6]) {
+    res = consumeControlsGuideForFloor(st, floor)
+    assert.equal(res.act, null)
+    st = res.nextState
+  }
 
-  let solo = createInitialTutorialState(true, false)
-  assert.equal(solo.skilled, true)
-  solo = markTutorialStep(solo, 'moved', 0.5).state
-  solo = markTutorialStep(solo, 'fired', 1.0).state
-  const soloFin = markTutorialStep(solo, 'dashed', 1.2)
-  assert.equal(soloFin.justCompleted, true)
-  assert.equal(isTutorialComplete(soloFin.state), true)
+  res = consumeControlsGuideForFloor(st, 7)
+  assert.equal(res.act, 2)
+  st = res.nextState
+
+  for (const floor of [7, 8, 9, 10, 11, 12]) {
+    res = consumeControlsGuideForFloor(st, floor)
+    assert.equal(res.act, null)
+    st = res.nextState
+  }
+
+  // Direct Act 2 chapter entry starts fresh and still shows Act 2 guide once at Floor 7
+  const direct = consumeControlsGuideForFloor(createControlsGuideState(), 7)
+  assert.equal(direct.act, 2)
+  assert.equal(consumeControlsGuideForFloor(direct.nextState, 7).act, null)
+  assert.equal(consumeControlsGuideForFloor(direct.nextState, 8).act, null)
 })

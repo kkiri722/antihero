@@ -91,15 +91,6 @@ export interface RaidParryHudState {
   inWindow: boolean
 }
 
-export interface TutorialHudState {
-  moved: boolean
-  fired: boolean
-  skilled: boolean
-  dashed: boolean
-  isSolo: boolean
-  complete: boolean
-}
-
 export interface Act2HudState {
   echoName: string
   echoHex: string
@@ -143,7 +134,6 @@ export interface HudSnapshot {
   evolvedNotice: string | null
   raidQte?: RaidQteHudState | null
   raidParry?: RaidParryHudState | null
-  tutorial?: TutorialHudState | null
   act2?: Act2HudState | null
 }
 

@@ -9,7 +9,7 @@ import {
 } from '../src/game/raidMechanics.ts'
 
 test('generateKeySequence respects length, avoids triple repeats, and includes SPACE', () => {
-  const fixedRng = () => 0.05 // Always biases toward 'W'
+  const fixedRng = () => 0.05 // Always biases toward 'UP'
   const seq = generateKeySequence(6, fixedRng)
   assert.equal(seq.length, 6)
   assert.ok(seq.includes('SPACE'))
@@ -19,10 +19,10 @@ test('generateKeySequence respects length, avoids triple repeats, and includes S
 })
 
 test('stepKeySequence advances, flags wrong input, and completes cleanly', () => {
-  const keys = ['W', 'D', 'SPACE'] as const
-  assert.equal(stepKeySequence(keys, 0, 'W'), 'advance')
-  assert.equal(stepKeySequence(keys, 1, 'A'), 'wrong')
-  assert.equal(stepKeySequence(keys, 1, 'D'), 'advance')
+  const keys = ['UP', 'RIGHT', 'SPACE'] as const
+  assert.equal(stepKeySequence(keys, 0, 'UP'), 'advance')
+  assert.equal(stepKeySequence(keys, 1, 'LEFT'), 'wrong')
+  assert.equal(stepKeySequence(keys, 1, 'RIGHT'), 'advance')
   assert.equal(stepKeySequence(keys, 2, 'SPACE'), 'complete')
 })
 
