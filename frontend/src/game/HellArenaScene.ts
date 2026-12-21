@@ -29,6 +29,13 @@ import { ARENA, HERO_SPAWN, PILLAR_COLLIDER, WORLD_H, WORLD_W } from './floor1La
 import { FLOOR4_CENTER } from './floor4Layout'
 import { createFloorControllers, type FloorController } from './floors'
 import { DesktopInputAdapter } from './InputAdapter'
+import {
+  evaluateJustSpaceWindow,
+  generateKeySequence,
+  isShockwaveHittingHero,
+  stepKeySequence,
+  type RaidKey,
+} from './raidMechanics'
 import { playSound } from './sound'
 import { SoulDriftTracker } from './SoulDriftTracker'
 import {
@@ -182,7 +189,43 @@ export class HellArenaScene extends Phaser.Scene {
   private sysOrbitSprites: Phaser.GameObjects.Image[] = []
   private sysUltTimer = 0
   private sysUltPulseTick = 0
-  private sysUltAuraGfx!: Phaser.GameObjects.Graphics
+  private sysUltOuter?: Phaser.GameObjects.Image
+  private sysUltInner?: Phaser.GameObjects.Image
+  private sysUltCore?: Phaser.GameObjects.Image
+  private aimX = 1
+  private aimY = 0
+  private activeQte: {
+    title: string
+    keys: RaidKey[]
+    index: number
+    timeLeft: number
+    maxTime: number
+    wrongFlashTimer: number
+    onSuccess: () => void
+    onFail: () => void
+  } | null = null
+  private activeParry: {
+    title: string
+    boss: EnemyEntity
+    timeLeft: number
+    maxTime: number
+    windowSec: number
+    ringImg: Phaser.GameObjects.Image
+    bossRingImg: Phaser.GameObjects.Image
+    onSuccess: () => void
+    onFail: () => void
+  } | null = null
+  private shockwaves: {
+    sprite: Phaser.GameObjects.Image
+    x: number
+    y: number
+    radius: number
+    maxRadius: number
+    speed: number
+    dmg: number
+    hitHero: boolean
+  }[] = []
+  private qteKeyHandler?: (ev: KeyboardEvent) => void
   private bossWipeGfx!: Phaser.GameObjects.Graphics
   private bossWipeText!: Phaser.GameObjects.Text
   private bossBarrierCooldown = 0
@@ -288,7 +331,25 @@ export class HellArenaScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(44)
       .setVisible(false)
-    this.sysUltAuraGfx = this.add.graphics().setDepth(33)
+    this.sysUltOuter = this.add
+      .image(this.heroX, this.heroY - 26, 'fx-hex-seal')
+      .setDepth(13)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xf43f5e)
+      .setVisible(false)
+    this.sysUltInner = this.add
+      .image(this.heroX, this.heroY - 26, 'fx-ring-brush')
+      .setDepth(13)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xffd166)
+      .setVisible(false)
+    this.sysUltCore = this.add
+      .image(this.heroX, this.heroY - 26, 'fx-glow')
+      .setDepth(12)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xf87171)
+      .setScale(2.8)
+      .setVisible(false)
 
     this.fogRT = this.add.renderTexture(0, 0, FOG_W, FOG_H).setOrigin(0, 0).setScale(2).setDepth(42)
     this.fogBrush = this.make.image({ key: 'fx-fog-brush', add: false }).setOrigin(0.5)
@@ -338,7 +399,49 @@ export class HellArenaScene extends Phaser.Scene {
     }
 
     this.inputAdapter = new DesktopInputAdapter(this)
+    this.qteKeyHandler = (ev: KeyboardEvent) => {
+      if (ev.repeat || !this.activeQte || this.runEnded || this.roomPaused || this.floorIntroPaused) return
+      let key: RaidKey | null = null
+      if (ev.code === 'KeyW') key = 'W'
+      else if (ev.code === 'KeyA') key = 'A'
+      else if (ev.code === 'KeyS') key = 'S'
+      else if (ev.code === 'KeyD') key = 'D'
+      else if (ev.code === 'Space') key = 'SPACE'
+      if (!key) return
+      ev.preventDefault()
+      const q = this.activeQte
+      const result = stepKeySequence(q.keys, q.index, key)
+      if (result === 'advance') {
+        q.index += 1
+        playSound('moktak')
+        this.spawnRing(this.heroX, this.heroY - 26, 0x4ade80, 72)
+        this.emitHud()
+      } else if (result === 'complete') {
+        const done = q.onSuccess
+        this.activeQte = null
+        playSound('clear')
+        playSound('gong')
+        this.clearEnemyProjectiles()
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.14)
+        this.cameras.main.shake(220, 0.011)
+        this.spawnLightFlash(this.heroX, this.heroY - 26, 0xf5c542, 3.2, 380)
+        done()
+        this.emitHud()
+      } else {
+        q.timeLeft = Math.max(0.05, q.timeLeft - 0.4)
+        q.wrongFlashTimer = 0.22
+        playSound('hit')
+        this.cameras.main.shake(90, 0.006)
+        this.emitHud()
+      }
+    }
+    window.addEventListener('keydown', this.qteKeyHandler)
+
     const cleanup = () => {
+      if (this.qteKeyHandler) {
+        window.removeEventListener('keydown', this.qteKeyHandler)
+        this.qteKeyHandler = undefined
+      }
       this.clearEntities()
       for (const f of this.floors) f.destroy()
       this.inputAdapter?.destroy()
@@ -347,7 +450,9 @@ export class HellArenaScene extends Phaser.Scene {
       this.turretLinkGfx?.destroy()
       this.bossWipeGfx?.destroy()
       this.bossWipeText?.destroy()
-      this.sysUltAuraGfx?.destroy()
+      this.sysUltOuter?.destroy()
+      this.sysUltInner?.destroy()
+      this.sysUltCore?.destroy()
       this.bossVignetteGfx?.destroy()
       this.cameras.main?.resetFX()
       for (const m of this.embers) m.obj.destroy()
@@ -476,6 +581,8 @@ export class HellArenaScene extends Phaser.Scene {
       get heroX() { return self.heroX },
       get heroY() { return self.heroY },
       get prevHeroX() { return self.prevHeroX },
+      get aimX() { return self.aimX },
+      get aimY() { return self.aimY },
       get dashTimer() { return self.dashTimer },
       get runEnded() { return self.runEnded },
       get roomPaused() { return self.roomPaused },
@@ -563,6 +670,14 @@ export class HellArenaScene extends Phaser.Scene {
         self.evolvedNotice = msg
         self.evolvedTimer = durationSec
       },
+      get raidMechanicActive() {
+        return self.activeQte !== null || self.activeParry !== null
+      },
+      startKeySequenceGimmick: (opts) => self.startKeySequenceGimmick(opts),
+      startJustSpaceCounter: (opts) => self.startJustSpaceCounter(opts),
+      spawnShockwaveRing: (x, y, maxRadius, speed, dmg, tint) =>
+        self.spawnShockwaveRing(x, y, maxRadius, speed, dmg, tint),
+      clearEnemyProjectiles: () => self.clearEnemyProjectiles(),
     }
   }
 
@@ -699,6 +814,124 @@ export class HellArenaScene extends Phaser.Scene {
       ctx.fill()
       this.textures.addCanvas('fx-heal-orb', c)
     }
+    if (!this.textures.exists('fx-ring-brush')) {
+      const c = document.createElement('canvas')
+      c.width = 256
+      c.height = 256
+      const ctx = c.getContext('2d')!
+      // Soft ambient outer rim glow
+      const halo = ctx.createRadialGradient(128, 128, 72, 128, 128, 122)
+      halo.addColorStop(0, 'rgba(255,255,255,0)')
+      halo.addColorStop(0.55, 'rgba(255,255,255,0.28)')
+      halo.addColorStop(0.75, 'rgba(255,255,255,0.16)')
+      halo.addColorStop(1, 'rgba(255,255,255,0)')
+      ctx.fillStyle = halo
+      ctx.fillRect(0, 0, 256, 256)
+      // Multi-pass feathered calligraphic brush arcs (never flat vector stroke)
+      ctx.lineCap = 'round'
+      for (let pass = 0; pass < 3; pass++) {
+        const segs = 14
+        for (let s = 0; s < segs; s++) {
+          const a0 = (Math.PI * 2 * s) / segs + pass * 0.14
+          const a1 = a0 + (Math.PI * 2) / segs * (0.72 + (s % 3) * 0.11)
+          const r = 98 + (pass - 1) * 4 + Math.sin(s * 2.1 + pass) * 2.2
+          ctx.strokeStyle = pass === 1 ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.34)'
+          ctx.lineWidth = pass === 1 ? 5.5 + (s % 2) * 2 : 10
+          ctx.beginPath()
+          ctx.arc(128, 128, r, a0, a1)
+          ctx.stroke()
+        }
+      }
+      // Fine drifting energy flecks along rim
+      for (let k = 0; k < 20; k++) {
+        const a = (Math.PI * 2 * k) / 20 + 0.17
+        const rr = 96 + (k % 4) * 5
+        ctx.fillStyle = k % 2 === 0 ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.45)'
+        ctx.beginPath()
+        ctx.arc(128 + Math.cos(a) * rr, 128 + Math.sin(a) * rr, k % 3 === 0 ? 2.6 : 1.5, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      this.textures.addCanvas('fx-ring-brush', c)
+    }
+    if (!this.textures.exists('fx-vortex-soft')) {
+      const c = document.createElement('canvas')
+      c.width = 256
+      c.height = 256
+      const ctx = c.getContext('2d')!
+      // Deep feathered core + outer mist
+      const base = ctx.createRadialGradient(128, 128, 8, 128, 128, 124)
+      base.addColorStop(0, 'rgba(255,255,255,0.42)')
+      base.addColorStop(0.32, 'rgba(255,255,255,0.18)')
+      base.addColorStop(0.76, 'rgba(255,255,255,0.08)')
+      base.addColorStop(1, 'rgba(255,255,255,0)')
+      ctx.fillStyle = base
+      ctx.fillRect(0, 0, 256, 256)
+      // 3 feathered spiral energy arms
+      ctx.lineCap = 'round'
+      for (let arm = 0; arm < 3; arm++) {
+        const baseA = (Math.PI * 2 * arm) / 3
+        for (let step = 0; step < 36; step++) {
+          const t0 = step / 36
+          const t1 = (step + 1) / 36
+          const r0 = 14 + t0 * 96
+          const r1 = 14 + t1 * 96
+          const a0 = baseA + t0 * 3.1
+          const a1 = baseA + t1 * 3.1
+          const alpha = Math.sin(t0 * Math.PI) * 0.62
+          ctx.strokeStyle = `rgba(255,255,255,${alpha.toFixed(3)})`
+          ctx.lineWidth = 14 * (1 - t0 * 0.55)
+          ctx.beginPath()
+          ctx.moveTo(128 + Math.cos(a0) * r0, 128 + Math.sin(a0) * r0)
+          ctx.lineTo(128 + Math.cos(a1) * r1, 128 + Math.sin(a1) * r1)
+          ctx.stroke()
+        }
+      }
+      this.textures.addCanvas('fx-vortex-soft', c)
+    }
+    if (!this.textures.exists('fx-hex-seal')) {
+      const c = document.createElement('canvas')
+      c.width = 256
+      c.height = 256
+      const ctx = c.getContext('2d')!
+      const glow = ctx.createRadialGradient(128, 128, 60, 128, 128, 122)
+      glow.addColorStop(0, 'rgba(255,255,255,0)')
+      glow.addColorStop(0.55, 'rgba(255,255,255,0.22)')
+      glow.addColorStop(1, 'rgba(255,255,255,0)')
+      ctx.fillStyle = glow
+      ctx.fillRect(0, 0, 256, 256)
+      // Two rotated soft glowing hexagon seal layers + corner rune nodes
+      for (let layer = 0; layer < 2; layer++) {
+        const rot = layer === 0 ? 0 : Math.PI / 6
+        const rad = layer === 0 ? 104 : 88
+        ctx.strokeStyle = layer === 0 ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.26)'
+        ctx.lineWidth = layer === 0 ? 10 : 6
+        ctx.beginPath()
+        for (let k = 0; k < 6; k++) {
+          const a = rot + (Math.PI * 2 * k) / 6
+          const px = 128 + Math.cos(a) * rad
+          const py = 128 + Math.sin(a) * rad
+          if (k === 0) ctx.moveTo(px, py)
+          else ctx.lineTo(px, py)
+        }
+        ctx.closePath()
+        ctx.stroke()
+        ctx.strokeStyle = layer === 0 ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.68)'
+        ctx.lineWidth = layer === 0 ? 3.2 : 2.0
+        ctx.stroke()
+        if (layer === 0) {
+          for (let k = 0; k < 6; k++) {
+            const a = rot + (Math.PI * 2 * k) / 6
+            const px = 128 + Math.cos(a) * rad
+            const py = 128 + Math.sin(a) * rad
+            ctx.fillStyle = 'rgba(255,255,255,0.95)'
+            ctx.beginPath()
+            ctx.arc(px, py, 5, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        }
+      }
+      this.textures.addCanvas('fx-hex-seal', c)
+    }
   }
 
   private clearEntities(): void {
@@ -712,7 +945,9 @@ export class HellArenaScene extends Phaser.Scene {
     for (const sp of this.sysOrbitSprites) sp.destroy()
     this.sysOrbitSprites = []
     this.sysUltTimer = 0
-    this.sysUltAuraGfx?.clear()
+    this.sysUltOuter?.setVisible(false)
+    this.sysUltInner?.setVisible(false)
+    this.sysUltCore?.setVisible(false)
     this.bossWipe = null
     this.bossBarrierCooldown = 0
     this.floorIntroPaused = false
@@ -745,6 +980,7 @@ export class HellArenaScene extends Phaser.Scene {
     for (const z of this.zones) {
       z.g.destroy()
       z.decal?.destroy()
+      z.vortex?.destroy()
       z.label?.destroy()
     }
     this.zones = []
@@ -752,8 +988,17 @@ export class HellArenaScene extends Phaser.Scene {
       t.sprite.destroy()
       t.shadow.destroy()
       t.glow.destroy()
+      t.ring?.destroy()
     }
     this.turrets = []
+    this.activeQte = null
+    if (this.activeParry) {
+      this.activeParry.ringImg.destroy()
+      this.activeParry.bossRingImg.destroy()
+      this.activeParry = null
+    }
+    for (const sw of this.shockwaves) sw.sprite.destroy()
+    this.shockwaves = []
     this.soulIsolated = false
     for (const f of this.floors) f.clear()
     this.turretLinkGfx?.clear()
@@ -1151,7 +1396,7 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   update(_time: number, rawDelta: number): void {
-    const dt = Math.min(0.05, rawDelta / 1000)
+    let dt = Math.min(0.05, rawDelta / 1000)
 
     const nowSec = _time * 0.001
 
@@ -1207,6 +1452,24 @@ export class HellArenaScene extends Phaser.Scene {
     }
 
     this.roomElapsed += dt
+    // Update MMO raid gimmicks (QTE key sequence / Just-Space counter / Earthquake shockwave rings)
+    if (this.activeQte) {
+      this.activeQte.timeLeft -= dt
+      this.activeQte.wrongFlashTimer = Math.max(0, this.activeQte.wrongFlashTimer - dt)
+      if (this.activeQte.timeLeft <= 0) {
+        const fail = this.activeQte.onFail
+        this.activeQte = null
+        playSound('gong')
+        this.cameras.main.shake(260, 0.014)
+        fail()
+      }
+      this.emitHud()
+      // Bullet-time while typing QTE so players never die unfairly off-screen
+      dt *= 0.2
+    }
+
+    this.updateShockwaves(dt)
+
     this.iFrameTimer = Math.max(0, this.iFrameTimer - dt)
     this.dashCd = Math.max(0, this.dashCd - dt)
     this.fireCd = Math.max(0, this.fireCd - dt)
@@ -1227,7 +1490,63 @@ export class HellArenaScene extends Phaser.Scene {
 
     const inp = this.inputAdapter.poll(this.heroX, this.heroY)
 
+    // Just-Space counter parry intercepts SPACE before normal dash
+    if (this.activeParry) {
+      const parry = this.activeParry
+      parry.timeLeft -= dt
+      const prog = 1 - Math.max(0, parry.timeLeft / parry.maxTime)
+      const inWindow = parry.timeLeft <= parry.windowSec && parry.timeLeft > 0
+      const heroRingScale = Math.max(0.28, (1 - prog * 0.72) * 1.15)
+      parry.ringImg
+        .setPosition(this.heroX, this.heroY - 22)
+        .setScale(heroRingScale, heroRingScale * 0.74)
+        .setTint(inWindow ? 0xfde047 : 0x38bdf8)
+        .setAlpha(inWindow ? 0.96 : 0.65)
+      parry.bossRingImg
+        .setPosition(parry.boss.x, parry.boss.y - 54)
+        .setScale(0.9 + Math.sin(prog * Math.PI) * 0.45, (0.9 + Math.sin(prog * Math.PI) * 0.45) * 0.74)
+        .setTint(inWindow ? 0xfde047 : 0x22d3ee)
+        .setAlpha(inWindow ? 0.95 : 0.62)
+
+      if (parry.boss.hp <= 0) {
+        parry.ringImg.destroy()
+        parry.bossRingImg.destroy()
+        this.activeParry = null
+      } else if (inp.dashPressed) {
+        const res = evaluateJustSpaceWindow(parry.timeLeft, parry.windowSec)
+        parry.ringImg.destroy()
+        parry.bossRingImg.destroy()
+        this.activeParry = null
+        if (res === 'perfect') {
+          playSound('clear')
+          playSound('gong')
+          this.clearEnemyProjectiles()
+          this.iFrameTimer = Math.max(this.iFrameTimer, 0.75)
+          this.hitstopTimer = Math.max(this.hitstopTimer, 0.14)
+          this.cameras.main.shake(220, 0.012)
+          this.spawnLightFlash(this.heroX, this.heroY - 26, 0xfde047, 3.0, 320)
+          this.spawnRing(parry.boss.x, parry.boss.y - 54, 0xfde047, 220)
+          parry.onSuccess()
+        } else {
+          playSound('hit')
+          this.cameras.main.shake(180, 0.01)
+          parry.onFail()
+        }
+        this.emitHud()
+      } else if (parry.timeLeft <= 0) {
+        parry.ringImg.destroy()
+        parry.bossRingImg.destroy()
+        this.activeParry = null
+        playSound('hit')
+        this.cameras.main.shake(220, 0.012)
+        parry.onFail()
+        this.emitHud()
+      }
+    }
+
     // Slow check
+    this.aimX = inp.aimX
+    this.aimY = inp.aimY
     let slowFactor = 1.0
     for (const z of this.zones) {
       if (z.kind === 'slow') {
@@ -1239,8 +1558,8 @@ export class HellArenaScene extends Phaser.Scene {
       }
     }
 
-    // Dash
-    if (inp.dashPressed && this.dashCd <= 0 && this.dashTimer <= 0) {
+    // Dash (suppressed during QTE or active parry prompt)
+    if (!this.activeQte && !this.activeParry && inp.dashPressed && this.dashCd <= 0 && this.dashTimer <= 0) {
       playSound('dash')
       this.dashTimer = 0.18
       this.iFrameTimer = Math.max(this.iFrameTimer, 0.22)
@@ -1521,34 +1840,31 @@ export class HellArenaScene extends Phaser.Scene {
 
     // System Ultimate (커널 강제종료): 3.5s rotating hex fortress + 2.5x reflect + 0.45s 8-way radial siege barrage
     if (this.sysUltTimer > 0) {
-      this.sysUltAuraGfx.clear()
       this.sysUltAuraDrawn = true
       this.sysUltTimer -= dt
       this.sysUltPulseTick -= dt
       this.iFrameTimer = Math.max(this.iFrameTimer, 0.15)
       const now = this.time.now * 0.001
-      const pulse = 0.86 + Math.sin(now * 16) * 0.14
+      const pulse = 0.88 + Math.sin(now * 14) * 0.12
       const hx = this.heroX
-      const hy = this.heroY - 26
-      // Soft crimson fortress fill
-      this.sysUltAuraGfx.fillStyle(0xf87171, 0.08 * pulse)
-      this.sysUltAuraGfx.fillCircle(hx, hy, 152)
-      // Rotating outer hexagon firewall frame
-      const rot = now * 1.4
-      this.sysUltAuraGfx.lineStyle(4, 0xf87171, 0.85 * pulse)
-      this.sysUltAuraGfx.beginPath()
-      for (let k = 0; k < 6; k++) {
-        const a = rot + (Math.PI * 2 * k) / 6
-        const px = hx + Math.cos(a) * 158
-        const py = hy + Math.sin(a) * 126
-        if (k === 0) this.sysUltAuraGfx.moveTo(px, py)
-        else this.sysUltAuraGfx.lineTo(px, py)
-      }
-      this.sysUltAuraGfx.closePath()
-      this.sysUltAuraGfx.strokePath()
-      // Counter-rotating inner shock ring
-      this.sysUltAuraGfx.lineStyle(2.5, 0xffd166, 0.55 * pulse)
-      this.sysUltAuraGfx.strokeCircle(hx, hy, 108)
+      const hy = this.heroY - 20
+      this.sysUltOuter
+        ?.setVisible(true)
+        .setPosition(hx, hy)
+        .setScale(1.28 * pulse, 1.28 * 0.74 * pulse)
+        .setRotation(now * 1.15)
+        .setAlpha(0.76 * pulse)
+      this.sysUltInner
+        ?.setVisible(true)
+        .setPosition(hx, hy)
+        .setScale(0.92 * pulse, 0.92 * 0.74 * pulse)
+        .setRotation(-now * 1.8)
+        .setAlpha(0.58 * pulse)
+      this.sysUltCore
+        ?.setVisible(true)
+        .setPosition(hx, hy)
+        .setScale(2.85 * pulse, 2.15 * pulse)
+        .setAlpha(0.18 * pulse)
 
       if (this.sysUltPulseTick <= 0) {
         this.sysUltPulseTick = 0.45
@@ -1596,7 +1912,9 @@ export class HellArenaScene extends Phaser.Scene {
         }
       }
     } else if (this.sysUltAuraDrawn) {
-      this.sysUltAuraGfx.clear()
+      this.sysUltOuter?.setVisible(false)
+      this.sysUltInner?.setVisible(false)
+      this.sysUltCore?.setVisible(false)
       this.sysUltAuraDrawn = false
     }
 
@@ -1627,7 +1945,7 @@ export class HellArenaScene extends Phaser.Scene {
     this.prevHeroX = this.heroX
 
     // Check room clear (only when no active enemies, portals, or queued waves remain)
-    const activeHostiles = this.enemies.filter((e) => e.kind !== 'stake' && e.kind !== 'cage')
+    const activeHostiles = this.enemies.filter((e) => e.kind !== 'stake' && e.kind !== 'cage' && e.kind !== 'brazierCore')
     if (
       activeHostiles.length === 0 &&
       this.pendingPortalCount === 0 &&
@@ -1657,12 +1975,17 @@ export class HellArenaScene extends Phaser.Scene {
           }
         })
       } else if (this.currentRoom >= TOTAL_ROOMS) {
-        if (!this.bossRewardClaimed && this.cfg.profile.mode !== 'solo') {
-          this.roomPaused = true
-          this.bus.emit('brandChoices', this.tracker.rollChoices(true, this.mainAxis, this.currentRoom, this.hasLightHoming))
-        } else {
-          this.finishRun(true)
-        }
+        // Act 1 Finale cleared — trigger brief victory beat then launch Act 2 transition cutscene directly
+        this.roomPaused = true
+        this.evolvedNotice = '심판석 파기 완료… 그러나 포맷 영장이 집행된다!'
+        this.evolvedTimer = 1.6
+        this.emitHud()
+        this.roomAdvanceTimer = this.time.delayedCall(900, () => {
+          this.roomAdvanceTimer = null
+          if (!this.runEnded) {
+            this.finishRun(true)
+          }
+        })
       } else if (this.cfg.profile.mode === 'solo') {
         this.roomPaused = true
         this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 25)
@@ -2002,6 +2325,7 @@ export class HellArenaScene extends Phaser.Scene {
         old.sprite.destroy()
         old.shadow.destroy()
         old.glow.destroy()
+        old.ring?.destroy()
       }
       const tx = Phaser.Math.Clamp(this.heroX + aimX * 78, ARENA.minX + 35, ARENA.maxX - 35)
       const ty = Phaser.Math.Clamp(this.heroY + aimY * 54, ARENA.minY + 35, ARENA.maxY - 25)
@@ -2022,11 +2346,19 @@ export class HellArenaScene extends Phaser.Scene {
         .image(gx, gy, 'tex-decal-leak')
         .setDepth(8)
         .setDisplaySize(w * 1.1, h * 1.12)
+        .setTint(0x166534)
+        .setAlpha(0.78)
+      const vortex = this.add
+        .image(gx, gy, 'fx-vortex-soft')
+        .setDepth(9)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDisplaySize(w * 1.05, h * 1.05)
         .setTint(0x4ade80)
-        .setAlpha(0.72)
+        .setAlpha(0.62)
       this.zones.push({
         g,
         decal,
+        vortex,
         x: gx,
         y: gy,
         w,
@@ -2261,11 +2593,19 @@ export class HellArenaScene extends Phaser.Scene {
         .image(gx, gy, 'tex-decal-leak')
         .setDepth(8)
         .setDisplaySize(510, 360)
+        .setTint(0x166534)
+        .setAlpha(0.84)
+      const vortex = this.add
+        .image(gx, gy, 'fx-vortex-soft')
+        .setDepth(9)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDisplaySize(490, 355)
         .setTint(0x4ade80)
-        .setAlpha(0.82)
+        .setAlpha(0.74)
       this.zones.push({
         g,
         decal,
+        vortex,
         x: gx,
         y: gy,
         w: 460,
@@ -2387,14 +2727,23 @@ export class HellArenaScene extends Phaser.Scene {
         t.sprite.destroy()
         t.shadow.destroy()
         t.glow.destroy()
+        t.ring?.destroy()
         this.turrets.splice(i, 1)
         continue
       }
-      // Duo BE+SYS: turret firewall ring destroys enemy orbs within 95px
+      // Duo BE+SYS: turret firewall ring destroys enemy orbs within 95px (soft feathered brush ring)
       if (hasBeSys) {
-        const ringAlpha = 0.25 + Math.sin(this.time.now * 0.01 + i) * 0.08
-        this.turretLinkGfx.lineStyle(2, 0xfb923c, ringAlpha)
-        this.turretLinkGfx.strokeCircle(t.x, t.y - 26, 95)
+        if (!t.ring) {
+          t.ring = this.add
+            .image(t.x, t.y - 14, 'fx-ring-brush')
+            .setDepth(11)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setTint(0xfb923c)
+            .setScale(0.78, 0.56)
+            .setAlpha(0.32)
+        }
+        const ringAlpha = 0.28 + Math.sin(this.time.now * 0.008 + i) * 0.1
+        t.ring.setPosition(t.x, t.y - 14).setAlpha(ringAlpha).setRotation(this.time.now * 0.0008 + i)
         for (let pi = this.projectiles.length - 1; pi >= 0; pi--) {
           const p = this.projectiles[pi]
           if (p.fromEnemy && Math.hypot(p.x - t.x, p.y - (t.y - 26)) <= 95) {
@@ -2402,6 +2751,9 @@ export class HellArenaScene extends Phaser.Scene {
             this.removeProjAt(pi)
           }
         }
+      } else if (t.ring) {
+        t.ring.destroy()
+        t.ring = undefined
       }
       if (t.fireCd <= 0 && this.enemies.length > 0) {
         const nearest = this.findNearestEnemy(t.x, t.y - 32, 600)
@@ -2466,20 +2818,20 @@ export class HellArenaScene extends Phaser.Scene {
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i]
       if (z.kind === 'slow') {
-        // Gentle organic ink ripple instead of static gray oval
-        z.g.clear()
-        const wave = 0.94 + Math.sin(this.time.now * 0.0028 + z.x) * 0.05
-        z.g.lineStyle(2, 0x5c6656, 0.28)
-        z.g.strokeEllipse(z.x, z.y, z.w * wave, z.h * wave)
+        // Keep organic ink decal cleanly without a flat vector oval border
         continue
       }
       z.life -= dt
       if (z.kind === 'sinkhole') {
         z.g.clear()
-        const pulse = 0.65 + Math.sin(this.time.now * 0.012) * 0.2
-        z.g.lineStyle(z.isUlt ? 4.5 : 3, 0x4ade80, z.isUlt ? 0.85 : 0.72)
-        z.g.strokeEllipse(z.x, z.y, z.w * pulse, z.h * pulse)
-        if (z.decal) z.decal.rotation += dt * (z.isUlt ? 2.1 : 1.4)
+        const pulse = 0.94 + Math.sin(this.time.now * 0.008) * 0.08
+        if (z.decal) z.decal.rotation += dt * (z.isUlt ? 1.4 : 0.9)
+        if (z.vortex) {
+          z.vortex.rotation -= dt * (z.isUlt ? 2.8 : 2.1)
+          const lifeFade = Math.min(1, z.life / 0.45)
+          z.vortex.setDisplaySize(z.w * 1.08 * pulse, z.h * 1.08 * pulse)
+          z.vortex.setAlpha((z.isUlt ? 0.78 : 0.62) * lifeFade)
+        }
         z.tickTimer = (z.tickTimer ?? 0) - dt
         const pullRadius = z.isUlt ? z.w * 0.9 : z.w * 0.72
         const trapped: EnemyEntity[] = []
@@ -2523,6 +2875,7 @@ export class HellArenaScene extends Phaser.Scene {
           }
           z.g.destroy()
           z.decal?.destroy()
+          z.vortex?.destroy()
           this.zones.splice(i, 1)
         }
       } else if (z.kind === 'seal') {
@@ -2817,8 +3170,8 @@ export class HellArenaScene extends Phaser.Scene {
     onDetonate: () => void
   ): void {
     if (this.bossWipe) return
-    const maxTimer = kind === 'f2_404_pulse' ? 2.3 : 2.5
-    const dmg = kind === 'f2_404_pulse' ? 32 : 36
+    const maxTimer = kind === 'f2_404_pulse' ? 2.3 : kind === 'f4_mirror_flash' ? 2.6 : 2.5
+    const dmg = kind === 'f2_404_pulse' ? 32 : kind === 'f4_mirror_flash' ? 40 : 36
     this.tweens.add({
       targets: boss,
       x: WORLD_W / 2,
@@ -2830,10 +3183,17 @@ export class HellArenaScene extends Phaser.Scene {
     this.bossBanner =
       kind === 'f2_404_pulse'
         ? '⚠️ 404 단절 대파동! 기둥 뒤 초록 안전지대로 숨어라!'
-        : '⚠️ 백지 소멸 광선(無)! 온전한 붓꽂이 석주 뒤로 숨어라! (부서진 석주 불가)'
+        : kind === 'f4_mirror_flash'
+          ? '⚠️ 천면 섬광 파동! 공전하는 거울 기둥 뒤로 숨어라!'
+          : '⚠️ 백지 소멸 광선(無)! 온전한 붓꽂이 석주 뒤로 숨어라! (부서진 석주 불가)'
     this.bossBannerTimer = maxTimer
     playSound('gong')
-    this.spawnRing(boss.x, boss.y - 45, kind === 'f2_404_pulse' ? 0xf43f5e : 0xe5e0d5, 220)
+    this.spawnRing(
+      boss.x,
+      boss.y - 45,
+      kind === 'f2_404_pulse' ? 0xf43f5e : kind === 'f4_mirror_flash' ? 0x22d3ee : 0xe5e0d5,
+      220
+    )
   }
 
   private updateBossWipe(dt: number): void {
@@ -2858,7 +3218,7 @@ export class HellArenaScene extends Phaser.Scene {
     wipe.timer -= dt
     const prog = 1 - Math.max(0, wipe.timer / wipe.maxTimer)
     const pulse = 0.72 + Math.sin(this.time.now * 0.025) * 0.25
-    const ringColor = wipe.kind === 'f2_404_pulse' ? 0xe63946 : 0xd4d0c8
+    const ringColor = wipe.kind === 'f2_404_pulse' ? 0xe63946 : wipe.kind === 'f4_mirror_flash' ? 0x22d3ee : 0xd4d0c8
 
     // Expanding map-wide wave telegraph + shrinking charge ring around boss
     this.bossWipeGfx.lineStyle(5, ringColor, 0.35 + prog * 0.45)
@@ -2907,7 +3267,13 @@ export class HellArenaScene extends Phaser.Scene {
       playSound('gong')
       this.cameras.main.shake(260, 0.014)
       this.spawnRing(boss.x, boss.y - 40, 0xe63946, 980)
-      this.spawnLightFlash(boss.x, boss.y - 40, wipe.kind === 'f2_404_pulse' ? 0xf43f5e : 0xe5e0d5, 5.5, 420)
+      this.spawnLightFlash(
+        boss.x,
+        boss.y - 40,
+        wipe.kind === 'f2_404_pulse' ? 0xf43f5e : wipe.kind === 'f4_mirror_flash' ? 0x22d3ee : 0xe5e0d5,
+        5.5,
+        420
+      )
 
       const safe = isBlockedByPillar(boss.x, boss.y, this.heroX, this.heroY, this.pillars)
       const popLabel = (text: string, color: string) => {
@@ -2992,11 +3358,11 @@ export class HellArenaScene extends Phaser.Scene {
       const spec = ENEMY_SPAWN_SPECS[e.kind]
       const bob = spec.isFloating
         ? Math.sin(this.time.now * 0.008 + e.bobOffset) * 9
-        : e.kind === 'stake' || e.kind === 'cage'
+        : e.kind === 'stake' || e.kind === 'cage' || e.kind === 'brazierCore'
           ? 0
           : Math.abs(Math.sin(this.time.now * 0.006 + e.bobOffset)) * -4
       e.sprite.setPosition(e.x, e.y + bob)
-      if (e.kind !== 'stake' && e.kind !== 'cage') {
+      if (e.kind !== 'stake' && e.kind !== 'cage' && e.kind !== 'brazierCore') {
         e.sprite.setFlipX(
           (e.kind === 'bat' && (e.batPhase === 'windup' || e.batPhase === 'lunge')) ||
             (e.kind === 'echo' && (e.echoPhase === 'windup' || e.echoPhase === 'lunge'))
@@ -3016,7 +3382,7 @@ export class HellArenaScene extends Phaser.Scene {
         e.eyeGlow.setScale(0.65).setAlpha(0.9)
       } else if (isBossKind(e.kind) && e.isRage) {
         e.eyeGlow.setScale(1.32).setAlpha(0.95)
-      } else if (e.kind === 'cage') {
+      } else if (e.kind === 'cage' || e.kind === 'brazierCore') {
         e.eyeGlow.setScale(spec.eyeScale).setAlpha(0.62 + Math.sin(this.time.now * 0.008) * 0.18)
       } else {
         e.eyeGlow.setScale(spec.eyeScale).setAlpha(this.isExplored(e.x, e.y) ? 0.12 : pulse)
@@ -3184,9 +3550,16 @@ export class HellArenaScene extends Phaser.Scene {
           .image(this.heroX, this.heroY, 'tex-decal-leak')
           .setDepth(8)
           .setDisplaySize(220, 155)
+          .setTint(0x166534)
+          .setAlpha(0.76)
+        const vortex = this.add
+          .image(this.heroX, this.heroY, 'fx-vortex-soft')
+          .setDepth(9)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setDisplaySize(210, 150)
           .setTint(0x4ade80)
-          .setAlpha(0.7)
-        this.zones.push({ g, decal, x: this.heroX, y: this.heroY, w: 210, h: 145, kind: 'sinkhole', life: 2.0, maxLife: 2.0, tickTimer: 0 })
+          .setAlpha(0.6)
+        this.zones.push({ g, decal, vortex, x: this.heroX, y: this.heroY, w: 210, h: 145, kind: 'sinkhole', life: 2.0, maxLife: 2.0, tickTimer: 0 })
         this.spawnRing(this.heroX, this.heroY - 20, 0x4ade80, 115)
       }
       return
@@ -3262,16 +3635,25 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   private spawnRing(x: number, y: number, tint: number, radius: number): void {
-    const g = this.add.graphics().setDepth(33)
-    g.lineStyle(4, tint, 0.85)
-    g.strokeCircle(x, y, 16)
+    const startScale = Math.max(0.14, (radius * 0.28) / 110)
+    const endScale = Math.max(0.32, (radius * 1.06) / 110)
+    const ring = this.add
+      .image(x, y, 'fx-ring-brush')
+      .setDepth(33)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(tint)
+      .setScale(startScale, startScale * 0.74)
+      .setRotation(Math.random() * Math.PI * 2)
+      .setAlpha(0.88)
     this.tweens.add({
-      targets: g,
+      targets: ring,
       alpha: 0,
-      scaleX: radius / 16,
-      scaleY: radius / 16,
-      duration: 280,
-      onComplete: () => g.destroy(),
+      scaleX: endScale,
+      scaleY: endScale * 0.74,
+      rotation: ring.rotation + 0.35,
+      duration: 300,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy(),
     })
   }
 
@@ -3307,11 +3689,123 @@ export class HellArenaScene extends Phaser.Scene {
     this.bus.emit('runEnd', verdict)
   }
 
+  private startKeySequenceGimmick(opts: {
+    title: string
+    length: number
+    durationSec: number
+    onSuccess: () => void
+    onFail: () => void
+  }): void {
+    if (this.activeQte || this.activeParry) return
+    const keys = generateKeySequence(opts.length)
+    this.activeQte = {
+      title: opts.title,
+      keys,
+      index: 0,
+      timeLeft: opts.durationSec,
+      maxTime: opts.durationSec,
+      wrongFlashTimer: 0,
+      onSuccess: opts.onSuccess,
+      onFail: opts.onFail,
+    }
+    playSound('gong')
+    this.emitHud()
+  }
+
+  private startJustSpaceCounter(opts: {
+    title: string
+    boss: EnemyEntity
+    durationSec: number
+    windowSec: number
+    onSuccess: () => void
+    onFail: () => void
+  }): void {
+    if (this.activeQte || this.activeParry) return
+    const ringImg = this.add
+      .image(this.heroX, this.heroY - 22, 'fx-ring-brush')
+      .setDepth(35)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0x38bdf8)
+      .setAlpha(0.75)
+    const bossRingImg = this.add
+      .image(opts.boss.x, opts.boss.y - 54, 'fx-ring-brush')
+      .setDepth(35)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0x22d3ee)
+      .setAlpha(0.75)
+    this.activeParry = {
+      title: opts.title,
+      boss: opts.boss,
+      timeLeft: opts.durationSec,
+      maxTime: opts.durationSec,
+      windowSec: opts.windowSec,
+      ringImg,
+      bossRingImg,
+      onSuccess: opts.onSuccess,
+      onFail: opts.onFail,
+    }
+    playSound('moktak')
+    this.emitHud()
+  }
+
+  private spawnShockwaveRing(x: number, y: number, maxRadius: number, speed: number, dmg: number, tint: number): void {
+    const sprite = this.add
+      .image(x, y, 'fx-ring-brush')
+      .setDepth(14)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(tint)
+      .setScale(0.25, 0.25 * 0.74)
+      .setAlpha(0.92)
+    this.shockwaves.push({
+      sprite,
+      x,
+      y,
+      radius: 24,
+      maxRadius,
+      speed,
+      dmg,
+      hitHero: false,
+    })
+  }
+
+  private updateShockwaves(dt: number): void {
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i]
+      const prev = sw.radius
+      sw.radius += sw.speed * dt
+      const scale = sw.radius / 104
+      const fade = Math.max(0, 1 - sw.radius / sw.maxRadius)
+      sw.sprite.setScale(scale, scale * 0.74).setAlpha(Math.min(0.92, fade * 1.45)).setRotation(sw.radius * 0.002)
+
+      if (!sw.hitHero && this.dashTimer <= 0 && this.iFrameTimer <= 0) {
+        const heroDist = Math.hypot((this.heroX - sw.x), (this.heroY - sw.y) / 0.74)
+        if (isShockwaveHittingHero(heroDist, prev, sw.radius, 22)) {
+          sw.hitHero = true
+          this.damageHero(sw.dmg)
+        }
+      }
+      if (sw.radius >= sw.maxRadius) {
+        sw.sprite.destroy()
+        this.shockwaves.splice(i, 1)
+      }
+    }
+  }
+
+  private clearEnemyProjectiles(): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      if (this.projectiles[i].fromEnemy) {
+        const p = this.projectiles[i]
+        this.spawnRing(p.x, p.y, 0xfde047, 22)
+        this.removeProjAt(i)
+      }
+    }
+  }
+
   private emitHud(): void {
     const boss = this.enemies.find((e) => isBossKind(e.kind))
     const roomLabel = ALL_FLOOR_ROOMS[this.currentRoom - 1]?.label ?? ALL_FLOOR_ROOMS[0].label
     const queuedCount = this.pendingWaves.reduce((sum, w) => sum + w.spawns.length, 0)
-    const activeHostiles = this.enemies.filter((e) => e.kind !== 'stake' && e.kind !== 'cage').length
+    const activeHostiles = this.enemies.filter((e) => e.kind !== 'stake' && e.kind !== 'cage' && e.kind !== 'brazierCore').length
     const bossMeta = boss ? this.enemyOwnerMap.get(boss.kind)?.getBossMeta?.(boss, this.host) ?? null : null
     const bossName = bossMeta?.name ?? null
     const bossInvulnerable = bossMeta?.invulnerable ?? false
@@ -3342,6 +3836,23 @@ export class HellArenaScene extends Phaser.Scene {
       commitBubble: this.commitBubble,
       shieldFileBubble: this.shieldFileBubble,
       evolvedNotice: this.evolvedNotice,
+      raidQte: this.activeQte
+        ? {
+            title: this.activeQte.title,
+            keys: this.activeQte.keys,
+            index: this.activeQte.index,
+            timeLeft: Math.max(0, this.activeQte.timeLeft),
+            maxTime: this.activeQte.maxTime,
+            wrongFlash: this.activeQte.wrongFlashTimer > 0,
+          }
+        : null,
+      raidParry: this.activeParry
+        ? {
+            title: this.activeParry.title,
+            progress: Math.max(0, Math.min(1, 1 - this.activeParry.timeLeft / this.activeParry.maxTime)),
+            inWindow: this.activeParry.timeLeft <= this.activeParry.windowSec && this.activeParry.timeLeft > 0,
+          }
+        : null,
     })
   }
 }

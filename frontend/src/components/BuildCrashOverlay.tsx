@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-type FloorNum = 1 | 2 | 3 | 4 | 5
+type FloorNum = 1 | 2 | 3 | 4 | 5 | 6
 
 interface BuildCrashOverlayProps {
   floor: FloorNum
@@ -117,6 +117,23 @@ function getFloorSpec(floor: FloorNum, owner: string, repo: string, commit: stri
         { tag: 'WARN', title: 'SilentEchoException: footsteps = 0', body: 'watch cyan telegraph at lantern edge', variant: 'warn' },
         { tag: '$ stderr', title: 'JailerMace.slam(): lantern dimmed', body: 'at SolitaryCell.enforce (floor5.ts:500)', variant: 'terminal' },
         { tag: 'FATAL', title: `NamelessWarden.lock("${owner}/${repo}")`, body: '고독판관 열쇠꾸러미 포착 → 제5층 독방지옥 봉쇄', variant: 'fatal' },
+      ]),
+    }
+  }
+  if (floor === 6) {
+    return {
+      accent: '#f5c542',
+      brushTitle: '제6층 가짜 극락 · 염라전',
+      brushQuote: '지우는 게 성불이 아니다',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'ERR_FORMAT_WARRANT', body: `sudo rm -rf /${owner}/${repo} queued`, variant: 'fatal' },
+        { tag: 'WARN', title: 'WARN: PURIFICATION_BEAM', body: 'rotating golden laser — take cover behind pillars', variant: 'warn' },
+        { tag: '$ stderr', title: 'Eopgyeongdae.mirror():', body: 'replaying judges 1F → 5F signatures...', variant: 'terminal' },
+        { tag: 'FATAL', title: 'HELLFIRE_BRAZIER_OVERLOAD', body: 'destroy the red-linked brazier to cancel rm -rf!', variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 최종조]', body: '판결: "미련을 포맷하면 편해진다."', variant: 'court' },
+        { tag: 'WARN', title: 'WARN: FORMAT_SENTENCE', body: 'outer lanes safe during central seal stamp', variant: 'warn' },
+        { tag: '$ stderr', title: 'GeumgangGC.smash():', body: 'heavy armor unit blocking knockback', variant: 'terminal' },
+        { tag: 'FATAL', title: `KingYeomra.judge("${owner}/${repo}")`, body: '제6층 염라전 봉쇄 → 제1막 최종 결전 개시', variant: 'fatal' },
       ]),
     }
   }

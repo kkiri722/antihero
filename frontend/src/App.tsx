@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Act2TransitionCutscene } from './components/Act2TransitionCutscene'
 import { BuildCrashOverlay } from './components/BuildCrashOverlay'
 import { GameHudOverlay } from './components/GameHudOverlay'
 import { IntroCutscene } from './components/IntroCutscene'
@@ -25,11 +26,12 @@ import {
 import { buildStyleProfile } from './game/stylePresets'
 import type { BrandChoice, HudSnapshot, RepoSoulProfile, RunConfig, RunVerdict, SoulAxis } from './game/types'
 
-type Screen = 'title' | 'briefing' | 'cutscene' | 'playing' | 'verdict'
+type Screen = 'title' | 'briefing' | 'cutscene' | 'act2cutscene' | 'playing' | 'verdict'
 
 const LAST_URL_KEY = 'ah_v3_last_repo'
 const META_SAVE_KEY = 'ah_v3_awakened_repos'
 const INTRO_SEEN_KEY = 'ah_v3_intro_seen'
+const ACT2_UNLOCKED_KEY = 'antihero_act2_unlocked'
 
 function hasSeenIntro(): boolean {
   try {
@@ -94,7 +96,7 @@ function App() {
   const [invertTraits, setInvertTraits] = useState(false)
   const [hud, setHud] = useState<HudSnapshot | null>(null)
   const [brandChoices, setBrandChoices] = useState<BrandChoice[] | null>(null)
-  const [crashFloor, setCrashFloor] = useState<1 | 2 | 3 | 4 | 5 | null>(null)
+  const [crashFloor, setCrashFloor] = useState<1 | 2 | 3 | 4 | 5 | 6 | null>(null)
   const [startRoom, setStartRoom] = useState<number>(1)
   const [verdict, setVerdict] = useState<RunVerdict | null>(null)
   const [prevRepoRecord, setPrevRepoRecord] = useState<SavedRepoEntry | null>(null)
@@ -126,7 +128,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    setBgmSuspended(screen === 'cutscene')
+    setBgmSuspended(screen === 'cutscene' || screen === 'act2cutscene')
     return () => setBgmSuspended(false)
   }, [screen])
 
@@ -291,7 +293,16 @@ function App() {
       setBrandChoices(null)
       setCrashFloor(null)
       setVerdict(res)
-      setScreen('verdict')
+      if (res.cleared && res.totalRooms >= 17 && res.reachedRoom >= res.totalRooms) {
+        try {
+          window.localStorage.setItem(ACT2_UNLOCKED_KEY, 'true')
+        } catch {
+          // Ignore storage restrictions
+        }
+        setScreen('act2cutscene')
+      } else {
+        setScreen('verdict')
+      }
     })
 
     const game = new Phaser.Game(createPhaserConfig(container, [scene]))
@@ -384,6 +395,16 @@ function App() {
           />
         )}
       </div>
+    )
+  }
+
+  if (screen === 'act2cutscene') {
+    return (
+      <Act2TransitionCutscene
+        onComplete={() => {
+          setScreen('verdict')
+        }}
+      />
     )
   }
 

@@ -37,21 +37,25 @@ interface FloorOrbEntity {
 // Standalone reusable Floor 4 Boss patterns (kept importable for future 염라대왕 pattern reuse)
 export function castBossF4ReflectVolley(e: EnemyEntity, dx: number, dy: number, host: ArenaHost): void {
   const baseAng = Math.atan2(dy, dx)
-  const phase3 = (e.phaseStage ?? 0) >= 2
-  const spd = phase3 ? 380 : 315
-  for (let k = -2; k <= 2; k++) {
-    const ang = baseAng + k * 0.24
+  const isRage = Boolean(e.isRage) || (e.phaseStage ?? 0) >= 2
+  const half = isRage ? 4 : 3
+  const stepAng = isRage ? 0.16 : 0.18
+  const spd = isRage ? 395 : 335
+  const fireWave = (offsetAng: number, waveSpd: number) => {
+    if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
+    for (let k = -half; k <= half; k++) {
+      const ang = baseAng + offsetAng + k * stepAng
+      host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * waveSpd, Math.sin(ang) * waveSpd, 15, 0.86, 2)
+    }
+    host.spawnRing(e.x, e.y - 54, 0x22d3ee, 118)
+  }
+  for (let k = -half; k <= half; k += 2) {
+    const ang = baseAng + k * stepAng
     host.telegraphGfx.lineStyle(2, 0x2dd4bf, 0.55)
     host.telegraphGfx.lineBetween(e.x, e.y - 54, e.x + Math.cos(ang) * 210, e.y - 54 + Math.sin(ang) * 210)
   }
-  host.scene.time.delayedCall(450, () => {
-    if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
-    for (let k = -2; k <= 2; k++) {
-      const ang = baseAng + k * 0.24
-      host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * spd, Math.sin(ang) * spd, 14, 0.85, 2)
-    }
-    host.spawnRing(e.x, e.y - 54, 0x2dd4bf, 110)
-  })
+  host.scene.time.delayedCall(420, () => fireWave(0, spd))
+  host.scene.time.delayedCall(740, () => fireWave(stepAng * 0.5, spd * 0.92))
 }
 
 export function castBossF4SummonDoppelganger(e: EnemyEntity, count: number, host: ArenaHost): void {
@@ -104,9 +108,25 @@ export class Floor4Controller implements FloorController {
   private floorOrbs: FloorOrbEntity[] = []
   private currentShape: Floor4Shape = 'rect'
   private bossOverlayGfx?: Phaser.GameObjects.Graphics
-  private boundsGfx?: Phaser.GameObjects.Graphics
+  private aimPreviewGfx?: Phaser.GameObjects.Graphics
+  private bossSigil?: Phaser.GameObjects.Image
+  private anchorTriggered = false
+  private anchorState: {
+    active: boolean
+    x: number
+    y: number
+    timer: number
+    charge: number
+    sprite: Phaser.GameObjects.Image | null
+  } = { active: false, x: 0, y: 0, timer: 0, charge: 0, sprite: null }
+  private counterCooldown = 7.5
   private bossOverlayDrawn = false
-  private boundsDrawn = false
+  private prismState: { phase: 'idle' | 'telegraph' | 'active'; timer: number; hitCd: number; pairIdx: number } = {
+    phase: 'idle',
+    timer: 3.5,
+    hitCd: 0,
+    pairIdx: 0,
+  }
 
   preload(scene: Phaser.Scene): void {
     scene.load.image('arena-f4-r1', '/game/arenas/floor4-room1.webp')
@@ -120,17 +140,20 @@ export class Floor4Controller implements FloorController {
     scene.load.image('pillar-f4', '/game/props/pillar-f4.webp')
     scene.load.image('mirrorwall-f4', '/game/props/mirrorwall-f4.webp')
     scene.load.image('orb-fake-f4', '/game/fx/orb-fake-f4.webp')
+    scene.load.image('decal-mirror-shatter-f4', '/game/fx/decal-mirror-shatter-f4.webp')
   }
 
   init(host: ArenaHost): void {
     this.bossOverlayGfx = host.scene.add.graphics().setDepth(34)
-    this.boundsGfx = host.scene.add.graphics().setDepth(5).setBlendMode(Phaser.BlendModes.ADD)
+    this.aimPreviewGfx = host.scene.add.graphics().setDepth(31).setBlendMode(Phaser.BlendModes.ADD)
   }
 
   onRoomLoad(roomIndexInFloor: number, _roomNum: number, host: ArenaHost): void {
     const layout = FLOOR4_ROOMS[roomIndexInFloor] ?? FLOOR4_ROOMS[0]
     this.currentShape = layout.shape
-    this.drawFloor4Bounds(layout.shape)
+    this.anchorTriggered = false
+    this.counterCooldown = 7.0
+    this.prismState = { phase: 'idle', timer: 3.6, hitCd: 0, pairIdx: 0 }
     for (const p of layout.pillars) {
       host.spawnPillar(p.x, p.y, 'pillar-f4', true, true, Boolean(p.orbiting))
     }
@@ -151,10 +174,252 @@ export class Floor4Controller implements FloorController {
 
   update(dt: number, nowSec: number, host: ArenaHost): void {
     this.updateFloorOrbs(dt, nowSec, host)
+    this.updateAimReflectionPreview(host)
+    this.updatePrismBeam(dt, nowSec, host)
+    this.updateMirrorAnchor(dt, nowSec, host)
+  }
+
+  private updateMirrorAnchor(dt: number, nowSec: number, host: ArenaHost): void {
+    const boss = host.enemies.find((e) => e.kind === 'boss-f4' && e.hp > 0)
+    if (this.bossSigil) {
+      if (boss && (boss.isRage || host.bossWipe?.boss === boss)) {
+        const s = host.bossWipe?.boss === boss ? 1.15 : 0.68
+        this.bossSigil.setPosition(boss.x, boss.y - 6).setScale(s, s * 0.72).setRotation(nowSec * 0.45).setAlpha(host.bossWipe?.boss === boss ? 0.85 : 0.48)
+      } else {
+        this.bossSigil.setAlpha(0)
+      }
+    }
+
+    if (!this.anchorState.active) return
+    const st = this.anchorState
+    if (!boss) {
+      st.sprite?.destroy()
+      st.sprite = null
+      st.active = false
+      return
+    }
+    st.timer -= dt
+    const distHero = Math.hypot(host.heroX - st.x, host.heroY - st.y)
+    if (distHero <= 88) {
+      st.charge = Math.min(0.6, st.charge + dt)
+    } else {
+      st.charge = Math.max(0, st.charge - dt * 0.4)
+    }
+    if (st.sprite) {
+      const prog = st.charge / 0.6
+      st.sprite.setRotation(nowSec * (0.9 + prog * 2.4))
+      st.sprite.setScale((0.36 + prog * 0.14), (0.36 + prog * 0.14) * 0.74)
+      st.sprite.setTint(distHero <= 88 ? 0xfde047 : 0x67e8f9)
+      st.sprite.setAlpha(0.68 + Math.sin(nowSec * 14) * 0.2)
+    }
+    if (this.aimPreviewGfx && distHero <= 88) {
+      this.aimPreviewGfx.lineStyle(6, 0x22d3ee, 0.4 + (st.charge / 0.6) * 0.5)
+      this.aimPreviewGfx.lineBetween(st.x, st.y - 12, boss.x, boss.y - 54)
+    }
+
+    if (st.charge >= 0.6) {
+      st.sprite?.destroy()
+      st.sprite = null
+      st.active = false
+      boss.mirrorShieldHp = 0
+      boss.groggyTimer = 2.8
+      boss.hp = Math.max(1, boss.hp - Math.round(boss.maxHp * 0.08))
+      host.clearEnemyProjectiles()
+      host.triggerHitstop(0.12)
+      host.shakeCamera(240, 0.013)
+      host.spawnLightFlash(boss.x, boss.y - 54, 0x22d3ee, 3.4, 380)
+      host.spawnRing(boss.x, boss.y - 54, 0x22d3ee, 250)
+      host.setBossBanner('⚡ 거울 공명 연결 성공! 실드 파쇄 + 2.8초 그로기 (-8% HP)!', 2.4)
+      playSound('clear')
+      playSound('gong')
+      return
+    }
+    if (st.timer <= 0) {
+      st.sprite?.destroy()
+      st.sprite = null
+      st.active = false
+      host.damageHero(26)
+      for (let k = 0; k < 12; k++) {
+        const ang = (Math.PI * 2 * k) / 12
+        host.spawnEnemyOrb(boss.x, boss.y - 54, Math.cos(ang) * 340, Math.sin(ang) * 340, 15, 0.85, 1)
+      }
+      host.setBossBanner('거울 공명 연결 실패! 반사탄 폭풍 분출!', 1.9)
+      playSound('gong')
+    }
+  }
+
+  private applyPlayerBounceAssist(p: ProjEntity, host: ArenaHost): void {
+    const baseAng = Math.atan2(p.vy, p.vx)
+    const speed = Math.hypot(p.vx, p.vy)
+    let bestTarget: EnemyEntity | null = null
+    let bestDiff = 0.32 // ~18 deg cone assist for satisfying mirror bank shots
+    for (const e of host.enemies) {
+      if (e.hp <= 0) continue
+      const toAng = Math.atan2(e.y - 28 - p.y, e.x - p.x)
+      const diff = Math.abs(Phaser.Math.Angle.Wrap(toAng - baseAng))
+      if (diff < bestDiff) {
+        bestDiff = diff
+        bestTarget = e
+      }
+    }
+    if (bestTarget) {
+      const targetAng = Math.atan2(bestTarget.y - 28 - p.y, bestTarget.x - p.x)
+      p.vx = Math.cos(targetAng) * speed
+      p.vy = Math.sin(targetAng) * speed
+    }
+    p.dmg = Math.round(p.dmg * 1.6)
+    p.sprite.setRotation(Math.atan2(p.vy, p.vx))
+    p.sprite.setTint(0x22d3ee)
+    p.glow?.setTint(0x22d3ee)
+    host.spawnRing(p.x, p.y, 0x22d3ee, 34)
+  }
+
+  private updateAimReflectionPreview(host: ArenaHost): void {
+    const g = this.aimPreviewGfx
+    if (!g) return
+    g.clear()
+    if (host.runEnded || host.roomPaused || host.floorIntroPaused) return
+
+    const ox = host.heroX
+    const oy = host.heroY - 26
+    const dx = host.aimX
+    const dy = host.aimY
+    const dLen = Math.hypot(dx, dy)
+    if (dLen < 0.01) return
+    const rdx = dx / dLen
+    const rdy = dy / dLen
+
+    let bestT = 620
+    let hitX = 0
+    let hitY = 0
+    let nx = 0
+    let ny = 0
+    let found = false
+
+    // Intersect mirror walls (vertical slabs)
+    for (const mw of this.mirrorWalls) {
+      if (Math.abs(rdx) < 0.001) continue
+      const faceX = ox < mw.x ? mw.x - mw.halfWidth : mw.x + mw.halfWidth
+      const t = (faceX - ox) / rdx
+      if (t > 12 && t < bestT) {
+        const hy = oy + rdy * t
+        if (hy >= mw.y1 && hy <= mw.y2) {
+          bestT = t
+          hitX = ox + rdx * t
+          hitY = hy
+          nx = ox < mw.x ? -1 : 1
+          ny = 0
+          found = true
+        }
+      }
+    }
+
+    // Intersect circular mirror pillars
+    for (const pil of host.pillars) {
+      if (!pil.isMirror) continue
+      const r = (pil.rx + pil.ry) * 0.5
+      const fx = ox - pil.x
+      const fy = oy - pil.y
+      const b = 2 * (fx * rdx + fy * rdy)
+      const c = fx * fx + fy * fy - r * r
+      const disc = b * b - 4 * c
+      if (disc < 0) continue
+      const t = (-b - Math.sqrt(disc)) * 0.5
+      if (t > 12 && t < bestT) {
+        bestT = t
+        hitX = ox + rdx * t
+        hitY = oy + rdy * t
+        const nLen = Math.hypot(hitX - pil.x, hitY - pil.y) || 1
+        nx = (hitX - pil.x) / nLen
+        ny = (hitY - pil.y) / nLen
+        found = true
+      }
+    }
+
+    if (!found) return
+    const ref = reflectVelocityAcrossNormal(rdx, rdy, nx, ny)
+    // Soft dotted incoming & reflected preview line
+    g.lineStyle(2, 0x22d3ee, 0.28)
+    for (let d = 28; d < bestT; d += 26) {
+      const dEnd = Math.min(bestT, d + 12)
+      g.lineBetween(ox + rdx * d, oy + rdy * d, ox + rdx * dEnd, oy + rdy * dEnd)
+    }
+    g.lineStyle(2.5, 0x67e8f9, 0.5)
+    for (let d = 8; d < 260; d += 24) {
+      const dEnd = Math.min(260, d + 12)
+      g.lineBetween(hitX + ref.vx * d, hitY + ref.vy * d, hitX + ref.vx * dEnd, hitY + ref.vy * dEnd)
+    }
+    g.fillStyle(0x67e8f9, 0.72)
+    g.fillCircle(hitX, hitY, 5)
+  }
+
+  private updatePrismBeam(dt: number, nowSec: number, host: ArenaHost): void {
+    // Room 11 (octagon) signature environmental prism beam between mirror pillars
+    if (this.currentShape !== 'octagon' || host.pillars.length < 4) return
+    const g = this.aimPreviewGfx
+    if (!g) return
+    const st = this.prismState
+    st.hitCd = Math.max(0, st.hitCd - dt)
+    st.timer -= dt
+
+    const pairs = [
+      [0, 3],
+      [1, 2],
+      [0, 2],
+      [1, 3],
+    ]
+    const [ia, ib] = pairs[st.pairIdx % pairs.length]
+    const pa = host.pillars[ia]
+    const pb = host.pillars[ib]
+    if (!pa || !pb) return
+
+    if (st.phase === 'idle') {
+      if (st.timer <= 0) {
+        st.phase = 'telegraph'
+        st.timer = 1.15
+        host.spawnRing(pa.x, pa.y - 36, 0x22d3ee, 54)
+        host.spawnRing(pb.x, pb.y - 36, 0x22d3ee, 54)
+      }
+      return
+    }
+
+    if (st.phase === 'telegraph') {
+      const pulse = 0.35 + Math.sin(nowSec * 20) * 0.25
+      g.lineStyle(3, 0x22d3ee, pulse)
+      g.lineBetween(pa.x, pa.y - 36, pb.x, pb.y - 36)
+      if (st.timer <= 0) {
+        st.phase = 'active'
+        st.timer = 1.4
+        host.shakeCamera(90, 0.004)
+      }
+      return
+    }
+
+    // Active prism laser
+    g.lineStyle(14, 0x22d3ee, 0.24)
+    g.lineBetween(pa.x, pa.y - 36, pb.x, pb.y - 36)
+    g.lineStyle(4, 0xe0f2fe, 0.92)
+    g.lineBetween(pa.x, pa.y - 36, pb.x, pb.y - 36)
+    if (host.dashTimer <= 0 && st.hitCd <= 0) {
+      const vx = pb.x - pa.x
+      const vy = pb.y - pa.y
+      const lenSq = vx * vx + vy * vy || 1
+      const t = Math.max(0, Math.min(1, ((host.heroX - pa.x) * vx + (host.heroY - 18 - (pa.y - 36)) * vy) / lenSq))
+      const d = Math.hypot(host.heroX - (pa.x + t * vx), host.heroY - 18 - (pa.y - 36 + t * vy))
+      if (d <= 22) {
+        st.hitCd = 0.55
+        host.damageHero(18)
+      }
+    }
+    if (st.timer <= 0) {
+      st.phase = 'idle'
+      st.timer = 4.2
+      st.pairIdx += 1
+    }
   }
 
   onProjectileStep(p: ProjEntity, host: ArenaHost): 'keep' | 'reflected' | 'destroyed' {
-    // Central mirror wall reflection (zero self-damage + 1.25x player dmg bonus)
+    // Central mirror wall reflection (smooth assist + 1.6x player dmg bonus)
     for (const mw of this.mirrorWalls) {
       if (Math.abs(p.x - mw.x) < mw.halfWidth + p.radius * 0.45 && p.y >= mw.y1 && p.y <= mw.y2) {
         if ((p.mirrorBouncesLeft ?? 0) > 0) {
@@ -165,13 +430,10 @@ export class Floor4Controller implements FloorController {
           p.x = mw.x + nx * (mw.halfWidth + p.radius * 0.6 + 2)
           p.mirrorBouncesLeft = (p.mirrorBouncesLeft ?? 0) - 1
           p.hitIds.clear()
-          p.sprite.setRotation(Math.atan2(p.vy, p.vx))
           if (!p.fromEnemy) {
-            p.dmg = Math.round(p.dmg * 1.25)
-            p.sprite.setTint(0x22d3ee)
-            p.glow?.setTint(0x22d3ee)
-            host.spawnRing(p.x, p.y, 0x22d3ee, 28)
+            this.applyPlayerBounceAssist(p, host)
           } else {
+            p.sprite.setRotation(Math.atan2(p.vy, p.vx))
             host.spawnRing(p.x, p.y, 0xc084fc, 22)
           }
           return 'reflected'
@@ -204,21 +466,23 @@ export class Floor4Controller implements FloorController {
     if (!pil.isMirror || (p.mirrorBouncesLeft ?? 0) <= 0) return false
     const dx = p.x - pil.x
     const dy = p.y - pil.y
-    const nx = Math.abs(dx / pil.rx) > Math.abs(dy / pil.ry) ? (dx >= 0 ? 1 : -1) : 0
-    const ny = nx === 0 ? (dy >= 0 ? 1 : -1) : 0
+    const dLen = Math.hypot(dx, dy) || 1
+    // Smooth radial normal reflection (natural angles instead of 90-deg axis snap)
+    const nx = dx / dLen
+    const ny = dy / dLen
+    const r = (pil.rx + pil.ry) * 0.5
     const ref = reflectVelocityAcrossNormal(p.vx, p.vy, nx, ny)
     p.vx = ref.vx
     p.vy = ref.vy
-    p.x = pil.x + nx * (pil.rx + 8)
-    p.y = pil.y + ny * (pil.ry + 26)
+    p.x = pil.x + nx * (r + p.radius * 0.75 + 4)
+    p.y = pil.y + ny * (r + p.radius * 0.75 + 4)
     p.mirrorBouncesLeft = (p.mirrorBouncesLeft ?? 0) - 1
     p.hitIds.clear()
-    p.sprite.setRotation(Math.atan2(p.vy, p.vx))
     if (!p.fromEnemy) {
-      p.dmg = Math.round(p.dmg * 1.25)
-      p.sprite.setTint(0x22d3ee)
-      p.glow?.setTint(0x22d3ee)
-      host.spawnRing(p.x, p.y, 0x22d3ee, 28)
+      this.applyPlayerBounceAssist(p, host)
+    } else {
+      p.sprite.setRotation(Math.atan2(p.vy, p.vx))
+      host.spawnRing(p.x, p.y, 0xc084fc, 24)
     }
     return true
   }
@@ -255,6 +519,9 @@ export class Floor4Controller implements FloorController {
     host: ArenaHost
   ): void {
     if (e.kind === 'jiangshi') {
+      const fLen = Math.hypot(dx, dy) || 1
+      e.facingX = dx / fLen
+      e.facingY = dy / fLen
       const { mx, my } = stepJiangshiAI({
         x: e.x,
         y: e.y,
@@ -267,6 +534,14 @@ export class Floor4Controller implements FloorController {
       })
       e.x += (mx + e.vx) * dt
       e.y += (my + e.vy) * dt
+      if (!e.jiangshiShieldBroken && this.bossOverlayGfx) {
+        const fAng = Math.atan2(e.facingY, e.facingX)
+        this.bossOverlayGfx.lineStyle(4, 0x2dd4bf, 0.55)
+        this.bossOverlayGfx.beginPath()
+        this.bossOverlayGfx.arc(e.x, e.y - 26, 32, fAng - 0.85, fAng + 0.85)
+        this.bossOverlayGfx.strokePath()
+        this.bossOverlayDrawn = true
+      }
       return
     }
 
@@ -433,10 +708,32 @@ export class Floor4Controller implements FloorController {
 
     if (stage === 0 && e.hp <= e.maxHp * 0.66) {
       e.phaseStage = 1
+      if (!this.bossSigil) {
+        this.bossSigil = host.scene.add
+          .image(e.x, e.y - 6, 'decal-mirror-shatter-f4')
+          .setDepth(6)
+          .setAlpha(0)
+      }
       host.spawnLightFlash(e.x, e.y - 78, 0xffffff, 2.8, 160)
       castBossF4SummonDoppelganger(e, 2, host)
       castBossF4IllusionOrbs(e, (x, y, fake, h) => this.spawnFloorOrb(x, y, fake, h), host)
-      host.setBossBanner('천면거울 — "진짜가 누구인지 가려볼까!" (균열 1단계)', 1.8)
+      host.startBossMapWipe(e, 'f4_mirror_flash', () => {
+        host.spawnRing(e.x, e.y - 54, 0x22d3ee, 320)
+      })
+      host.setBossBanner('천면거울 — "진짜가 누구인지 가려볼까!" (균열 1단계 · 섬광 파동)', 2.1)
+      playSound('gong')
+    } else if (stage >= 1 && !this.anchorTriggered && !this.anchorState.active && e.hp <= e.maxHp * 0.5 && !host.bossWipe) {
+      this.anchorTriggered = true
+      const ax = e.x < FLOOR4_CENTER.x ? FLOOR4_CENTER.x + 280 : FLOOR4_CENTER.x - 280
+      const ay = FLOOR4_CENTER.y + 85
+      const sp = host.scene.add
+        .image(ax, ay, 'decal-mirror-shatter-f4')
+        .setDepth(8)
+        .setScale(0.36, 0.36 * 0.74)
+        .setTint(0x67e8f9)
+        .setAlpha(0.85)
+      this.anchorState = { active: true, x: ax, y: ay, timer: 5.2, charge: 0, sprite: sp }
+      host.setBossBanner('🪞 거울 공명 연결! 빛나는 깨진 거울 원 안에 0.6초 서 있어라!', 3.2)
       playSound('gong')
     } else if (stage === 1 && e.hp <= e.maxHp * 0.33) {
       e.phaseStage = 2
@@ -448,26 +745,63 @@ export class Floor4Controller implements FloorController {
       host.spawnLightFlash(e.x, e.y - 72, 0x22d3ee, 3.6, 280)
       host.spawnRing(e.x, e.y - 54, 0xf43f5e, 220)
       castBossF4ActivateMirrorShield(e, host)
-      host.setBossBanner('💎 천면거울 [파쇄·광폭] — "거울이 산산조각났다! 각도조차 내 것이다!!"', 2.2)
+      host.startBossMapWipe(e, 'f4_mirror_flash', () => {
+        host.spawnRing(e.x, e.y - 54, 0x22d3ee, 360)
+      })
+      host.setBossBanner('💎 천면거울 [파쇄·광폭] — "거울이 산산조각났다! 각도조차 내 것이다!!"', 2.4)
       playSound('gong')
     }
 
+    if (stage >= 1 && !host.raidMechanicActive && !host.bossWipe && !this.anchorState.active) {
+      this.counterCooldown -= dt
+      if (this.counterCooldown <= 0) {
+        this.counterCooldown = e.isRage ? 8.0 : 10.5
+        host.startJustSpaceCounter({
+          title: '푸른 섬광! 타이밍 맞춰 SPACE 카운터!',
+          boss: e,
+          durationSec: 0.95,
+          windowSec: 0.38,
+          onSuccess: () => {
+            e.mirrorShieldHp = 0
+            e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.06))
+            e.groggyTimer = 2.8
+            host.setBossBanner('⚡ 저스트 카운터! 거울 실드 파쇄 + 2.8초 그로기 (-6% HP)!', 2.3)
+          },
+          onFail: () => {
+            host.damageHero(26)
+            for (let k = 0; k < 12; k++) {
+              const ang = (Math.PI * 2 * k) / 12
+              host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * 355, Math.sin(ang) * 355, 15, 0.85, 1)
+            }
+            host.setBossBanner('카운터 실패! 파쇄 반사탄 폭발!', 1.8)
+          },
+        })
+        return
+      }
+    }
+
     if (e.attackTimer <= 0) {
-      const cdMult = e.isRage ? 0.85 : 1.0
+      const cdMult = e.isRage ? 0.82 : 1.0
       e.patternStep = (e.patternStep + 1) % 4
       if (e.patternStep === 0) {
-        e.attackTimer = 2.5 * cdMult
+        e.attackTimer = 2.4 * cdMult
         castBossF4ReflectVolley(e, dx, dy, host)
       } else if (e.patternStep === 1) {
-        e.attackTimer = 2.6 * cdMult
+        e.attackTimer = 2.5 * cdMult
         if ((e.mirrorShieldHp ?? 0) <= 0) castBossF4ActivateMirrorShield(e, host)
         else castBossF4ReflectVolley(e, dx, dy, host)
       } else if (e.patternStep === 2) {
-        e.attackTimer = 2.7 * cdMult
+        e.attackTimer = 2.6 * cdMult
         castBossF4SummonDoppelganger(e, 1, host)
       } else {
         e.attackTimer = 2.5 * cdMult
-        castBossF4IllusionOrbs(e, (x, y, fake, h) => this.spawnFloorOrb(x, y, fake, h), host)
+        if (e.isRage && !host.bossWipe) {
+          host.startBossMapWipe(e, 'f4_mirror_flash', () => {
+            host.spawnRing(e.x, e.y - 54, 0x22d3ee, 320)
+          })
+        } else {
+          castBossF4IllusionOrbs(e, (x, y, fake, h) => this.spawnFloorOrb(x, y, fake, h), host)
+        }
       }
     }
   }
@@ -481,6 +815,30 @@ export class Floor4Controller implements FloorController {
     hitFromY: number | undefined,
     host: ArenaHost
   ): EnemyDamageResult {
+    // Jiangshi frontal mirror ward: deflects 75% frontally, shattered by flank/bounce
+    if (e.kind === 'jiangshi' && !e.jiangshiShieldBroken && !isDot && !isShared) {
+      const fx = e.facingX ?? 0
+      const fy = e.facingY ?? 1
+      const toHeroX = host.heroX - e.x
+      const toHeroY = host.heroY - e.y
+      const thLen = Math.hypot(toHeroX, toHeroY) || 1
+      const srcX = hitFromX ?? toHeroX / thLen
+      const srcY = hitFromY ?? toHeroY / thLen
+      if (srcX * fx + srcY * fy > 0.35) {
+        host.spawnRing(e.x + fx * 18, e.y - 26, 0x2dd4bf, 36)
+        if ((e.immuneToastTimer ?? 0) <= 0) {
+          e.immuneToastTimer = 0.55
+          host.spawnFloatingText(e.x, e.y - 60, '거울 방패!', '#2dd4bf', 460)
+        }
+        return { blocked: false, dmg: Math.max(1, Math.round(dmg * 0.25)) }
+      }
+      e.jiangshiShieldBroken = true
+      e.staggerTimer = 0.65
+      host.spawnRing(e.x, e.y - 26, 0x22d3ee, 62)
+      host.spawnFloatingText(e.x, e.y - 64, '방패 파쇄!', '#22d3ee', 580)
+      return { blocked: false, dmg: Math.round(dmg * 1.5) }
+    }
+
     if (e.kind !== 'boss-f4' || (e.mirrorShieldHp ?? 0) <= 0 || isDot || isShared) {
       return { blocked: false, dmg }
     }
@@ -495,30 +853,39 @@ export class Floor4Controller implements FloorController {
     const dot = srcX * fx + srcY * fy
     let outDmg = dmg
     if (dot > 0.35) {
-      e.mirrorShieldHp = Math.max(0, (e.mirrorShieldHp ?? 0) - Math.round(outDmg * 0.45))
-      outDmg = Math.max(1, Math.round(outDmg * 0.25))
+      // TRUE frontal immunity while mirror shield stands — fires counter orb
+      e.mirrorShieldHp = Math.max(0, (e.mirrorShieldHp ?? 0) - Math.round(outDmg * 0.15))
       const ang = Math.atan2(toHeroY, toHeroX)
-      host.spawnEnemyOrb(e.x + fx * 60, e.y - 52 + fy * 36, Math.cos(ang) * 360, Math.sin(ang) * 360, 14, 0.82)
-      host.spawnRing(e.x + fx * 48, e.y - 52, 0xc084fc, 46)
+      host.spawnEnemyOrb(e.x + fx * 60, e.y - 52 + fy * 36, Math.cos(ang) * 380, Math.sin(ang) * 380, 15, 0.82)
+      host.spawnRing(e.x + fx * 48, e.y - 52, 0xc084fc, 48)
+      if ((e.immuneToastTimer ?? 0) <= 0) {
+        e.immuneToastTimer = 0.5
+        host.spawnFloatingText(e.x, e.y - 140, '정면 반사! 측면·반사각!', '#c084fc', 560)
+      }
+      if ((e.mirrorShieldHp ?? 0) > 0) {
+        return { blocked: true, dmg: 0 }
+      }
+      outDmg = 0
     } else {
-      e.mirrorShieldHp = Math.max(0, (e.mirrorShieldHp ?? 0) - Math.round(outDmg * 1.5))
-      outDmg = Math.round(outDmg * 0.5)
+      // Flanking or mirror-bounced shot cracks shield 2.0x fast!
+      e.mirrorShieldHp = Math.max(0, (e.mirrorShieldHp ?? 0) - Math.round(outDmg * 2.0))
+      outDmg = Math.round(outDmg * 0.65)
       if (hitFromX !== undefined && heroDot > 0.35) {
-        host.spawnRing(e.x, e.y - 52, 0x22d3ee, 82)
-        host.spawnFloatingText(e.x, e.y - 142, '반사각!', '#22d3ee', 550)
+        host.spawnRing(e.x, e.y - 52, 0x22d3ee, 88)
+        host.spawnFloatingText(e.x, e.y - 142, '반사각 파쇄!', '#22d3ee', 620)
       }
     }
     if ((e.mirrorShieldHp ?? 0) <= 0) {
       e.mirrorShieldHp = 0
-      e.groggyTimer = 1.8
+      e.groggyTimer = 2.5
       if (this.bossOverlayDrawn) {
         this.bossOverlayGfx?.clear()
         this.bossOverlayDrawn = false
       }
       playSound('clear')
-      host.shakeCamera(140, 0.008)
-      host.spawnRing(e.x, e.y - 50, 0xf5c542, 220)
-      host.setBossBanner('⚡ 거울 실드 파쇄! 천면거울 그로기 (피해 1.35배)', 1.9)
+      host.shakeCamera(170, 0.01)
+      host.spawnRing(e.x, e.y - 50, 0xf5c542, 230)
+      host.setBossBanner('⚡ 거울 실드 파쇄! 천면거울 2.5초 그로기 (피해 1.35배)', 2.1)
     }
     return { blocked: false, dmg: outDmg }
   }
@@ -559,6 +926,10 @@ export class Floor4Controller implements FloorController {
   }
 
   clear(): void {
+    this.bossSigil?.destroy()
+    this.bossSigil = undefined
+    this.anchorState.sprite?.destroy()
+    this.anchorState = { active: false, x: 0, y: 0, timer: 0, charge: 0, sprite: null }
     for (const mw of this.mirrorWalls) {
       for (const sp of mw.sprites) sp.destroy()
     }
@@ -572,47 +943,14 @@ export class Floor4Controller implements FloorController {
       this.bossOverlayGfx?.clear()
       this.bossOverlayDrawn = false
     }
-    if (this.boundsDrawn) {
-      this.boundsGfx?.clear()
-      this.boundsDrawn = false
-    }
   }
 
   destroy(): void {
     this.clear()
     this.bossOverlayGfx?.destroy()
     this.bossOverlayGfx = undefined
-    this.boundsGfx?.destroy()
-    this.boundsGfx = undefined
-  }
-
-  private drawFloor4Bounds(shape: Floor4Shape): void {
-    const g = this.boundsGfx
-    if (!g) return
-    g.clear()
-    g.lineStyle(2.5, 0x2dd4bf, 0.28)
-    if (shape === 'circle') {
-      g.strokeEllipse(FLOOR4_CENTER.x, FLOOR4_CENTER.y, 1380, 690)
-    } else if (shape === 'octagon') {
-      const pts = [
-        [630, 390],
-        [1418, 390],
-        [1690, 520],
-        [1690, 740],
-        [1418, 880],
-        [630, 880],
-        [358, 740],
-        [358, 520],
-      ]
-      g.beginPath()
-      g.moveTo(pts[0][0], pts[0][1])
-      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1])
-      g.closePath()
-      g.strokePath()
-    } else {
-      g.strokeRect(ARENA.minX, ARENA.minY, ARENA.maxX - ARENA.minX, ARENA.maxY - ARENA.minY)
-    }
-    this.boundsDrawn = true
+    this.aimPreviewGfx?.destroy()
+    this.aimPreviewGfx = undefined
   }
 
   private spawnMirrorWall(spec: MirrorWallSpec, host: ArenaHost): void {

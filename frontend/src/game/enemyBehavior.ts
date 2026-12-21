@@ -7,6 +7,8 @@ export type ButterflyPhase = 'hover' | 'telegraph' | 'recover'
 export type ParrotPhase = 'orbit' | 'telegraph' | 'recover'
 export type JailerPhase = 'march' | 'windup' | 'slam' | 'recover'
 export type EchoPhase = 'stalk' | 'windup' | 'lunge' | 'recover'
+export type CheonnyeoPhase = 'hover' | 'telegraph' | 'recover'
+export type GeumgangPhase = 'march' | 'windup' | 'slam' | 'recover'
 
 export const ENEMY_ROLES = {
   todo: {
@@ -156,6 +158,32 @@ export const ENEMY_ROLES = {
     lungeSpeed: 480,
     lungeSec: 0.28,
     recoverSec: 0.85,
+  },
+  cheonnyeo: {
+    maxHp: 295,
+    speed: 110,
+    dmg: 16,
+    radius: 20,
+    knockbackScale: 0.7,
+    telegraphSec: 0.9,
+    fireCooldownSec: 2.6,
+    healCooldownSec: 5.5,
+    healAmount: 45,
+    healRadius: 260,
+  },
+  geumgang: {
+    maxHp: 440,
+    eliteMaxHp: 640,
+    speed: 76,
+    eliteSpeed: 86,
+    dmg: 22,
+    eliteDmg: 28,
+    radius: 26,
+    eliteRadius: 32,
+    knockbackScale: 0.2,
+    slamTriggerDist: 215,
+    windupSec: 0.85,
+    recoverSec: 1.15,
   },
 } as const
 

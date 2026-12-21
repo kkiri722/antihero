@@ -32,6 +32,7 @@ import {
   castBossF5MaceSlam,
   castBossF5SummonShadows,
 } from './floor5Controller.ts'
+import { Floor6Controller } from './floor6Controller.ts'
 import type { FloorController } from './FloorController.ts'
 
 export { type FloorController } from './FloorController.ts'
@@ -76,5 +77,6 @@ export function createFloorControllers(): FloorController[] {
     new Floor3Controller(),
     new Floor4Controller(),
     new Floor5Controller(),
+    new Floor6Controller(),
   ]
 }

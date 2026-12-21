@@ -73,6 +73,23 @@ export interface BrandChoice {
   value: number
 }
 
+import type { RaidKey } from './raidMechanics.ts'
+
+export interface RaidQteHudState {
+  title: string
+  keys: RaidKey[]
+  index: number
+  timeLeft: number
+  maxTime: number
+  wrongFlash: boolean
+}
+
+export interface RaidParryHudState {
+  title: string
+  progress: number
+  inWindow: boolean
+}
+
 export interface HudSnapshot {
   hp: number
   maxHp: number
@@ -99,6 +116,8 @@ export interface HudSnapshot {
   commitBubble: string | null
   shieldFileBubble: string | null
   evolvedNotice: string | null
+  raidQte?: RaidQteHudState | null
+  raidParry?: RaidParryHudState | null
 }
 
 export interface RunVerdict {

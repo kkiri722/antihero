@@ -4,6 +4,7 @@ import { FLOOR2_ROOMS } from './floor2Layout.ts'
 import { FLOOR3_ROOMS } from './floor3Layout.ts'
 import { FLOOR4_ROOMS } from './floor4Layout.ts'
 import { FLOOR5_ROOMS } from './floor5Layout.ts'
+import { FLOOR6_ROOMS } from './floor6Layout.ts'
 
 export type AnyEnemyKind =
   | 'todo'
@@ -26,6 +27,10 @@ export type AnyEnemyKind =
   | 'echo'
   | 'cage'
   | 'boss-f5'
+  | 'cheonnyeo'
+  | 'geumgang'
+  | 'brazierCore'
+  | 'boss-f6'
 
 export type SpawnableEnemyKind =
   | 'todo'
@@ -41,6 +46,8 @@ export type SpawnableEnemyKind =
   | 'shadow'
   | 'jailer'
   | 'echo'
+  | 'cheonnyeo'
+  | 'geumgang'
 
 export interface EnemySpawnSpec {
   readonly texture: string
@@ -67,7 +74,7 @@ export interface EnemySpawnSpec {
   readonly knockbackScale: number
   readonly eliteKnockbackScale?: number
   readonly initialAttackTimer: readonly [number, number]
-  readonly floor: 1 | 2 | 3 | 4 | 5
+  readonly floor: 1 | 2 | 3 | 4 | 5 | 6
 }
 
 export const ALL_FLOOR_ROOMS = [
@@ -76,36 +83,52 @@ export const ALL_FLOOR_ROOMS = [
   ...FLOOR3_ROOMS,
   ...FLOOR4_ROOMS,
   ...FLOOR5_ROOMS,
+  ...FLOOR6_ROOMS,
 ] as const
 export const TOTAL_ROOMS = ALL_FLOOR_ROOMS.length
-const ROOMS_PER_FLOOR = 3
 
-export type FloorNumber = 1 | 2 | 3 | 4 | 5
+export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6
+
+const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start: number; readonly end: number }[] = [
+  { floor: 1, start: 1, end: 3 },
+  { floor: 2, start: 4, end: 6 },
+  { floor: 3, start: 7, end: 9 },
+  { floor: 4, start: 10, end: 12 },
+  { floor: 5, start: 13, end: 15 },
+  { floor: 6, start: 16, end: 17 },
+]
 
 export function isBossKind(kind: AnyEnemyKind): boolean {
-  return kind === 'boss' || kind === 'boss-f2' || kind === 'boss-f3' || kind === 'boss-f4' || kind === 'boss-f5'
+  return (
+    kind === 'boss' ||
+    kind === 'boss-f2' ||
+    kind === 'boss-f3' ||
+    kind === 'boss-f4' ||
+    kind === 'boss-f5' ||
+    kind === 'boss-f6'
+  )
 }
 
 export function getFloorNumberForRoom(roomNum: number): FloorNumber {
   const clamped = Math.max(1, Math.min(TOTAL_ROOMS, roomNum))
-  const n = Math.ceil(clamped / ROOMS_PER_FLOOR)
-  if (n <= 1) return 1
-  if (n === 2) return 2
-  if (n === 3) return 3
-  if (n === 4) return 4
-  return 5
+  for (const r of FLOOR_ROOM_RANGES) {
+    if (clamped >= r.start && clamped <= r.end) return r.floor
+  }
+  return 6
 }
 
 export function getRoomIndexInFloor(roomNum: number): number {
-  return (Math.max(1, roomNum) - 1) % ROOMS_PER_FLOOR
+  const floor = getFloorNumberForRoom(roomNum)
+  const range = FLOOR_ROOM_RANGES[floor - 1]
+  return Math.max(0, Math.min(range.end - range.start, roomNum - range.start))
 }
 
 export function isBossRoomNumber(roomNum: number): boolean {
-  return roomNum >= 1 && roomNum <= TOTAL_ROOMS && roomNum % ROOMS_PER_FLOOR === 0
+  return FLOOR_ROOM_RANGES.some((r) => r.end === roomNum)
 }
 
 export function isFloorEntryRoom(roomNum: number): boolean {
-  return roomNum >= 1 && roomNum <= TOTAL_ROOMS && (roomNum - 1) % ROOMS_PER_FLOOR === 0
+  return FLOOR_ROOM_RANGES.some((r) => r.start === roomNum)
 }
 
 export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
@@ -520,5 +543,88 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     knockbackScale: 0.15,
     initialAttackTimer: [1.85, 0],
     floor: 5,
+  },
+
+  // Floor 6 (Act 1 Finale — Hall of King Yeomra)
+  cheonnyeo: {
+    texture: 'mob-cheonnyeo-f6',
+    scale: 0.39,
+    originY: 0.5,
+    isFloating: true,
+    maxHp: ENEMY_ROLES.cheonnyeo.maxHp,
+    radius: ENEMY_ROLES.cheonnyeo.radius,
+    speed: ENEMY_ROLES.cheonnyeo.speed,
+    dmg: ENEMY_ROLES.cheonnyeo.dmg,
+    shadowScale: 0.54,
+    eyeColor: 0xf5c542,
+    eyeOffsetY: 20,
+    eyeScale: 0.42,
+    eyeAlpha: 0.65,
+    knockbackScale: ENEMY_ROLES.cheonnyeo.knockbackScale,
+    initialAttackTimer: [1.4, 0.7],
+    floor: 6,
+  },
+  geumgang: {
+    texture: 'mob-geumgang-f6',
+    scale: 0.44,
+    eliteScale: 0.52,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: ENEMY_ROLES.geumgang.maxHp,
+    eliteMaxHp: ENEMY_ROLES.geumgang.eliteMaxHp,
+    radius: ENEMY_ROLES.geumgang.radius,
+    eliteRadius: ENEMY_ROLES.geumgang.eliteRadius,
+    speed: ENEMY_ROLES.geumgang.speed,
+    eliteSpeed: ENEMY_ROLES.geumgang.eliteSpeed,
+    dmg: ENEMY_ROLES.geumgang.dmg,
+    eliteDmg: ENEMY_ROLES.geumgang.eliteDmg,
+    shadowScale: 0.8,
+    eliteShadowScale: 0.98,
+    eyeColor: 0xf59e0b,
+    eyeOffsetY: 42,
+    eyeScale: 0.48,
+    eyeAlpha: 0.65,
+    eliteGoldTint: true,
+    knockbackScale: ENEMY_ROLES.geumgang.knockbackScale,
+    eliteKnockbackScale: 0.12,
+    initialAttackTimer: [1.1, 0.5],
+    floor: 6,
+  },
+  brazierCore: {
+    texture: 'brazier-f6',
+    scale: 0.52,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: 420,
+    radius: 42,
+    speed: 0,
+    dmg: 0,
+    shadowScale: 1.25,
+    eyeColor: 0xff3b30,
+    eyeOffsetY: 82,
+    eyeScale: 0.95,
+    eyeAlpha: 0.9,
+    baseTint: 0xff6b4a,
+    knockbackScale: 0,
+    initialAttackTimer: [99, 0],
+    floor: 6,
+  },
+  'boss-f6': {
+    texture: 'boss-f6',
+    scale: 0.78,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: 16500,
+    radius: 82,
+    speed: 86,
+    dmg: 28,
+    shadowScale: 2.8,
+    eyeColor: 0xff3b30,
+    eyeOffsetY: 138,
+    eyeScale: 1.25,
+    eyeAlpha: 0.78,
+    knockbackScale: 0.08,
+    initialAttackTimer: [1.65, 0],
+    floor: 6,
   },
 }

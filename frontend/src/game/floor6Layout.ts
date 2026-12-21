@@ -1,0 +1,134 @@
+import { ARENA, type SlowZoneSpec, type WaveSpawnSpec } from './floor1Layout.ts'
+
+export type Floor6EnemyKind = 'cheonnyeo' | 'geumgang' | 'boss-f6'
+
+export interface Floor6WaveSpec {
+  readonly triggerEnemies: number
+  readonly triggerTime: number
+  readonly spawns: readonly (Omit<WaveSpawnSpec, 'kind'> & { readonly kind: Exclude<Floor6EnemyKind, 'boss-f6'> })[]
+}
+
+export interface Floor6RoomSpec {
+  readonly id: number
+  readonly label: string
+  readonly arenaTex: string
+  readonly pillars: readonly { readonly x: number; readonly y: number }[]
+  readonly braziers: readonly { readonly x: number; readonly y: number }[]
+  readonly slowZones: readonly SlowZoneSpec[]
+  readonly initialSpawns: readonly {
+    readonly kind: Floor6EnemyKind
+    readonly x: number
+    readonly y: number
+    readonly elite: boolean
+  }[]
+  readonly waves: readonly Floor6WaveSpec[]
+  readonly bossPhase2Summons?: readonly {
+    readonly kind: Exclude<Floor6EnemyKind, 'boss-f6'>
+    readonly x: number
+    readonly y: number
+    readonly elite: boolean
+  }[]
+}
+
+export const FLOOR6_CENTER = { x: 1024, y: 600 } as const
+export const FLOOR6_SEAL_RADIUS = 295
+
+export const FLOOR6_BRAZIERS = [
+  { x: 545, y: 405 },
+  { x: 1503, y: 405 },
+  { x: 545, y: 785 },
+  { x: 1503, y: 785 },
+] as const
+
+export const FLOOR6_PILLARS = [
+  { x: 755, y: 495 },
+  { x: 1293, y: 495 },
+  { x: 755, y: 735 },
+  { x: 1293, y: 735 },
+] as const
+
+export const FLOOR6_ROOMS: readonly Floor6RoomSpec[] = [
+  {
+    id: 16,
+    label: '6층 가짜 극락 · 1/2 극락 회랑',
+    arenaTex: 'arena-f6',
+    pillars: FLOOR6_PILLARS,
+    braziers: FLOOR6_BRAZIERS,
+    slowZones: [],
+    initialSpawns: [
+      { kind: 'cheonnyeo', x: 700, y: 440, elite: false },
+      { kind: 'cheonnyeo', x: 1348, y: 440, elite: false },
+      { kind: 'geumgang', x: 1024, y: 500, elite: true },
+    ],
+    waves: [
+      {
+        triggerEnemies: 1,
+        triggerTime: 11,
+        spawns: [
+          { kind: 'cheonnyeo', x: 640, y: 660, elite: false },
+          { kind: 'cheonnyeo', x: 1408, y: 660, elite: false },
+          { kind: 'geumgang', x: 820, y: 460, elite: false },
+          { kind: 'geumgang', x: 1228, y: 460, elite: false },
+        ],
+      },
+    ],
+  },
+  {
+    id: 17,
+    label: '6층 염라전 · 2/2 염라대왕',
+    arenaTex: 'arena-f6',
+    pillars: FLOOR6_PILLARS,
+    braziers: FLOOR6_BRAZIERS,
+    slowZones: [],
+    initialSpawns: [
+      { kind: 'boss-f6', x: 1024, y: 485, elite: true },
+      { kind: 'cheonnyeo', x: 665, y: 580, elite: false },
+      { kind: 'geumgang', x: 1383, y: 580, elite: false },
+    ],
+    waves: [],
+    bossPhase2Summons: [
+      { kind: 'cheonnyeo', x: 660, y: 465, elite: false },
+      { kind: 'geumgang', x: 1388, y: 675, elite: false },
+    ],
+  },
+]
+
+export function clampToFloor6Bounds(x: number, y: number, r: number): { x: number; y: number } {
+  const nx = Math.max(ARENA.minX + r * 0.45, Math.min(ARENA.maxX - r * 0.45, x))
+  const ny = Math.max(ARENA.minY - 12, Math.min(ARENA.maxY + 12, y))
+  return { x: nx, y: ny }
+}
+
+/**
+ * Computes how far a ray from (ox, oy) at `angle` travels before hitting any pillar circle.
+ * Gives deterministic, honest cover directly behind Floor 6 golden pillars.
+ */
+export function computeClippedBeamLength(
+  ox: number,
+  oy: number,
+  angle: number,
+  maxLen: number,
+  pillars: readonly { readonly x: number; readonly y: number; readonly r?: number }[],
+  defaultPillarRadius = 46
+): number {
+  const dx = Math.cos(angle)
+  const dy = Math.sin(angle)
+  let best = maxLen
+  for (let i = 0; i < pillars.length; i++) {
+    const p = pillars[i]
+    const pr = p.r ?? defaultPillarRadius
+    const fx = p.x - ox
+    const fy = p.y - oy
+    const proj = fx * dx + fy * dy
+    if (proj <= 0 || proj >= best) continue
+    const perpSq = fx * fx + fy * fy - proj * proj
+    const rSq = pr * pr
+    if (perpSq <= rSq) {
+      const hitDist = proj - Math.sqrt(Math.max(0, rSq - perpSq))
+      if (hitDist > 8 && hitDist < best) {
+        best = hitDist
+      }
+    }
+  }
+  return best
+}

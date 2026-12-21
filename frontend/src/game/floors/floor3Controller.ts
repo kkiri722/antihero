@@ -33,15 +33,15 @@ interface FogCloudEntity {
 // Standalone reusable Floor 3 Boss patterns (kept importable for future 염라대왕 pattern reuse)
 export function castBossF3InkWave(e: EnemyEntity, host: ArenaHost): void {
   const fireRing = (offset: number) => {
-    for (let k = 0; k < 10; k++) {
-      const ang = offset + (Math.PI * 2 * k) / 10
-      host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * 265, Math.sin(ang) * 265, 14, 0.85)
+    for (let k = 0; k < 14; k++) {
+      const ang = offset + (Math.PI * 2 * k) / 14
+      host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * 275, Math.sin(ang) * 275, 14, 0.85)
     }
   }
   fireRing(0)
-  host.scene.time.delayedCall(350, () => {
+  host.scene.time.delayedCall(340, () => {
     if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0 && e.sprite.active) {
-      fireRing(Math.PI / 10)
+      fireRing(Math.PI / 14)
     }
   })
 }
@@ -117,6 +117,7 @@ export class Floor3Controller implements FloorController {
 
   private inkPools: InkPoolEntity[] = []
   private fogClouds: FogCloudEntity[] = []
+  private qteTriggered = false
   private tetherGfx?: Phaser.GameObjects.Graphics
   private tetherDrawn = false
 
@@ -317,6 +318,27 @@ export class Floor3Controller implements FloorController {
           host.spawnPortalEnemy(sp.kind, sp.x, sp.y, sp.elite)
         }
       })
+    } else if (stage === 2 && !this.qteTriggered && e.hp <= e.maxHp * 0.45 && !host.bossWipe && !host.raidMechanicActive) {
+      this.qteTriggered = true
+      host.startKeySequenceGimmick({
+        title: '이름 각인 — 지워지기 전에 키를 입력하라!',
+        length: 5,
+        durationSec: 4.8,
+        onSuccess: () => {
+          e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.1))
+          e.groggyTimer = 3.0
+          host.spawnRing(e.x, e.y - 54, 0x4ade80, 220)
+          host.setBossBanner('⚡ 이름 각인 성공! 백지두루마리 3초 그로기 (-10% HP)!', 2.4)
+        },
+        onFail: () => {
+          host.damageHero(30)
+          for (let k = 0; k < 16; k++) {
+            const ang = (Math.PI * 2 * k) / 16
+            host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * 320, Math.sin(ang) * 320, 16, 0.88)
+          }
+          host.setBossBanner('이름 각인 실패! 먹물 폭풍 분출!', 2.0)
+        },
+      })
     } else if (stage === 2 && e.hp <= e.maxHp * 0.25) {
       e.phaseStage = 3
       host.startBossMapWipe(e, 'f3_blank_erase', () => {
@@ -392,6 +414,7 @@ export class Floor3Controller implements FloorController {
   }
 
   clear(): void {
+    this.qteTriggered = false
     for (const ip of this.inkPools) {
       ip.sprite.destroy()
       ip.g.destroy()

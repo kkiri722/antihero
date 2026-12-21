@@ -22,6 +22,25 @@ interface TitleScreenProps {
   onChangeStartRoom: (roomNum: number) => void
 }
 
+const CLASS_CARD_COPY: Record<SoulAxis, { role: string; summary: string }> = {
+  frontend: {
+    role: '연사 · 체인 딜러',
+    summary: '빠른 연사와 번개 연쇄로 화면을 쓸어버리는 폭딜러',
+  },
+  backend: {
+    role: '포탑 · 자동화',
+    summary: '자동 워커 포탑과 전기 장벽으로 전장을 장악',
+  },
+  data: {
+    role: '블랙홀 · 군중제어',
+    summary: '적을 한곳에 묶어 부식·연쇄 폭발시키는 제어형',
+  },
+  system: {
+    role: '방벽 · 탄막 반사',
+    summary: '적 탄막을 지우고 2.2배 반사하며 정면 돌파',
+  },
+}
+
 export function TitleScreen({
   initialUrl,
   loading,
@@ -76,8 +95,34 @@ export function TitleScreen({
   ]
 
   return (
-    <div className="min-h-screen w-full bg-surface text-on-surface flex flex-col">
-      <header className="w-full px-5 sm:px-8 pt-5 pb-3 flex items-center justify-between gap-4">
+    <div className="relative min-h-screen w-full overflow-x-hidden bg-[#060609] text-on-surface flex flex-col">
+      {/* Trailer-style underworld key art backdrop */}
+      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+        <img
+          src="/game/arenas/title-bg.webp"
+          alt=""
+          className="w-full h-full object-cover object-top opacity-[0.84] select-none"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 80% 72% at 50% 42%, rgba(5,7,11,0.08) 0%, rgba(5,7,11,0.42) 68%, rgba(4,6,10,0.82) 100%)',
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(to bottom, rgba(5,7,11,0.68) 0%, rgba(5,7,11,0.12) 22%, rgba(5,7,11,0.22) 48%, rgba(5,7,11,0.72) 78%, rgba(5,7,11,0.92) 100%)',
+          }}
+        />
+        {tab !== 'gate' && (
+          <div className="absolute inset-0 bg-[#06080d]/72 transition-opacity duration-200" />
+        )}
+      </div>
+
+      <header className="relative z-10 w-full px-5 sm:px-8 pt-5 pb-3 flex items-center justify-between gap-4">
         <button
           type="button"
           onClick={() => setTab('gate')}
@@ -93,7 +138,7 @@ export function TitleScreen({
 
         <nav
           aria-label="메인 메뉴"
-          className="bg-card border border-hairline rounded-xs p-1 inline-flex items-center gap-1"
+          className="bg-[#080a10]/72 backdrop-blur-md border border-white/12 rounded-xs p-1 inline-flex items-center gap-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
         >
           {navItems.map((item) => {
             const active = tab === item.id
@@ -119,10 +164,10 @@ export function TitleScreen({
             type="button"
             onClick={onToggleMute}
             aria-pressed={muted}
-            className={`px-3 py-1.5 rounded-xs border bg-card font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
               muted
                 ? 'border-danger/60 text-danger hover:border-danger'
-                : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
+                : 'border-white/12 text-on-surface-muted hover:border-primary hover:text-primary'
             }`}
           >
             {muted ? '음소거' : '소리 켜짐'}
@@ -132,12 +177,12 @@ export function TitleScreen({
             onClick={onToggleBgm}
             aria-pressed={bgmEnabled}
             title={muted && bgmEnabled ? '전체 음소거 해제 시 BGM이 재생됩니다' : undefined}
-            className={`px-3 py-1.5 rounded-xs border bg-card font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
               !bgmEnabled
                 ? 'border-danger/60 text-danger hover:border-danger'
                 : muted
-                  ? 'border-hairline text-on-surface-dim hover:border-primary hover:text-primary'
-                  : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
+                  ? 'border-white/12 text-on-surface-dim hover:border-primary hover:text-primary'
+                  : 'border-white/12 text-on-surface-muted hover:border-primary hover:text-primary'
             }`}
           >
             {bgmEnabled ? 'BGM 켜짐' : 'BGM 꺼짐'}
@@ -145,35 +190,50 @@ export function TitleScreen({
           <button
             type="button"
             onClick={onWatchIntro}
-            className="px-3 py-1.5 rounded-xs border border-hairline bg-card font-body text-xs text-on-surface-muted hover:border-primary hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
+            className="px-3 py-1.5 rounded-xs border border-white/12 bg-[#080a10]/72 backdrop-blur-md font-body text-xs text-on-surface-muted hover:border-primary hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
           >
             오프닝 영상
           </button>
         </div>
       </header>
 
-      <main className="flex-1 w-full px-5 pb-12 flex flex-col items-center justify-center">
+      <main className="relative z-10 flex-1 w-full px-5 pb-12 flex flex-col items-center justify-center">
         {tab === 'gate' && (
-          <div className="w-full max-w-[660px] flex flex-col items-center gap-6 py-4">
-            <img
-              src={errorMsg ? '/mascot/angry.webp' : '/mascot/basic.webp'}
-              alt="사공사자"
-              className="w-[210px] h-[210px] sm:w-[240px] sm:h-[240px] object-contain select-none"
-            />
+          <div className="w-full max-w-[1060px] flex flex-col items-center gap-6 py-4">
+            <div className="relative flex items-center justify-center">
+              <div
+                className="pointer-events-none absolute w-[280px] h-[280px] rounded-full blur-3xl opacity-45"
+                style={{ background: 'radial-gradient(circle, rgba(56,189,248,0.18) 0%, rgba(245,197,66,0.20) 45%, transparent 72%)' }}
+                aria-hidden="true"
+              />
+              <div
+                className="pointer-events-none absolute -bottom-1 w-[150px] h-[24px] rounded-full blur-md opacity-70"
+                style={{ background: 'radial-gradient(ellipse, rgba(0,0,0,0.9) 0%, transparent 72%)' }}
+                aria-hidden="true"
+              />
+              <img
+                src={errorMsg ? '/mascot/angry.webp' : '/mascot/basic.webp'}
+                alt="사공사자"
+                className="relative z-10 w-[196px] h-[196px] sm:w-[228px] sm:h-[228px] object-contain select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.82)]"
+              />
+            </div>
 
-            <div className="flex flex-col items-center gap-2 text-center">
-              <h1 className="font-headline text-[30px] sm:text-[40px] sm:leading-[50px] font-bold tracking-tight keep-all">
-                버린 레포, 지옥에서 꺼내줄게
+            <div className="flex flex-col items-center gap-2.5 text-center">
+              <span className="px-3 py-1 rounded-full border border-primary/45 bg-[#080a10]/75 backdrop-blur-md font-mono text-[11px] font-bold tracking-wider text-primary shadow-[0_4px_18px_rgba(0,0,0,0.55)]">
+                저승 탄막 액션 로그라이크
+              </span>
+              <h1 className="font-headline text-[30px] sm:text-[44px] sm:leading-[54px] font-bold tracking-tight keep-all drop-shadow-[0_6px_24px_rgba(0,0,0,0.92)]">
+                끝내지 못한 미련, 지옥에서 구출하라
               </h1>
-              <p className="font-body text-sm sm:text-[15px] text-on-surface-muted keep-all">
-                GitHub 레포를 소환하거나, 4직군 망령 중 하나를 골라 지옥을 돌파해
+              <p className="font-body text-sm sm:text-[15px] text-on-surface/92 keep-all max-w-[580px] drop-shadow-[0_3px_14px_rgba(0,0,0,0.9)]">
+                사공사자가 되어 저승을 격파하는 액션슈터
               </p>
             </div>
 
             <div
               role="tablist"
               aria-label="출발 모드 선택"
-              className="w-full max-w-[520px] grid grid-cols-2 gap-1.5 rounded-xs border border-hairline bg-card p-1"
+              className="w-full max-w-[520px] grid grid-cols-2 gap-1.5 rounded-xs border border-white/12 bg-[#090b11]/78 backdrop-blur-md p-1 shadow-[0_12px_30px_rgba(0,0,0,0.52)]"
             >
               <button
                 type="button"
@@ -186,7 +246,7 @@ export function TitleScreen({
                     : 'text-on-surface-muted hover:text-on-surface'
                 }`}
               >
-                4직군 바로 선택 (기본)
+                전투 스타일 선택 (바로 플레이)
               </button>
               <button
                 type="button"
@@ -199,18 +259,18 @@ export function TitleScreen({
                     : 'text-on-surface-muted hover:text-on-surface'
                 }`}
               >
-                내 레포 소환 (커스텀)
+                내 GitHub 프로젝트 소환
               </button>
             </div>
 
             {startMode === 'repo' ? (
-              <form onSubmit={handleSubmit} className="w-full max-w-[560px] flex flex-col gap-3.5 pt-1">
+              <form onSubmit={handleSubmit} className="w-full max-w-[560px] flex flex-col gap-3.5 p-4 rounded-xs border border-white/12 bg-[#090b11]/78 backdrop-blur-md shadow-[0_16px_36px_rgba(0,0,0,0.52)]">
                 <div className="flex flex-col gap-1.5">
                   <label
                     htmlFor="gh-repo-input"
                     className="font-body text-xs font-medium text-on-surface-muted"
                   >
-                    GitHub 레포 주소
+                    GitHub 프로젝트 주소
                   </label>
                   <input
                     id="gh-repo-input"
@@ -218,7 +278,7 @@ export function TitleScreen({
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
                     placeholder="https://github.com/kkiri722/antihero"
-                    className="w-full bg-input-surface border border-input-border rounded-xs px-4 py-3 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
+                    className="w-full bg-input-surface/92 border border-input-border rounded-xs px-4 py-3 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
                   />
                 </div>
 
@@ -235,16 +295,17 @@ export function TitleScreen({
                 </button>
               </form>
             ) : (
-              <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-1">
                 {ALL_AXES.map((axis) => {
                   const meta = AXIS_META[axis]
+                  const copy = CLASS_CARD_COPY[axis]
                   return (
                     <button
                       key={axis}
                       type="button"
                       disabled={loading}
                       onClick={() => onStyleStart(axis)}
-                      className="relative overflow-hidden text-left bg-card border border-hairline rounded-xs p-4 flex flex-col gap-2 transition-colors cursor-pointer hover:bg-input-surface disabled:opacity-50"
+                      className="group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs p-4 flex flex-col justify-between gap-3 transition-all duration-200 cursor-pointer hover:-translate-y-1 hover:bg-[#101420]/88 disabled:opacity-50 shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
                       style={{ borderColor: `${meta.hex}55` }}
                     >
                       <span
@@ -252,38 +313,52 @@ export function TitleScreen({
                         style={{ backgroundColor: meta.hex }}
                         aria-hidden="true"
                       />
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                      <span
+                        className="pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full blur-2xl opacity-15 group-hover:opacity-35 transition-opacity"
+                        style={{ backgroundColor: meta.hex }}
+                        aria-hidden="true"
+                      />
+                      <div className="relative z-10 flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
                           <span
-                            className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border"
-                            style={{ color: meta.hex, borderColor: `${meta.hex}66`, backgroundColor: `${meta.hex}14` }}
+                            className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-xs border"
+                            style={{ color: meta.hex, borderColor: `${meta.hex}77`, backgroundColor: `${meta.hex}18` }}
                           >
                             {meta.short}
                           </span>
-                          <span className="font-headline text-base font-bold text-on-surface">
-                            {meta.label}
+                          <span className="font-mono text-[10px] text-on-surface-muted">{copy.role}</span>
+                        </div>
+                        <span className="font-headline text-lg font-bold text-on-surface tracking-tight">
+                          {meta.label}
+                        </span>
+                        <p className="font-body text-[12px] leading-relaxed text-on-surface/80 keep-all">
+                          {copy.summary}
+                        </p>
+                      </div>
+                      <div className="relative z-10 flex flex-col gap-2 pt-2 border-t border-white/10">
+                        <div className="flex flex-col gap-1 text-[11px] text-on-surface-muted keep-all">
+                          <span className="truncate">
+                            <strong className="text-on-surface font-semibold">주력</strong> · {meta.mainSkill}
+                          </span>
+                          <span className="truncate">
+                            <strong className="text-on-surface font-semibold">궁극</strong> · {meta.ultName}
                           </span>
                         </div>
-                        <span className="font-mono text-[10px] text-on-surface-dim">{meta.roleTag}</span>
-                      </div>
-                      <div className="flex flex-col gap-0.5 font-body text-xs text-on-surface-muted keep-all">
-                        <span>
-                          <strong className="text-on-surface">주력:</strong> {meta.mainSkill}
-                        </span>
-                        <span>
-                          <strong className="text-on-surface">궁극:</strong> {meta.ultName}
+                        <span
+                          className="mt-0.5 inline-flex items-center justify-between font-mono text-[11px] font-bold"
+                          style={{ color: meta.hex }}
+                        >
+                          <span>출정하기</span>
+                          <span className="transition-transform group-hover:translate-x-1">→</span>
                         </span>
                       </div>
-                      <span className="mt-1 font-mono text-[11px] font-bold" style={{ color: meta.hex }}>
-                        바로 출정 →
-                      </span>
                     </button>
                   )
                 })}
               </div>
             )}
 
-            <div className="w-full max-w-[600px] bg-card/85 border border-hairline rounded-xs px-3.5 py-2.5 flex flex-col gap-2">
+            <div className="w-full max-w-[600px] bg-[#090b11]/78 backdrop-blur-md border border-white/12 rounded-xs px-3.5 py-2.5 flex flex-col gap-2 shadow-[0_12px_28px_rgba(0,0,0,0.48)]">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="font-mono text-[10px] font-bold text-primary tracking-wider">
                   [DEV] 테스트 시작 위치
@@ -328,7 +403,7 @@ export function TitleScreen({
               onClick={onSoloStart}
               className="self-center pt-1 font-body text-[13px] text-on-surface-muted underline underline-offset-4 hover:text-on-surface transition-colors cursor-pointer disabled:opacity-50 keep-all"
             >
-              레포 없이 사공사자 혼자 가보기 →
+              동료 없이 사공사자 혼자 도전하기 →
             </button>
 
             {errorMsg && (

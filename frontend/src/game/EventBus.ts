@@ -4,7 +4,7 @@ type EventMap = {
   hud: HudSnapshot
   brandChoices: BrandChoice[]
   runEnd: RunVerdict
-  floorTransition: { floor: 1 | 2 | 3 | 4 | 5 }
+  floorTransition: { floor: 1 | 2 | 3 | 4 | 5 | 6 }
 }
 
 type Listener<T> = (payload: T) => void

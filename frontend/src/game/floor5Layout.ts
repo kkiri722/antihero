@@ -220,7 +220,7 @@ export function clampToFloor5Bounds(
   }
 
   if (shape === 'diamond') {
-    const comp = Math.max(0, Math.min(0.22, compressionFactor))
+    const comp = Math.max(0, Math.min(0.42, compressionFactor))
     const rx = DIAMOND_BOUNDS.rx * (1 - comp) - r * 0.5
     const ry = DIAMOND_BOUNDS.ry * (1 - comp) - r * 0.4
     const dx = x - DIAMOND_BOUNDS.cx

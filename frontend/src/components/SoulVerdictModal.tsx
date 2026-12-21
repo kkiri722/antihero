@@ -241,6 +241,11 @@ export function SoulVerdictModal({
                     {record.recordBadge}
                   </span>
                 )}
+                {verdict.cleared && verdict.totalRooms >= 17 && (
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-danger text-danger bg-danger/10 w-fit">
+                    제2막 [7~12층] 해금됨 · Reflog 보존
+                  </span>
+                )}
               </div>
               <h1 className="font-headline text-2xl sm:text-[26px] font-bold text-primary keep-all">
                 【 {verdict.title} 】

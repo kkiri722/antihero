@@ -247,6 +247,83 @@ export function GameHudOverlay({
         </div>
       )}
 
+      {/* MMO Raid QTE Key Sequence Overlay */}
+      {hud?.raidQte && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
+          <div
+            className={`relative overflow-hidden bg-[#0b0d14]/94 backdrop-blur-md border-2 rounded-xs px-6 py-4 flex flex-col items-center gap-3 shadow-[0_20px_60px_rgba(0,0,0,0.88)] ${
+              hud.raidQte.wrongFlash ? 'border-danger animate-pulse' : 'border-primary'
+            }`}
+          >
+            <span className="font-headline text-sm sm:text-base font-bold text-primary keep-all">
+              {hud.raidQte.title}
+            </span>
+            <div className="flex items-center gap-2">
+              {hud.raidQte.keys.map((k, i) => {
+                const done = i < hud.raidQte!.index
+                const active = i === hud.raidQte!.index
+                return (
+                  <div
+                    key={`${k}-${i}`}
+                    className={`min-w-[44px] h-[44px] px-2.5 flex items-center justify-center rounded-xs border-2 font-mono text-sm font-black transition-all ${
+                      done
+                        ? 'bg-success/25 border-success text-success scale-95'
+                        : active
+                          ? 'bg-primary text-on-primary border-primary scale-110 shadow-[0_0_18px_rgba(245,197,66,0.75)]'
+                          : 'bg-surface/80 border-hairline text-on-surface-muted'
+                    }`}
+                  >
+                    {k === 'SPACE' ? '␣' : k}
+                  </div>
+                )
+              })}
+            </div>
+            <div className="w-full h-2 bg-track overflow-hidden rounded-full min-w-[260px]">
+              <div
+                className="h-full transition-[width] duration-75"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (hud.raidQte.timeLeft / hud.raidQte.maxTime) * 100))}%`,
+                  backgroundColor: hud.raidQte.timeLeft < 1.5 ? '#ef4444' : '#f5c542',
+                }}
+              />
+            </div>
+            <span className="font-mono text-[10px] text-on-surface-dim">
+              오입력 -0.4초 · {hud.raidQte.timeLeft.toFixed(1)}s
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Lost Ark-style Just-Space Counter Parry Prompt */}
+      {hud?.raidParry && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4">
+          <div
+            className={`px-6 py-3 rounded-xs border-2 backdrop-blur-md flex flex-col items-center gap-2 shadow-[0_16px_48px_rgba(0,0,0,0.85)] transition-all ${
+              hud.raidParry.inWindow
+                ? 'bg-primary/25 border-primary scale-110'
+                : 'bg-[#08121c]/90 border-[#38bdf8]'
+            }`}
+          >
+            <span
+              className={`font-headline text-sm sm:text-base font-bold keep-all ${
+                hud.raidParry.inWindow ? 'text-primary' : 'text-[#38bdf8]'
+              }`}
+            >
+              {hud.raidParry.inWindow ? '⚡ 지금 SPACE! 카운터!' : hud.raidParry.title}
+            </span>
+            <div className="w-48 h-2 bg-track overflow-hidden rounded-full">
+              <div
+                className="h-full transition-[width] duration-75"
+                style={{
+                  width: `${Math.round(hud.raidParry.progress * 100)}%`,
+                  backgroundColor: hud.raidParry.inWindow ? '#fde047' : '#38bdf8',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Room Clear 3-Choice Brand Selection (1-click instant or press 1/2/3) */}
       {brandChoices && brandChoices.length > 0 && (
         <div className="pointer-events-auto fixed inset-0 z-50 bg-black/75 flex items-center justify-center px-4">

@@ -3,7 +3,9 @@ import type {
   BatPhase,
   ButterflyPhase,
   ChainPhase,
+  CheonnyeoPhase,
   EchoPhase,
+  GeumgangPhase,
   JailerPhase,
   ParrotPhase,
   ScarecrowPhase,
@@ -16,7 +18,7 @@ import type { RunConfig, SoulAxis } from './types.ts'
 
 export type { AnyEnemyKind, SpawnableEnemyKind } from './enemyRegistry.ts'
 
-export type BossWipeKind = 'f2_404_pulse' | 'f3_blank_erase'
+export type BossWipeKind = 'f2_404_pulse' | 'f3_blank_erase' | 'f4_mirror_flash'
 
 export interface EnemyEntity {
   id: number
@@ -52,6 +54,9 @@ export interface EnemyEntity {
   parrotPhase?: ParrotPhase
   jailerPhase?: JailerPhase
   echoPhase?: EchoPhase
+  cheonnyeoPhase?: CheonnyeoPhase
+  geumgangPhase?: GeumgangPhase
+  linkedBrazierIndex?: number
   isRage?: boolean
   orbitDir: 1 | -1
   lungeDirX: number
@@ -67,6 +72,7 @@ export interface EnemyEntity {
   mirrorShieldMax?: number
   facingX?: number
   facingY?: number
+  jiangshiShieldBroken?: boolean
 }
 
 export interface ProjEntity {
@@ -115,6 +121,7 @@ export interface PillarEntity {
 export interface HazardZone {
   g: Phaser.GameObjects.Graphics
   decal?: Phaser.GameObjects.Image
+  vortex?: Phaser.GameObjects.Image
   label?: Phaser.GameObjects.Text
   x: number
   y: number
@@ -133,6 +140,7 @@ export interface TurretEntity {
   sprite: Phaser.GameObjects.Image
   shadow: Phaser.GameObjects.Image
   glow: Phaser.GameObjects.Image
+  ring?: Phaser.GameObjects.Image
   x: number
   y: number
   life: number
@@ -169,6 +177,8 @@ export interface ArenaHost {
   readonly heroX: number
   readonly heroY: number
   readonly prevHeroX: number
+  readonly aimX: number
+  readonly aimY: number
   readonly dashTimer: number
   readonly runEnded: boolean
   readonly roomPaused: boolean
@@ -223,4 +233,22 @@ export interface ArenaHost {
   setSoulIsolated(isolated: boolean, cageX?: number, cageY?: number): void
   triggerHitstop(sec: number): void
   setNotice(msg: string, durationSec: number): void
+  readonly raidMechanicActive: boolean
+  startKeySequenceGimmick(opts: {
+    title: string
+    length: number
+    durationSec: number
+    onSuccess: () => void
+    onFail: () => void
+  }): void
+  startJustSpaceCounter(opts: {
+    title: string
+    boss: EnemyEntity
+    durationSec: number
+    windowSec: number
+    onSuccess: () => void
+    onFail: () => void
+  }): void
+  spawnShockwaveRing(x: number, y: number, maxRadius: number, speed: number, dmg: number, tint: number): void
+  clearEnemyProjectiles(): void
 }
