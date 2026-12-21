@@ -50,8 +50,8 @@ function downloadVerdictCardPng(
   ctx.font = 'bold 23px "JetBrains Mono", monospace'
   ctx.fillText(
     verdict.cleared
-      ? '1층 나태지옥 돌파 완료'
-      : `1층 나태지옥 ${verdict.reachedRoom}/${verdict.totalRooms}방 사망`,
+      ? `${formatRoomReached(verdict)} 완료`
+      : `${formatRoomReached(verdict)} 사망`,
     112,
     144
   )
@@ -100,7 +100,7 @@ function downloadVerdictCardPng(
     colW,
     cellH,
     '도달 구역',
-    verdict.cleared ? `1층 돌파 (${verdict.totalRooms}/${verdict.totalRooms}방)` : `1층 ${verdict.reachedRoom}/${verdict.totalRooms}방`,
+    formatRoomReached(verdict),
     record.prevBestLabel ?? (profile.mode === 'soul' ? '첫 출정 기록' : '기록 미저장 모드'),
     accent
   )
@@ -118,7 +118,7 @@ function downloadVerdictCardPng(
     318 + cellH + 16,
     colW,
     cellH,
-    '망령 진화',
+    '최종 빌드',
     evolution.headline,
     evolution.detail,
     evolution.mainSwapped ? '#F5C542' : AXIS_META[evolution.finalAxis].hex
@@ -129,7 +129,7 @@ function downloadVerdictCardPng(
     colW,
     cellH,
     '성향 판정',
-    verdict.isPurebloodConsistent ? '순혈 일관' : `성향 변이 ${verdict.driftRate}%`,
+    verdict.isPurebloodConsistent ? '초심 유지' : `성향 변화 ${verdict.driftRate}%`,
     record.isNewRecord ? '최고 기록 경신' : (record.prevBestLabel ?? `최종 주축 ${AXIS_META[verdict.topAxis].short}`),
     record.isNewRecord ? '#F5C542' : '#F4F4F5'
   )
@@ -234,7 +234,7 @@ export function SoulVerdictModal({
                     verdict.cleared ? 'text-success border-success' : 'text-danger border-danger'
                   }`}
                 >
-                  {verdict.cleared ? '1층 돌파 완료' : `1층 ${verdict.reachedRoom}/${verdict.totalRooms}방 사망`}
+                  {verdict.cleared ? `${roomText} 완료` : `${roomText} 사망`}
                 </span>
                 {record.isNewRecord && record.recordBadge && (
                   <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-primary text-primary bg-primary/10 w-fit">
@@ -286,7 +286,7 @@ export function SoulVerdictModal({
 
           <div className="bg-surface border border-hairline rounded-xs p-3 flex flex-col gap-1">
             <span className="font-mono text-[10px] text-on-surface-dim uppercase tracking-wider">
-              망령 진화
+              최종 빌드
             </span>
             <span
               className="font-headline text-sm font-bold tabular-nums"
@@ -309,7 +309,7 @@ export function SoulVerdictModal({
               {verdict.title}
             </span>
             <span className="font-mono text-[11px] text-on-surface-muted tabular-nums">
-              {verdict.isPurebloodConsistent ? '순혈 일관' : `성향 변이 ${verdict.driftRate}%`}
+              {verdict.isPurebloodConsistent ? '초심 유지' : `성향 변화 ${verdict.driftRate}%`}
             </span>
           </div>
         </div>

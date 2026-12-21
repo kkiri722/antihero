@@ -31,10 +31,31 @@ export function formatDuration(sec: number): string {
 }
 
 export function formatRoomReached(verdict: RunVerdict): string {
-  if (verdict.cleared) {
-    return `1층 나태지옥 돌파 (${verdict.totalRooms}/${verdict.totalRooms}방)`
+  if (verdict.totalRooms <= 3) {
+    if (verdict.cleared) {
+      return `1층 나태지옥 돌파 (${verdict.totalRooms}/${verdict.totalRooms}방)`
+    }
+    return `1층 나태지옥 ${verdict.reachedRoom}/${verdict.totalRooms}방`
   }
-  return `1층 나태지옥 ${verdict.reachedRoom}/${verdict.totalRooms}방`
+  if (verdict.totalRooms <= 6) {
+    if (verdict.cleared) {
+      return `2층 404 무간지옥 돌파 (${verdict.reachedRoom}/${verdict.totalRooms}방)`
+    }
+    if (verdict.reachedRoom <= 3) {
+      return `1층 나태지옥 ${verdict.reachedRoom}/3방`
+    }
+    return `2층 404 무간지옥 ${verdict.reachedRoom - 3}/3방`
+  }
+  if (verdict.cleared) {
+    return `3층 무명지옥 돌파 (${verdict.reachedRoom}/${verdict.totalRooms}방)`
+  }
+  if (verdict.reachedRoom <= 3) {
+    return `1층 나태지옥 ${verdict.reachedRoom}/3방`
+  }
+  if (verdict.reachedRoom <= 6) {
+    return `2층 404 무간지옥 ${verdict.reachedRoom - 3}/3방`
+  }
+  return `3층 무명지옥 ${verdict.reachedRoom - 6}/3방`
 }
 
 export function evaluateRecordProgress(
@@ -51,24 +72,26 @@ export function evaluateRecordProgress(
     }
   }
 
+  const clearFloorLabel =
+    verdict.totalRooms <= 3 ? '1층 돌파' : verdict.totalRooms <= 6 ? '2층 돌파' : '3층 돌파'
   const runNumber = (prev?.runs ?? 0) + 1
   if (!prev) {
     return {
       isNewRecord: true,
-      recordBadge: verdict.cleared ? '최고 기록 경신 · 첫 출정 돌파' : '명부 첫 등재 · 최고 기록',
+      recordBadge: verdict.cleared ? `최고 기록 경신 · 첫 ${clearFloorLabel}` : '명부 첫 등재 · 최고 기록',
       runNumber,
       prevBestLabel: null,
     }
   }
 
   const prevBestLabel = prev.cleared
-    ? '기존 최고: 1층 돌파'
+    ? `기존 최고: ${clearFloorLabel}`
     : `기존 최고: ${prev.bestRoom}/${verdict.totalRooms}방`
 
   if (!prev.cleared && verdict.cleared) {
     return {
       isNewRecord: true,
-      recordBadge: '최고 기록 경신 · 첫 1층 돌파',
+      recordBadge: `최고 기록 경신 · 첫 ${clearFloorLabel}`,
       runNumber,
       prevBestLabel,
     }
@@ -109,7 +132,8 @@ export function buildEvolutionSummary(
   const mainSwapped = verdict.topAxis !== initialMainAxis
   const fromShort = AXIS_META[initialMainAxis].short
   const toShort = AXIS_META[verdict.topAxis].short
-  const headline = `${fromShort} → ${toShort}`
+  const mainLv = verdict.axisLevels?.[initialMainAxis] ?? 1
+  const headline = mainLv > 1 ? `${fromShort} Lv.${mainLv}` : `${fromShort} → ${toShort}`
 
   if (mainSwapped) {
     return {
@@ -117,7 +141,7 @@ export function buildEvolutionSummary(
       finalAxis: verdict.topAxis,
       mainSwapped: true,
       headline,
-      detail: `주혼 교체 · ${AXIS_META[verdict.topAxis].mainSkill}`,
+      detail: `플레이 성향 이동 · ${AXIS_META[verdict.topAxis].label} 선호`,
     }
   }
 
@@ -125,7 +149,7 @@ export function buildEvolutionSummary(
     initialAxis: initialMainAxis,
     finalAxis: verdict.topAxis,
     mainSwapped: false,
-    headline,
-    detail: `주혼 유지 · 성향 변화 ${verdict.driftRate}%`,
+    headline: `${fromShort} Lv.${mainLv}`,
+    detail: `주력 유지 · 성향 변화 ${verdict.driftRate}%`,
   }
 }

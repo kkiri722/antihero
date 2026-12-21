@@ -1,4 +1,4 @@
-import { ALL_AXES, AXIS_META, type SoulAxis } from '../game/types'
+import { ALL_AXES, AXIS_META, DUO_SYNERGY_META, type DuoSynergyId, type SoulAxis } from '../game/types'
 
 export interface SavedRepoEntry {
   bestRoom: number
@@ -17,21 +17,21 @@ const AXIS_SIGNALS: Record<SoulAxis, string> = {
 const CONTROLS: readonly { key: string; label: string }[] = [
   { key: 'WASD / 방향키', label: '이동' },
   { key: '좌클릭 (유지)', label: '404 부적 평타' },
-  { key: '우클릭 / E', label: '망령 주혼기' },
+  { key: '우클릭 / E', label: '주력 스킬 발동' },
   { key: 'Space', label: '무적 대시' },
-  { key: 'Q', label: '각성기 폭발' },
-  { key: '1 / 2 / 3', label: '영혼 낙인 즉시 선택' },
+  { key: 'Q', label: '필살기 (게이지 100%)' },
+  { key: '1 / 2 / 3', label: '스킬 강화 선택' },
 ]
 
 export function BuildGuideView() {
   return (
-    <div className="w-full max-w-[920px] flex flex-col gap-6 pt-4 pb-10">
+    <div className="w-full max-w-[960px] flex flex-col gap-6 pt-4 pb-10">
       <div className="flex flex-col gap-1.5 text-center">
         <h2 className="font-headline text-2xl sm:text-[28px] font-bold tracking-tight keep-all">
           빌드 가이드
         </h2>
         <p className="font-body text-sm text-on-surface-muted keep-all">
-          레포 언어로 시작 4속성이 정해지고, 플레이 중 고른 낙인으로 성향이 진화해.
+          내 레포 언어로 시작 직군이 정해지고, 각 층 보스를 잡을 때마다 평타·주력 스킬·전용 필살기가 1단계씩 크게 각성해.
         </p>
       </div>
 
@@ -62,88 +62,179 @@ export function BuildGuideView() {
           return (
             <article
               key={axis}
-              className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-3"
+              className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-3.5"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: meta.hex }}
-                  />
-                  <h3 className="font-headline text-base font-bold text-on-surface">
-                    {meta.label}
-                  </h3>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: meta.hex }}
+                    />
+                    <h3 className="font-headline text-base font-bold text-on-surface">
+                      {meta.label}
+                    </h3>
+                    <span className="font-mono text-[10px] text-on-surface-muted">
+                      {meta.roleTag}
+                    </span>
+                  </div>
+                  <p className="font-mono text-[11px] text-on-surface-dim leading-relaxed">
+                    {AXIS_SIGNALS[axis]}
+                  </p>
                 </div>
                 <span
-                  className="font-mono text-[11px] font-bold px-2 py-0.5 border rounded-xs"
+                  className="font-mono text-[11px] font-bold px-2 py-0.5 border rounded-xs shrink-0"
                   style={{ color: meta.hex, borderColor: `${meta.hex}66` }}
                 >
                   {meta.short}
                 </span>
               </div>
 
-              <p className="font-mono text-[11px] text-on-surface-dim leading-relaxed">
-                {AXIS_SIGNALS[axis]}
-              </p>
+              <div className="flex flex-col gap-1.5 pt-2 border-t border-hairline">
+                <span className="font-mono text-[11px] font-bold text-on-surface">
+                  평타 진화 (좌클릭)
+                </span>
+                <ol className="flex flex-col gap-1">
+                  {meta.primaryLevels.map((desc, idx) => (
+                    <li
+                      key={desc}
+                      className="flex items-start gap-2 font-body text-[11px] text-on-surface-muted keep-all leading-relaxed"
+                    >
+                      <span className="font-mono text-[10px] font-bold text-on-surface-dim shrink-0">
+                        Lv.{idx + 1}
+                      </span>
+                      <span>{desc}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
 
-              <div className="flex flex-col gap-2 pt-1 border-t border-hairline">
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-mono text-[11px] text-on-surface-muted">
-                    주혼 (우클릭 / E) · <strong className="text-on-surface">{meta.mainSkill}</strong>
-                  </span>
-                  <span className="font-body text-xs text-on-surface-muted keep-all">
-                    {meta.mainDesc}
-                  </span>
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-mono text-[11px] text-on-surface-muted">
-                    부혼 (상시 패시브) · <strong className="text-on-surface">{meta.subSkill}</strong>
-                  </span>
-                  <span className="font-body text-xs text-on-surface-muted keep-all">
-                    {meta.subDesc}
-                  </span>
-                </div>
+              <div className="flex flex-col gap-2 pt-2 border-t border-hairline">
+                <span className="font-mono text-[11px] font-bold" style={{ color: meta.hex }}>
+                  주력 스킬 (우클릭 / E) · {meta.mainSkill}
+                </span>
+                <ol className="flex flex-col gap-1.5">
+                  {meta.mainLevels.map((desc, idx) => (
+                    <li
+                      key={desc}
+                      className="flex items-start gap-2 font-body text-xs text-on-surface-muted keep-all leading-relaxed"
+                    >
+                      <span
+                        className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border shrink-0 mt-0.5"
+                        style={{ color: meta.hex, borderColor: `${meta.hex}55` }}
+                      >
+                        Lv.{idx + 1}
+                      </span>
+                      <span>{desc}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="flex flex-col gap-1 pt-2 border-t border-hairline">
+                <span className="font-mono text-[11px] font-bold text-primary">
+                  전용 필살기 (Q) · {meta.ultName}
+                </span>
+                <p className="font-body text-[11px] text-on-surface-muted keep-all leading-relaxed">
+                  {meta.ultDesc}
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-1.5 pt-2 border-t border-hairline">
+                <span className="font-mono text-[11px] font-bold text-on-surface">
+                  다른 직군 선택 시 보조 효과
+                </span>
+                <ul className="flex flex-col gap-1">
+                  {meta.passiveLevels.map((desc, idx) => (
+                    <li
+                      key={desc}
+                      className="flex items-start gap-2 font-body text-[11px] text-on-surface-dim keep-all leading-relaxed"
+                    >
+                      <span className="font-mono text-[10px] font-bold text-on-surface-muted shrink-0">
+                        Lv.{idx + 1}
+                      </span>
+                      <span>{desc}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </article>
           )
         })}
       </section>
 
+      <section className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="font-mono text-xs font-bold text-primary tracking-wider uppercase">
+            2축 듀오 시너지 (6종)
+          </h3>
+          <span className="font-mono text-[11px] text-on-surface-dim keep-all">
+            주력 Lv.2 + 다른 축 Lv.1 이상 달성 시 자동 해금
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {(Object.keys(DUO_SYNERGY_META) as DuoSynergyId[]).map((duoId) => {
+            const duo = DUO_SYNERGY_META[duoId]
+            return (
+              <div
+                key={duoId}
+                className="bg-input-surface border border-hairline rounded-xs p-3 flex flex-col gap-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-headline text-xs font-bold" style={{ color: duo.hex }}>
+                    ⚡ {duo.name}
+                  </span>
+                  <span className="font-mono text-[10px] text-on-surface-dim">
+                    {AXIS_META[duo.axes[0]].short} + {AXIS_META[duo.axes[1]].short}
+                  </span>
+                </div>
+                <p className="font-body text-[11px] text-on-surface-muted keep-all leading-relaxed">
+                  {duo.desc}
+                </p>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         <section className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-2.5">
           <h3 className="font-mono text-xs font-bold text-primary tracking-wider uppercase">
-            성향 진화 규칙
+            강화 · 진화 규칙
           </h3>
           <ul className="flex flex-col gap-2 font-body text-[13px] text-on-surface-muted keep-all leading-relaxed">
             <li>
-              <strong className="text-on-surface">시작 100pt</strong>로 출발해, 방을 깰 때마다 고르는 영혼 낙인이 해당 속성에{' '}
-              <span className="font-mono text-on-surface tabular-nums">+18pt</span>(보스전{' '}
-              <span className="font-mono text-on-surface tabular-nums">+30pt</span>) 쌓여.
+              <strong className="text-on-surface">일반 방은 끊김 없이 자동 진행:</strong> 잡몹 방을 정리하면 잠깐 숨을 고르며{' '}
+              <span className="font-mono text-on-surface tabular-nums">+10 HP</span> 회복 후 바로 다음 방으로 넘어가.
             </li>
             <li>
-              다른 속성이 현재 주혼을 역전하면 전투 도중 <strong className="text-on-surface">주혼 스킬이 실시간 교체</strong>돼.
+              <strong className="text-on-surface">보스 처치 시 스테이지당 1회 대형 각성:</strong> 각 층 보스(3·6·9방)를 잡으면 고른 카드가{' '}
+              <strong className="text-primary">즉시 +1레벨 진화</strong>하고{' '}
+              <span className="font-mono text-on-surface tabular-nums">+25 HP</span>를 회복해.
             </li>
             <li>
-              출발 전 브리핑에서 <strong className="text-on-surface">주혼↔부혼 뒤집기</strong>와{' '}
-              <strong className="text-on-surface">미련 기질 반전</strong>으로 색다른 빌드를 짤 수 있어.
+              <strong className="text-on-surface">주력 스킬은 절대 교체되지 않아.</strong> 주력 축을 고르면 평타와 주력 스킬이 함께 진화하고, 다른 축을 고르면 보조 기믹이 해금돼.
+            </li>
+            <li>
+              주력이 <span className="font-mono text-on-surface">Lv.2</span> 이상이고 다른 축이{' '}
+              <span className="font-mono text-on-surface">Lv.1</span> 이상이면 <strong className="text-primary">듀오 시너지</strong>가 자동으로 열려.
             </li>
           </ul>
         </section>
 
         <section className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-2.5">
           <h3 className="font-mono text-xs font-bold text-danger tracking-wider uppercase">
-            1층 나태지옥 공략
+            1~3층 공략
           </h3>
           <ul className="flex flex-col gap-2 font-body text-[13px] text-on-surface-muted keep-all leading-relaxed">
             <li>
-              <strong className="text-on-surface">1방 (입구)</strong> · //TODO 좀비와 에러 박쥐 무리 정리. 평타·주혼 손풀기.
+              <strong className="text-on-surface">1층 나태지옥</strong> · 초안 망령·에러 박쥐 → 태만판관 &lsquo;만년초안&rsquo;(<span className="font-mono text-on-surface">[내일 하자]</span> 붓 링 회피).
             </li>
             <li>
-              <strong className="text-on-surface">2방 (정체 구간)</strong> · 시계 기둥으로 탄막을 가리고, 둔화 늪과 정예 개체를 먼저 끊어.
+              <strong className="text-on-surface">2층 404 무간지옥</strong> · <strong className="text-on-surface">무너지는 발판</strong>은 대시로 넘고, <strong className="text-on-surface">302 워프 발판</strong>으로 탈출. 보스 <strong className="text-on-surface">허공나루</strong>의 <span className="font-mono text-danger">붉은 404 말뚝</span>은 먼저 부숴.
             </li>
             <li>
-              <strong className="text-on-surface">3방 (보스)</strong> · 태만판관 &lsquo;만년초안&rsquo;. 회전 시계침,{' '}
-              <span className="font-mono text-on-surface">[내일 하자]</span> 사각 결계, 체력 50% 이하 박쥐 소환을 대시로 피해.
+              <strong className="text-on-surface">3층 무명지옥</strong> · 부적을 쏴 <strong className="text-on-surface">백지 안개</strong>를 걷어 허수아비를 드러내고, 온전한 석주 뒤로 숨어(부서진 석주는 탄막 통과). 보스 <strong className="text-on-surface">백지두루마리</strong>의 <span className="font-mono text-on-surface">無 · 空</span> 낙하 링과 먹물 웅덩이 예고를 피해.
             </li>
           </ul>
         </section>
@@ -207,11 +298,11 @@ export function SoulLedgerView({
                   </span>
                   {info.cleared ? (
                     <span className="font-mono text-[11px] font-bold text-success border border-success/50 px-1.5 py-0.5 rounded-xs">
-                      1층 돌파
+                      돌파 완료
                     </span>
                   ) : (
                     <span className="font-mono text-[11px] text-on-surface-dim border border-hairline px-1.5 py-0.5 rounded-xs tabular-nums">
-                      최고 {info.bestRoom}/3방
+                      최고 {info.bestRoom}방
                     </span>
                   )}
                 </div>

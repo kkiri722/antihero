@@ -1,26 +1,85 @@
-import { ALL_AXES, AXIS_META, type AxisBreakdown, type BrandChoice, type RunVerdict, type SoulAxis } from './types'
+import {
+  ALL_AXES,
+  AXIS_META,
+  DUO_SYNERGY_META,
+  type AxisBreakdown,
+  type BrandChoice,
+  type DuoSynergyId,
+  type RunVerdict,
+  type SoulAxis,
+} from './types.ts'
 
-const BRAND_POOL: Record<SoulAxis, Omit<BrandChoice, 'points'>[]> = {
-  frontend: [
-    { id: 'fe_haste', axis: 'frontend', title: '연사 최적화', description: '부적 발사 속도 +20%', statKey: 'fire_rate', value: 0.2 },
-    { id: 'fe_dash', axis: 'frontend', title: '프레임 스킵 대시', description: '대시 쿨타임 -22% · 이동속도 +8%', statKey: 'dash_cd', value: 0.22 },
-    { id: 'fe_crit', axis: 'frontend', title: '크리티컬 렌더', description: '치명타 확률 +12%', statKey: 'crit', value: 0.12 },
-  ],
-  backend: [
-    { id: 'be_dmg', axis: 'backend', title: '고출력 워커', description: '모든 공격 피해량 +22%', statKey: 'damage', value: 0.22 },
-    { id: 'be_cd', axis: 'backend', title: '비동기 파이프라인', description: '주혼 스킬 쿨타임 -20%', statKey: 'soul_cd', value: 0.2 },
-    { id: 'be_heal', axis: 'backend', title: '자동 복구 훅', description: '체력 +25 즉시 회복 · 피해량 +10%', statKey: 'heal', value: 25 },
-  ],
-  data: [
-    { id: 'da_heal', axis: 'data', title: '쿼리 흡수', description: '체력 +30 즉시 회복 · 치명타 +6%', statKey: 'heal', value: 30 },
-    { id: 'da_cd', axis: 'data', title: '인덱스 가속', description: '주혼 스킬 쿨타임 -22%', statKey: 'soul_cd', value: 0.22 },
-    { id: 'da_dmg', axis: 'data', title: '정규화 부식', description: '모든 공격 피해량 +18%', statKey: 'damage', value: 0.18 },
-  ],
-  system: [
-    { id: 'sy_shield', axis: 'system', title: '커널 철벽', description: '방어막 +1 · 체력 +20 회복', statKey: 'shield', value: 1 },
-    { id: 'sy_spd', axis: 'system', title: '제로카피 기동', description: '이동속도 +14% · 대시 쿨타임 -12%', statKey: 'move_speed', value: 0.14 },
-    { id: 'sy_dmg', axis: 'system', title: '베어메탈 폭격', description: '모든 공격 피해량 +25%', statKey: 'damage', value: 0.25 },
-  ],
+const MAIN_TITLES: Record<SoulAxis, readonly [string, string, string]> = {
+  frontend: ['화면 폭격', '이벤트 전파 (Lv.2)', '초고속 폭풍 난사 (Lv.3)'],
+  backend: ['자동 워커 포탑', '오토스케일링 (Lv.2)', '로드밸런싱 삼각진 (Lv.3)'],
+  data: ['데이터 블랙홀', 'JOIN 피해 공유 (Lv.2)', '인덱스 대폭발 (Lv.3)'],
+  system: ['방화벽 반격', '리버스 프록시 (Lv.2)', '무중단 회전 방벽 (Lv.3)'],
+}
+
+const PASSIVE_TITLES: Record<SoulAxis, readonly [string, string, string]> = {
+  frontend: ['연사 최적화 (보조 Lv.1)', '대시 잔상 사격 (보조 Lv.2)', '치명타 경직 (보조 Lv.3)'],
+  backend: ['관통 출력 강화 (보조 Lv.1)', '백그라운드 드론 (보조 Lv.2)', '워커 오버클럭 (보조 Lv.3)'],
+  data: ['유도 부식탄 (보조 Lv.1)', '데이터 흡수 (보조 Lv.2)', '독파동 폭발 (보조 Lv.3)'],
+  system: ['방어막 증설 (보조 Lv.1)', '충격 방벽 (보조 Lv.2)', '자동 복구 방벽 (보조 Lv.3)'],
+}
+
+const OVERDRIVE_BOOST: Record<
+  SoulAxis,
+  { title: string; description: string; statKey: BrandChoice['statKey']; value: number }
+> = {
+  frontend: {
+    title: '화면 폭격 오버드라이브',
+    description: '이미 최고 진화 달성! 연사속도 +18% · 치명타 +8%',
+    statKey: 'fire_rate',
+    value: 0.18,
+  },
+  backend: {
+    title: '워커 클러스터 오버드라이브',
+    description: '이미 최고 진화 달성! 모든 피해 +20%',
+    statKey: 'damage',
+    value: 0.2,
+  },
+  data: {
+    title: '블랙홀 오버드라이브',
+    description: '이미 최고 진화 달성! 주력 쿨타임 -15% · 체력 +25',
+    statKey: 'soul_cd',
+    value: 0.15,
+  },
+  system: {
+    title: '철벽 방화벽 오버드라이브',
+    description: '이미 최고 진화 달성! 방어막 +1 · 체력 +30',
+    statKey: 'shield',
+    value: 1,
+  },
+}
+
+const DUO_IDS = Object.keys(DUO_SYNERGY_META) as DuoSynergyId[]
+
+export function getDuoId(a: SoulAxis, b: SoulAxis): DuoSynergyId | null {
+  if (a === b) return null
+  for (const id of DUO_IDS) {
+    const [x, y] = DUO_SYNERGY_META[id].axes
+    if ((x === a && y === b) || (x === b && y === a)) return id
+  }
+  return null
+}
+
+export function getActiveDuos(levels: AxisBreakdown, mainAxis: SoulAxis): DuoSynergyId[] {
+  if (levels[mainAxis] < 2) return []
+  const out: DuoSynergyId[] = []
+  for (const other of ALL_AXES) {
+    if (other === mainAxis || levels[other] < 1) continue
+    const duoId = getDuoId(mainAxis, other)
+    if (duoId) out.push(duoId)
+  }
+  return out
+}
+
+function computeLevel(stacks: number, isMainSkill: boolean): number {
+  if (isMainSkill) {
+    return Math.min(3, 1 + stacks)
+  }
+  return Math.min(3, stacks)
 }
 
 function toPercentages(raw: AxisBreakdown): AxisBreakdown {
@@ -39,7 +98,12 @@ function toPercentages(raw: AxisBreakdown): AxisBreakdown {
   return out
 }
 
-function pickPersonaTitle(top: SoulAxis, second: SoulAxis, topPct: number, balanced: boolean): { title: string; comment: string } {
+function pickPersonaTitle(
+  top: SoulAxis,
+  second: SoulAxis,
+  topPct: number,
+  balanced: boolean
+): { title: string; comment: string } {
   if (balanced) {
     return {
       title: '찍먹과 융합의 바이브 마스터',
@@ -47,26 +111,37 @@ function pickPersonaTitle(top: SoulAxis, second: SoulAxis, topPct: number, balan
     }
   }
   if (topPct >= 60) {
-    if (top === 'frontend') return { title: '픽셀에 미친 인터랙션 중독자', comment: '화려한 연사와 대시 손맛에 영혼을 판 감각파네.' }
-    if (top === 'backend') return { title: '자동화 없인 못 사는 설계주의자', comment: '포탑 깔고 각 재며 안정적으로 판을 통제하는 아키텍트야.' }
-    if (top === 'data') return { title: '지옥까지 정규화하는 쿼리 연금술사', comment: '적을 한곳에 모아 녹여버리는 계산적인 지속딜 장인이군.' }
+    if (top === 'frontend')
+      return { title: '픽셀에 미친 인터랙션 중독자', comment: '화려한 연사와 대시 손맛에 영혼을 판 감각파네.' }
+    if (top === 'backend')
+      return { title: '자동화 없인 못 사는 설계주의자', comment: '포탑 깔고 각 재며 안정적으로 판을 통제하는 아키텍트야.' }
+    if (top === 'data')
+      return { title: '지옥까지 정규화하는 쿼리 연금술사', comment: '적을 한곳에 모아 녹여버리는 계산적인 지속딜 장인이군.' }
     return { title: '맨몸으로 탄막 씹는 커널 무투가', comment: '피하기보다 패링과 맞딜로 정면 돌파하는 야수의 심장이야.' }
   }
   const pair = new Set<SoulAxis>([top, second])
-  if (pair.has('frontend') && pair.has('backend')) return { title: '혼자 다 해먹는 육각형 풀스택', comment: '기동성과 화력 밸런스를 칼같이 맞춘 1인 빌더의 정석.' }
-  if (pair.has('frontend') && pair.has('data')) return { title: '유도탄에 집착하는 대시보드 술사', comment: '화려한 연사에 유도·부식까지 챙긴 빈틈없는 실속파.' }
-  if (pair.has('frontend') && pair.has('system')) return { title: '반응속도 0.1초 칼각 액션광', comment: '초고속 대시로 파고들어 근접 패링만 노리는 하이라이트 제조기.' }
-  if (pair.has('backend') && pair.has('data')) return { title: '보스 피를 말려 죽이는 파이프라인 군주', comment: '포탑과 중력장으로 방 전체를 통제 구역으로 만드는 전략가.' }
+  if (pair.has('frontend') && pair.has('backend'))
+    return { title: '혼자 다 해먹는 육각형 풀스택', comment: '기동성과 화력 밸런스를 칼같이 맞춘 1인 빌더의 정석.' }
+  if (pair.has('frontend') && pair.has('data'))
+    return { title: '유도탄에 집착하는 대시보드 술사', comment: '화려한 연사에 유도·부식까지 챙긴 빈틈없는 실속파.' }
+  if (pair.has('frontend') && pair.has('system'))
+    return { title: '반응속도 0.1초 칼각 액션광', comment: '초고속 대시로 파고들어 근접 패링만 노리는 하이라이트 제조기.' }
+  if (pair.has('backend') && pair.has('data'))
+    return { title: '보스 피를 말려 죽이는 파이프라인 군주', comment: '포탑과 중력장으로 방 전체를 통제 구역으로 만드는 전략가.' }
   return { title: '절대 안 죽는 무중단 철벽 요새', comment: '실드·포탑·패링으로 지옥 한복판에 서버실을 짓는 중장갑파.' }
 }
 
 export class SoulDriftTracker {
   private readonly initial: AxisBreakdown
   private readonly points: AxisBreakdown
+  private readonly stacks: AxisBreakdown = { frontend: 0, backend: 0, data: 0, system: 0 }
+  private readonly fixedMain: SoulAxis
 
-  constructor(initialAxes: AxisBreakdown) {
+  constructor(initialAxes: AxisBreakdown, mainAxis?: SoulAxis) {
     this.initial = { ...initialAxes }
     this.points = { ...initialAxes }
+    this.fixedMain =
+      mainAxis ?? [...ALL_AXES].sort((a, b) => initialAxes[b] - initialAxes[a])[0]
   }
 
   getPercentages(): AxisBreakdown {
@@ -78,21 +153,151 @@ export class SoulDriftTracker {
     return [...ALL_AXES].sort((a, b) => pct[b] - pct[a])[0]
   }
 
-  applyBrand(choice: BrandChoice, currentMain: SoulAxis): { nextMain: SoulAxis; evolved: boolean } {
-    this.points[choice.axis] += choice.points
-    const nextTop = this.getTopAxis()
-    const evolved = nextTop !== currentMain
-    return { nextMain: evolved ? nextTop : currentMain, evolved }
+  getAxisLevel(axis: SoulAxis, mainAxis: SoulAxis = this.fixedMain): number {
+    return computeLevel(this.stacks[axis], axis === mainAxis)
   }
 
-  rollChoices(isBossBonus: boolean): BrandChoice[] {
-    const shuffled = [...ALL_AXES].sort(() => Math.random() - 0.5).slice(0, 3)
-    const pts = isBossBonus ? 30 : 18
-    return shuffled.map((axis) => {
-      const pool = BRAND_POOL[axis]
-      const pick = pool[Math.floor(Math.random() * pool.length)]
-      return { ...pick, points: pts }
-    })
+  getAxisLevels(mainAxis: SoulAxis = this.fixedMain): AxisBreakdown {
+    return {
+      frontend: this.getAxisLevel('frontend', mainAxis),
+      backend: this.getAxisLevel('backend', mainAxis),
+      data: this.getAxisLevel('data', mainAxis),
+      system: this.getAxisLevel('system', mainAxis),
+    }
+  }
+
+  getAxisStacks(): AxisBreakdown {
+    return { ...this.stacks }
+  }
+
+  getActiveDuos(mainAxis: SoulAxis = this.fixedMain): DuoSynergyId[] {
+    return getActiveDuos(this.getAxisLevels(mainAxis), mainAxis)
+  }
+
+  applyBrand(
+    choice: BrandChoice,
+    currentMain: SoulAxis = this.fixedMain
+  ): {
+    nextMain: SoulAxis
+    evolved: boolean
+    prevLevel: number
+    newLevel: number
+    isMainSkill: boolean
+  } {
+    const isMainSkill = choice.axis === currentMain
+    const prevLevel = this.getAxisLevel(choice.axis, currentMain)
+    this.points[choice.axis] += choice.points
+    this.stacks[choice.axis] += choice.stacksAdded
+    const newLevel = this.getAxisLevel(choice.axis, currentMain)
+    return {
+      nextMain: currentMain,
+      evolved: newLevel > prevLevel,
+      prevLevel,
+      newLevel,
+      isMainSkill,
+    }
+  }
+
+  private buildChoiceForAxis(
+    axis: SoulAxis,
+    mainAxis: SoulAxis,
+    isBossBonus: boolean
+  ): BrandChoice {
+    const meta = AXIS_META[axis]
+    const isMainSkill = axis === mainAxis
+    const stacksAdded = 1
+    const points = isBossBonus ? 30 : 20
+    const curStacks = this.stacks[axis]
+    const nextStacks = curStacks + stacksAdded
+    const currentLevel = computeLevel(curStacks, isMainSkill)
+    const nextLevel = computeLevel(nextStacks, isMainSkill)
+
+    const currentLevels = this.getAxisLevels(mainAxis)
+    const currentDuos = getActiveDuos(currentLevels, mainAxis)
+    const nextLevels: AxisBreakdown = { ...currentLevels, [axis]: nextLevel }
+    const newlyUnlockedDuos = getActiveDuos(nextLevels, mainAxis).filter((id) => !currentDuos.includes(id))
+    const duoPreview =
+      newlyUnlockedDuos.length > 0
+        ? newlyUnlockedDuos.length === 1
+          ? `⚡ 듀오 해금 · ${DUO_SYNERGY_META[newlyUnlockedDuos[0]].name}: ${DUO_SYNERGY_META[newlyUnlockedDuos[0]].desc}`
+          : `⚡ 듀오 ${newlyUnlockedDuos.length}종 동시 해금! (${newlyUnlockedDuos
+              .map((id) => DUO_SYNERGY_META[id].name)
+              .join(' · ')})`
+        : undefined
+
+    // Case 1: Already at max level (Lv.3)
+    if (currentLevel >= 3) {
+      const ov = OVERDRIVE_BOOST[axis]
+      return {
+        id: `${axis}_ov_${curStacks}`,
+        axis,
+        title: ov.title,
+        description: ov.description,
+        points,
+        isMainSkill,
+        isBossBonus,
+        currentLevel,
+        nextLevel,
+        stacksAdded,
+        stackProgressText: 'MAX 오버드라이브',
+        duoPreview,
+        statKey: ov.statKey,
+        value: ov.value,
+      }
+    }
+
+    // Case 2: Every pre-MAX Boss pick advances +1 full level immediately!
+    if (isMainSkill) {
+      const title = MAIN_TITLES[axis][nextLevel - 1]
+      const desc = `평타: ${meta.primaryLevels[nextLevel - 1]} / 스킬: ${meta.mainLevels[nextLevel - 1]}`
+      const progressText =
+        nextLevel === 3
+          ? '⚡ 주력 Lv.2 → Lv.3 최종 각성!'
+          : '⚡ 주력 Lv.1 → Lv.2 각성!'
+      return {
+        id: `${axis}_main_lv${nextLevel}`,
+        axis,
+        title,
+        description: desc,
+        points,
+        isMainSkill: true,
+        isBossBonus,
+        currentLevel,
+        nextLevel,
+        stacksAdded,
+        stackProgressText: progressText,
+        duoPreview,
+        statKey: 'evolution',
+        value: nextLevel,
+      }
+    }
+
+    const title = PASSIVE_TITLES[axis][nextLevel - 1]
+    const desc = meta.passiveLevels[nextLevel - 1]
+    const progressText =
+      currentLevel === 0 ? '보조 Lv.1 해금' : `⚡ 보조 Lv.${currentLevel} → Lv.${nextLevel}`
+    return {
+      id: `${axis}_sub_lv${nextLevel}`,
+      axis,
+      title,
+      description: desc,
+      points,
+      isMainSkill: false,
+      isBossBonus,
+      currentLevel,
+      nextLevel,
+      stacksAdded,
+      stackProgressText: progressText,
+      duoPreview,
+      statKey: 'evolution',
+      value: nextLevel,
+    }
+  }
+
+  rollChoices(isBossBonus: boolean, mainAxis: SoulAxis = this.fixedMain): BrandChoice[] {
+    const others = ALL_AXES.filter((a) => a !== mainAxis).sort(() => Math.random() - 0.5).slice(0, 2)
+    const pickedAxes = [mainAxis, ...others].sort(() => Math.random() - 0.5)
+    return pickedAxes.map((axis) => this.buildChoiceForAxis(axis, mainAxis, isBossBonus))
   }
 
   buildVerdict(params: {
@@ -111,10 +316,15 @@ export class SoulDriftTracker {
     const driftRate = Math.round(
       ALL_AXES.reduce((acc, k) => acc + Math.abs(finalAxes[k] - this.initial[k]), 0) / 2
     )
-    const { title, comment: baseComment } = pickPersonaTitle(topAxis, secondAxis, finalAxes[topAxis], balanced)
+    const { title, comment: baseComment } = pickPersonaTitle(
+      topAxis,
+      secondAxis,
+      finalAxes[topAxis],
+      balanced
+    )
     const comment =
       topAxis !== params.initialMain
-        ? `입으로는 ${AXIS_META[params.initialMain].label}라더니, 손가락은 ${AXIS_META[topAxis].label}만 골라 찍잖아? ${baseComment}`
+        ? `시작은 ${AXIS_META[params.initialMain].label}였는데, 강화 선택은 ${AXIS_META[topAxis].label} 쪽을 더 눌렀네? ${baseComment}`
         : baseComment
 
     return {
@@ -125,6 +335,7 @@ export class SoulDriftTracker {
       kills: params.kills,
       initialAxes: { ...this.initial },
       finalAxes,
+      axisLevels: this.getAxisLevels(params.initialMain),
       driftRate,
       title,
       comment,

@@ -1,5 +1,7 @@
 export type SoulAxis = 'frontend' | 'backend' | 'data' | 'system'
 
+export type DuoSynergyId = 'fe_be' | 'fe_data' | 'fe_sys' | 'be_data' | 'be_sys' | 'data_sys'
+
 export interface AxisBreakdown {
   frontend: number
   backend: number
@@ -49,7 +51,23 @@ export interface BrandChoice {
   title: string
   description: string
   points: number
-  statKey: 'fire_rate' | 'damage' | 'dash_cd' | 'soul_cd' | 'move_speed' | 'heal' | 'shield' | 'crit'
+  isMainSkill: boolean
+  isBossBonus: boolean
+  currentLevel: number
+  nextLevel: number
+  stacksAdded: number
+  stackProgressText: string
+  duoPreview?: string
+  statKey:
+    | 'fire_rate'
+    | 'damage'
+    | 'dash_cd'
+    | 'soul_cd'
+    | 'move_speed'
+    | 'heal'
+    | 'shield'
+    | 'crit'
+    | 'evolution'
   value: number
 }
 
@@ -71,6 +89,9 @@ export interface HudSnapshot {
   mainAxis: SoulAxis
   subAxis: SoulAxis
   liveAxes: AxisBreakdown
+  axisLevels: AxisBreakdown
+  axisStacks: AxisBreakdown
+  activeDuos: DuoSynergyId[]
   commitBubble: string | null
   shieldFileBubble: string | null
   evolvedNotice: string | null
@@ -84,6 +105,7 @@ export interface RunVerdict {
   kills: number
   initialAxes: AxisBreakdown
   finalAxes: AxisBreakdown
+  axisLevels?: AxisBreakdown
   driftRate: number
   title: string
   comment: string
@@ -94,6 +116,48 @@ export interface RunVerdict {
 
 export const ALL_AXES: readonly SoulAxis[] = ['frontend', 'backend', 'data', 'system']
 
+export const DUO_SYNERGY_META: Record<
+  DuoSynergyId,
+  { axes: readonly [SoulAxis, SoulAxis]; name: string; desc: string; hex: string }
+> = {
+  fe_be: {
+    axes: ['frontend', 'backend'],
+    name: '풀스택 자동화',
+    desc: '대시 시 출발 지점에 3초 미니 워커 포탑 자동 투하',
+    hex: '#38BDF8',
+  },
+  fe_data: {
+    axes: ['frontend', 'data'],
+    name: '데이터 드리븐 렌더',
+    desc: '평타 적중 시 주변 적을 탄착점으로 살짝 끌어당김',
+    hex: '#34D399',
+  },
+  fe_sys: {
+    axes: ['frontend', 'system'],
+    name: '제로 레이턴시 패링',
+    desc: '대시 중 스친 적 탄막을 2배 유도 부적으로 즉시 반사',
+    hex: '#FB7185',
+  },
+  be_data: {
+    axes: ['backend', 'data'],
+    name: '인덱스 가속 포탑',
+    desc: '블랙홀에 묶인 적을 포탑이 2배 속도로 집중 사격',
+    hex: '#A3E635',
+  },
+  be_sys: {
+    axes: ['backend', 'system'],
+    name: '방화벽 노드',
+    desc: '설치된 포탑 반경 95px 안의 적 탄막을 자동 소멸',
+    hex: '#FB923C',
+  },
+  data_sys: {
+    axes: ['data', 'system'],
+    name: '격리 트랜잭션',
+    desc: '방어막 파괴 시 2초 소형 블랙홀 생성 + 체력 10 회복',
+    hex: '#4ADE80',
+  },
+}
+
 export const AXIS_META: Record<
   SoulAxis,
   {
@@ -101,10 +165,16 @@ export const AXIS_META: Record<
     short: string
     hex: string
     tint: number
+    roleTag: string
     mainSkill: string
     mainDesc: string
     subSkill: string
     subDesc: string
+    ultName: string
+    ultDesc: string
+    primaryLevels: readonly [string, string, string]
+    mainLevels: readonly [string, string, string]
+    passiveLevels: readonly [string, string, string]
   }
 > = {
   frontend: {
@@ -112,39 +182,111 @@ export const AXIS_META: Record<
     short: 'FE',
     hex: '#38BDF8',
     tint: 0x38bdf8,
-    mainSkill: '렌더 플래시',
+    roleTag: '화면 · 연사 · 체인',
+    mainSkill: '화면 폭격',
     mainDesc: '부채꼴 5연사 + 0.3초 잔상 재사격',
-    subSkill: '연쇄 스파크 각인',
-    subDesc: '부적 탄속 +30% · 인근 적 1명 연쇄 감전',
+    subSkill: '연쇄 스파크 평타',
+    subDesc: '부적 탄속 +30% · 적중 시 인근 적 1명 연쇄 감전',
+    ultName: '하이퍼 렌더 폭풍',
+    ultDesc: '조준 방향으로 28발 관통 레이저 폭풍 난사 + 적 탄막 소멸',
+    primaryLevels: [
+      '고속 하늘빛 단일 부적',
+      '쌍발 레이저 병렬 연사 (2발)',
+      '3갈래 부채꼴 연사 + 적중 시 번개 스플래시',
+    ],
+    mainLevels: [
+      '전방 5발 부채꼴 연사 + 잔상 재사격',
+      '이벤트 전파 — 적중 시 주변 적 2명에게 연쇄 튕김',
+      '초고속 폭풍 난사 — 18발 3연속 파동 + 3연타마다 크리티컬 섬광 폭발',
+    ],
+    passiveLevels: [
+      '부적 연사 +20% · 탄속 +25%',
+      '대시 잔상 사격 — 대시 시 자동 추적 부적 2발 발사',
+      '치명타 +15% · 치명타 적중 시 적 0.35초 경직',
+    ],
   },
   backend: {
     label: 'Backend',
     short: 'BE',
     hex: '#F59E0B',
     tint: 0xf59e0b,
-    mainSkill: '워커 포탑',
-    mainDesc: '6초간 주변 원귀 자동 조준 수호 포탑 설치',
-    subSkill: '관통 넉백 각인',
+    roleTag: '서버 · 자동화 · 포탑',
+    mainSkill: '자동 워커 포탑',
+    mainDesc: '8.5초간 주변 적 자동 조준 수호 포탑 설치',
+    subSkill: '관통 넉백 평타',
     subDesc: '평타 1회 관통 · 3타마다 강화 넉백 부적',
+    ultName: '오토스케일 클러스터',
+    ultDesc: '사방에 워커 포탑 4대 동시 투하(8초) + 전기 장벽 즉시 연결',
+    primaryLevels: [
+      '표준 황금 부적',
+      '거대 황금 관통탄 (2회 관통 · 피해 +25%)',
+      '관통탄 + 3타마다 유도 중량 미사일 추가 발사',
+    ],
+    mainLevels: [
+      '8.5초간 자동 조준 워커 포탑 1대 설치',
+      '오토스케일링 — 포탑 최대 2대(12초) + 3발마다 관통 레이저',
+      '로드밸런싱 삼각진 — 포탑 최대 3대(13초) + 모든 포탑 사이 전기 장벽 연결',
+    ],
+    passiveLevels: [
+      '모든 피해 +18% · 평타 관통 +1',
+      '백그라운드 드론 — 4초마다 자동 넉백 부적 발사',
+      '스킬 쿨타임 -20% · 포탑/드론 피해 +30%',
+    ],
   },
   data: {
     label: 'Data·DB',
     short: 'DATA',
     hex: '#4ADE80',
     tint: 0x4ade80,
-    mainSkill: '쿼리 싱크홀',
+    roleTag: '수집 · 블랙홀 · 연결',
+    mainSkill: '데이터 블랙홀',
     mainDesc: '3.5초간 적을 끌어모아 감속·부식시키는 중력장',
-    subSkill: '유도 부식 각인',
-    subDesc: '미세 유도 성능 · 3초 중첩 부식 도트 피해',
+    subSkill: '유도 부식 평타',
+    subDesc: '미세 유도 · 3초 중첩 부식 지속 피해',
+    ultName: '테이블 드롭 대블랙홀',
+    ultDesc: '전장 전체를 끌어당기는 초대형 블랙홀(4.5초) + 대폭발',
+    primaryLevels: [
+      '미세 유도 부식탄',
+      '쌍발 유도 부식탄 (2발 동시 추적)',
+      '쌍발 유도 + 부식 상태 적 처치 시 초록 연쇄 폭발',
+    ],
+    mainLevels: [
+      '3.5초간 적을 끌어모아 감속·부식시키는 중력장',
+      'JOIN 피해 공유 — 1.35배 대형 블랙홀 + 안의 적 전원 피해 35% 실시간 연결',
+      '인덱스 대폭발 — 1.5배 초대형 소용돌이 + 종료 시 대폭발·처치당 쿨타임 1.2초 감소',
+    ],
+    passiveLevels: [
+      '평타 미세 유도 · 적중 시 3초 부식 지속 피해',
+      '데이터 흡수 — 부식 상태 적 처치 시 체력 +3 회복',
+      '부식 3중첩 시 주변에 초록 독파동 폭발',
+    ],
   },
   system: {
     label: 'System·Infra',
     short: 'SYS',
     hex: '#F87171',
     tint: 0xf87171,
-    mainSkill: '커널 패링',
-    mainDesc: '전방 적 탄막 즉시 소멸 + 충격파 반격 베기',
-    subSkill: '거대화 철벽 실드',
-    subDesc: '부적 크기 +35% · 방 입장 시 1회 보호막',
+    roleTag: '방벽 · 패링 · 반사',
+    mainSkill: '방화벽 반격',
+    mainDesc: '전방 적 탄막 소멸 + 충격파 반격 베기',
+    subSkill: '거대 철벽 평타',
+    subDesc: '부적 크기 +35% · 방 입장 시 보호막 1칸',
+    ultName: '절대 방화벽',
+    ultDesc: '4초 무적 + 방어막 +2 + 주변 적 탄막 전부 2.5배 유도 반사',
+    primaryLevels: [
+      '중량 붉은 부적',
+      '중량 부적 + 2타마다 근접 붉은 초승달 검기',
+      '적 탄막을 지우며 날아가는 거대 철벽 부적 + 2타 검기',
+    ],
+    mainLevels: [
+      '전방 적 탄막 소멸 + 근접 충격파 베기',
+      '리버스 프록시 — 지운 적 탄막을 2.2배 거대 유도탄으로 반사',
+      '무중단 회전 방벽 — 360도 충격파 + 방어막 +1 + 3초간 4부적 회전 탄막 반사 링',
+    ],
+    passiveLevels: [
+      '방어막 +1 · 최대 체력 +15 즉시 회복',
+      '이동속도 +12% · 방어막 파괴 시 주변 넉백 폭발',
+      '12초마다 방어막 1칸 자동 재생',
+    ],
   },
 }

@@ -32,6 +32,10 @@ test('formatDuration and formatRoomReached produce readable Korean summaries', (
   assert.equal(formatDuration(65), '1분 05초')
   assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 2 })), '1층 나태지옥 2/3방')
   assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 3 })), '1층 나태지옥 돌파 (3/3방)')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 5, totalRooms: 6 })), '2층 404 무간지옥 2/3방')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 6, totalRooms: 6 })), '2층 404 무간지옥 돌파 (6/6방)')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 8, totalRooms: 9 })), '3층 무명지옥 2/3방')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 9, totalRooms: 9 })), '3층 무명지옥 돌파 (9/9방)')
 })
 
 test('evaluateRecordProgress detects first run, room PB, first clear, and non-PB runs', () => {
@@ -69,20 +73,24 @@ test('evaluateRecordProgress detects first run, room PB, first clear, and non-PB
   assert.equal(evaluateRecordProgress('tourist', makeVerdict({ cleared: true, reachedRoom: 3 }), null).isNewRecord, false)
 })
 
-test('buildEvolutionSummary reflects main swap, retained main, and solo mode', () => {
+test('buildEvolutionSummary reflects main level retention, drift, and solo mode', () => {
   const swapped = buildEvolutionSummary('soul', makeVerdict({ topAxis: 'backend' }), 'frontend')
   assert.equal(swapped.mainSwapped, true)
   assert.equal(swapped.headline, 'FE → BE')
-  assert.match(swapped.detail, /주혼 교체/)
+  assert.match(swapped.detail, /플레이 성향 이동/)
 
   const kept = buildEvolutionSummary(
     'soul',
-    makeVerdict({ topAxis: 'frontend', driftRate: 8 }),
+    makeVerdict({
+      topAxis: 'frontend',
+      driftRate: 8,
+      axisLevels: { frontend: 3, backend: 0, data: 0, system: 0 },
+    }),
     'frontend'
   )
   assert.equal(kept.mainSwapped, false)
-  assert.equal(kept.headline, 'FE → FE')
-  assert.match(kept.detail, /주혼 유지/)
+  assert.equal(kept.headline, 'FE Lv.3')
+  assert.match(kept.detail, /주력 유지/)
 
   const solo = buildEvolutionSummary('solo', makeVerdict(), 'frontend')
   assert.equal(solo.mainSwapped, false)

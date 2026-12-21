@@ -4,7 +4,15 @@ import {
   ENEMY_ROLES,
   computeTodoStep,
   stepBatAI,
+  stepChainAI,
+  stepScarecrowAI,
+  stepTentacleAI,
+  stepWispAI,
   type BatAIState,
+  type ChainAIState,
+  type ScarecrowAIState,
+  type TentacleAIState,
+  type WispAIState,
 } from '../src/game/enemyBehavior.ts'
 
 test('role contrast invariants separate TODO zombie and Error bat clearly', () => {
@@ -195,4 +203,115 @@ test('stepBatAI completes orbit -> windup -> lunge -> recover -> orbit with lock
   assert.equal(oAgain.nextState.orbitDir, -1)
   const expectedCd = ENEMY_ROLES.bat.orbitCooldownMin + 0.4 * ENEMY_ROLES.bat.orbitCooldownRand
   assert.ok(Math.abs(oAgain.nextState.timer - expectedCd) < 1e-6)
+})
+
+test('stepChainAI transitions approach -> telegraph -> pull -> recover cleanly', () => {
+  let state: ChainAIState = { phase: 'approach', timer: 0, aimX: 0, aimY: 0 }
+  const t1 = stepChainAI(state, {
+    x: 200,
+    y: 200,
+    heroX: 400,
+    heroY: 200,
+    speed: ENEMY_ROLES.chain.speed,
+    staggerTimer: 0,
+    dt: 0.05,
+  })
+  assert.equal(t1.nextState.phase, 'telegraph')
+  assert.equal(t1.firePull, false)
+
+  const t2 = stepChainAI(t1.nextState, {
+    x: 200,
+    y: 200,
+    heroX: 400,
+    heroY: 200,
+    speed: ENEMY_ROLES.chain.speed,
+    staggerTimer: 0,
+    dt: ENEMY_ROLES.chain.telegraphSec + 0.01,
+  })
+  assert.equal(t2.nextState.phase, 'pull')
+  assert.equal(t2.firePull, true)
+
+  const t3 = stepChainAI(t2.nextState, {
+    x: 200,
+    y: 200,
+    heroX: 400,
+    heroY: 200,
+    speed: ENEMY_ROLES.chain.speed,
+    staggerTimer: 0,
+    dt: ENEMY_ROLES.chain.pullDurationSec + 0.01,
+  })
+  assert.equal(t3.nextState.phase, 'recover')
+})
+
+test('stepWispAI telegraphs before firing blink event', () => {
+  const init: WispAIState = { phase: 'hover', timer: 0.02, orbitDir: 1 }
+  const w1 = stepWispAI(init, {
+    x: 200,
+    y: 200,
+    heroX: 500,
+    heroY: 200,
+    speed: ENEMY_ROLES.wisp.speed,
+    staggerTimer: 0,
+    dt: 0.05,
+    rand: 0.5,
+  })
+  assert.equal(w1.nextState.phase, 'telegraph')
+  assert.equal(w1.doBlinkAndShoot, false)
+
+  const w2 = stepWispAI(w1.nextState, {
+    x: 200,
+    y: 200,
+    heroX: 500,
+    heroY: 200,
+    speed: ENEMY_ROLES.wisp.speed,
+    staggerTimer: 0,
+    dt: ENEMY_ROLES.wisp.telegraphSec + 0.01,
+    rand: 0.5,
+  })
+  assert.equal(w2.nextState.phase, 'blink')
+  assert.equal(w2.doBlinkAndShoot, true)
+})
+
+test('stepScarecrowAI lurks -> windup -> ambush -> recover when hero approaches', () => {
+  const init: ScarecrowAIState = { phase: 'lurk', timer: 0, dirX: 0, dirY: 0 }
+  const s1 = stepScarecrowAI(init, {
+    x: 200,
+    y: 200,
+    heroX: 350,
+    heroY: 200,
+    speed: ENEMY_ROLES.scarecrow.speed,
+    staggerTimer: 0,
+    dt: 0.05,
+  })
+  assert.equal(s1.nextState.phase, 'windup')
+  assert.equal(s1.enteredAmbush, false)
+
+  const s2 = stepScarecrowAI(s1.nextState, {
+    x: 200,
+    y: 200,
+    heroX: 350,
+    heroY: 200,
+    speed: ENEMY_ROLES.scarecrow.speed,
+    staggerTimer: 0,
+    dt: ENEMY_ROLES.scarecrow.windupSec + 0.01,
+  })
+  assert.equal(s2.nextState.phase, 'ambush')
+  assert.equal(s2.enteredAmbush, true)
+})
+
+test('stepTentacleAI telegraphs before firing sweep strike', () => {
+  const init: TentacleAIState = { phase: 'idle', timer: 0 }
+  const t1 = stepTentacleAI(init, { x: 200, y: 200, heroX: 320, heroY: 200, dt: 0.05 })
+  assert.equal(t1.nextState.phase, 'telegraph')
+  assert.equal(t1.fireSweep, false)
+
+  const t2 = stepTentacleAI(t1.nextState, {
+    x: 200,
+    y: 200,
+    heroX: 320,
+    heroY: 200,
+    dt: ENEMY_ROLES.tentacle.telegraphSec + 0.01,
+  })
+  assert.equal(t2.nextState.phase, 'sweep')
+  assert.equal(t2.fireSweep, true)
 })

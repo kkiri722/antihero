@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { ALL_AXES, AXIS_META, type BrandChoice, type HudSnapshot } from '../game/types'
+import { ALL_AXES, AXIS_META, DUO_SYNERGY_META, type BrandChoice, type HudSnapshot } from '../game/types'
 
 interface GameHudOverlayProps {
   hud: HudSnapshot | null
@@ -65,19 +65,36 @@ export function GameHudOverlay({
               <div className="h-full bg-danger transition-all duration-100" style={{ width: `${hpPct}%` }} />
             </div>
 
-            <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums pt-0.5">
+            <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px] tabular-nums pt-0.5">
               <span className={hud.dashCdPct >= 1 ? 'text-on-surface' : 'text-on-surface-dim'}>
                 [SPC] 대시 {Math.round(hud.dashCdPct * 100)}%
               </span>
               {!isSolo && (
                 <span style={{ color: hud.soulCdPct >= 1 ? AXIS_META[hud.mainAxis].hex : '#787882' }}>
-                  [우클릭] {Math.round(hud.soulCdPct * 100)}%
+                  [우클릭] {AXIS_META[hud.mainAxis].mainSkill} Lv.{hud.axisLevels[hud.mainAxis]} ({Math.round(hud.soulCdPct * 100)}%)
                 </span>
               )}
               <span className={hud.awakeningPct >= 100 ? 'text-primary font-bold' : 'text-on-surface-dim'}>
-                [Q] {hud.awakeningPct}%
+                [Q] {AXIS_META[hud.mainAxis].ultName} {hud.awakeningPct}%
               </span>
             </div>
+
+            {hud.activeDuos.length > 0 && (
+              <div className="flex items-center flex-wrap gap-1 pt-0.5">
+                {hud.activeDuos.map((duoId) => {
+                  const duo = DUO_SYNERGY_META[duoId]
+                  return (
+                    <span
+                      key={duoId}
+                      className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-xs border"
+                      style={{ color: duo.hex, borderColor: `${duo.hex}66`, backgroundColor: `${duo.hex}14` }}
+                    >
+                      ⚡ {duo.name}
+                    </span>
+                  )
+                })}
+              </div>
+            )}
 
             {!isSolo && (
               <div className="w-full h-1.5 flex overflow-hidden rounded-none border border-hairline mt-0.5">
@@ -201,12 +218,12 @@ export function GameHudOverlay({
               aria-hidden="true"
             />
             <div className="relative z-10 flex items-center justify-between gap-2 border-b border-hairline pb-3">
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono text-[11px] font-bold text-primary border border-primary px-2 py-0.5">
-                  방 돌파 완료
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="font-mono text-[11px] font-bold border px-2 py-0.5 text-danger border-danger">
+                  스테이지 보스 각성
                 </span>
                 <h2 className="font-headline text-lg sm:text-xl font-bold text-on-surface">
-                  영혼 낙인 1개 선택 (키보드 1·2·3)
+                  보스 격파! 대형 각성 1개 선택 (키보드 1·2·3)
                 </h2>
               </div>
             </div>
@@ -214,21 +231,33 @@ export function GameHudOverlay({
             <div className="relative z-10 grid grid-cols-1 md:grid-cols-3 gap-3">
               {brandChoices.map((choice, idx) => {
                 const meta = AXIS_META[choice.axis]
+                const willEvolve = choice.nextLevel > choice.currentLevel
                 return (
                   <button
                     key={`${choice.id}-${idx}`}
                     type="button"
                     onClick={() => onPickBrand(choice)}
-                    className="relative bg-surface border border-hairline hover:border-primary rounded-xs p-4 text-left flex flex-col gap-2 transition-colors cursor-pointer"
+                    className={`relative bg-surface border rounded-xs p-4 text-left flex flex-col gap-2 transition-colors cursor-pointer ${
+                      willEvolve
+                        ? 'border-primary/70 hover:border-primary'
+                        : 'border-hairline hover:border-primary'
+                    }`}
                   >
                     <span
                       className="pointer-events-none absolute top-0 left-0 w-2 h-2 border-t border-l"
                       style={{ borderColor: meta.hex }}
                       aria-hidden="true"
                     />
-                    <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                    <div className="flex items-center justify-between gap-1 font-mono text-[11px] tabular-nums flex-wrap">
                       <span className="font-bold" style={{ color: meta.hex }}>
-                        [{idx + 1}] {meta.label} +{choice.points}pt
+                        [{idx + 1}] {meta.label}
+                      </span>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-xs border ${
+                        willEvolve
+                          ? 'text-primary border-primary/60 bg-primary/10'
+                          : 'text-on-surface-muted border-hairline'
+                      }`}>
+                        {choice.stackProgressText}
                       </span>
                     </div>
                     <span className="font-headline text-base font-bold text-on-surface keep-all">
@@ -237,6 +266,11 @@ export function GameHudOverlay({
                     <span className="font-body text-xs text-on-surface-muted keep-all leading-relaxed">
                       {choice.description}
                     </span>
+                    {choice.duoPreview && (
+                      <span className="mt-1 font-mono text-[10px] font-bold text-primary bg-primary/10 border border-primary/40 rounded-xs px-2 py-1 keep-all leading-snug">
+                        {choice.duoPreview}
+                      </span>
+                    )}
                   </button>
                 )
               })}

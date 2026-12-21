@@ -48,7 +48,7 @@ export function SummonBriefingCard({
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="font-mono text-[11px] font-bold text-danger border border-danger px-2 py-0.5">
-                망령 소환 감정서
+                레포 소환 리포트
               </span>
               {profile.mode === 'tourist' && (
                 <span className="font-mono text-[11px] font-bold text-primary border border-primary/60 px-2 py-0.5">
@@ -57,7 +57,7 @@ export function SummonBriefingCard({
               )}
               {profile.is_pureblood && profile.mode !== 'solo' && (
                 <span className="font-mono text-[11px] font-bold text-success border border-success/60 px-2 py-0.5">
-                  순혈 각성
+                  단일 특화 (한 우물)
                 </span>
               )}
             </div>
@@ -133,14 +133,14 @@ export function SummonBriefingCard({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="bg-surface border border-hairline p-3 rounded-xs flex flex-col gap-1">
-                <span className="font-mono text-[11px] text-on-surface-dim">주혼 (우클릭 / E)</span>
+                <span className="font-mono text-[11px] text-on-surface-dim">주력 스킬 (우클릭 / E)</span>
                 <span className="font-headline text-sm font-bold" style={{ color: mainMeta.hex }}>
                   {mainMeta.label} · {mainMeta.mainSkill}
                 </span>
                 <span className="font-body text-xs text-on-surface-muted keep-all">{mainMeta.mainDesc}</span>
               </div>
               <div className="bg-surface border border-hairline p-3 rounded-xs flex flex-col gap-1">
-                <span className="font-mono text-[11px] text-on-surface-dim">부혼 (좌클릭 평타 변이)</span>
+                <span className="font-mono text-[11px] text-on-surface-dim">평타 효과 (좌클릭)</span>
                 <span className="font-headline text-sm font-bold" style={{ color: subMeta.hex }}>
                   {subMeta.label} · {subMeta.subSkill}
                 </span>
@@ -176,7 +176,7 @@ export function SummonBriefingCard({
                 onClick={onSwapAxes}
                 className="min-h-[38px] px-3.5 py-1.5 rounded-xs border border-input-border bg-surface font-body text-xs text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer keep-all"
               >
-                주혼 ↔ 부혼 뒤집기
+                주력 ↔ 평타 축 뒤집기
               </button>
             )}
             {profile.traits.length > 0 && (
@@ -185,7 +185,7 @@ export function SummonBriefingCard({
                 onClick={onToggleInvertTraits}
                 className="min-h-[38px] px-3.5 py-1.5 rounded-xs border border-input-border bg-surface font-body text-xs text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer keep-all"
               >
-                미련 기질 반전 ({invertTraits ? '저항 중' : '순응 중'})
+                레포 기질 반전 ({invertTraits ? '저항 중' : '순응 중'})
               </button>
             )}
           </div>

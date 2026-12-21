@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { BuildCrashOverlay } from './components/BuildCrashOverlay'
 import { GameHudOverlay } from './components/GameHudOverlay'
 import { IntroCutscene } from './components/IntroCutscene'
 import { type SavedRepoEntry } from './components/LobbyTabs'
@@ -92,6 +93,7 @@ function App() {
   const [invertTraits, setInvertTraits] = useState(false)
   const [hud, setHud] = useState<HudSnapshot | null>(null)
   const [brandChoices, setBrandChoices] = useState<BrandChoice[] | null>(null)
+  const [crashFloor, setCrashFloor] = useState<1 | 2 | 3 | null>(null)
   const [verdict, setVerdict] = useState<RunVerdict | null>(null)
   const [prevRepoRecord, setPrevRepoRecord] = useState<SavedRepoEntry | null>(null)
   const [ritual, setRitual] = useState<{
@@ -246,6 +248,7 @@ function App() {
 
     const offHud = bus.on('hud', (snap) => setHud(snap))
     const offBrand = bus.on('brandChoices', (choices) => setBrandChoices(choices))
+    const offFloor = bus.on('floorTransition', ({ floor }) => setCrashFloor(floor))
     const offEnd = bus.on('runEnd', (res) => {
       if (profileRef.current) {
         const p = profileRef.current
@@ -257,6 +260,7 @@ function App() {
         setPrevRepoRecord(null)
       }
       setBrandChoices(null)
+      setCrashFloor(null)
       setVerdict(res)
       setScreen('verdict')
     })
@@ -266,6 +270,7 @@ function App() {
     return () => {
       offHud()
       offBrand()
+      offFloor()
       offEnd()
       bus.clear()
       sceneRef.current = null
@@ -327,9 +332,19 @@ function App() {
           onPickBrand={handlePickBrand}
           onQuit={() => {
             setBrandChoices(null)
+            setCrashFloor(null)
             setScreen('title')
           }}
         />
+        {crashFloor !== null && (
+          <BuildCrashOverlay
+            floor={crashFloor}
+            owner={profile.owner}
+            repo={profile.repo}
+            recentCommit={profile.recent_commits[0]}
+            onDone={() => setCrashFloor(null)}
+          />
+        )}
       </div>
     )
   }
