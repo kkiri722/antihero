@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { ALL_FLOOR_ROOMS } from '../game/enemyRegistry'
 import { ALL_AXES, AXIS_META, DUO_SYNERGY_META, type BrandChoice, type HudSnapshot } from '../game/types'
 
 interface GameHudOverlayProps {
@@ -10,6 +11,7 @@ interface GameHudOverlayProps {
   onToggleMute: () => void
   onToggleBgm: () => void
   onPickBrand: (choice: BrandChoice) => void
+  onJumpRoom?: (roomNum: number) => void
   onQuit: () => void
 }
 
@@ -22,6 +24,7 @@ export function GameHudOverlay({
   onToggleMute,
   onToggleBgm,
   onPickBrand,
+  onJumpRoom,
   onQuit,
 }: GameHudOverlayProps) {
   useEffect(() => {
@@ -130,16 +133,34 @@ export function GameHudOverlay({
               {hud.roomLabel} · 잔여 {hud.enemiesLeft}
             </div>
             {hud.bossName && (
-              <div className="w-full bg-surface/90 border border-danger/70 rounded-xs px-3 py-1.5 flex flex-col gap-1">
-                <div className="flex items-center justify-between font-headline text-xs font-bold">
-                  <span className="text-danger">{hud.bossName}</span>
-                  <span className="font-mono text-[11px] text-on-surface-muted tabular-nums">
+              <div className={`w-full bg-surface/90 border rounded-xs px-3 py-1.5 flex flex-col gap-1 ${
+                hud.bossInvulnerable ? 'border-on-surface-dim' : 'border-danger/70'
+              }`}>
+                <div className="flex items-center justify-between gap-2 font-headline text-xs font-bold">
+                  <span className={hud.bossInvulnerable ? 'text-on-surface-muted' : 'text-danger'}>
+                    {hud.bossName}
+                  </span>
+                  <span className="font-mono text-[11px] text-on-surface-muted tabular-nums shrink-0">
                     {hud.bossHp} / {hud.bossMaxHp}
                   </span>
                 </div>
                 <div className="w-full h-2 bg-track overflow-hidden">
-                  <div className="h-full bg-danger transition-all duration-100" style={{ width: `${bossPct}%` }} />
+                  <div
+                    className={`h-full transition-all duration-100 ${
+                      hud.bossInvulnerable ? 'bg-on-surface-dim' : 'bg-danger'
+                    }`}
+                    style={{ width: `${bossPct}%` }}
+                  />
                 </div>
+                {hud.bossStatus && (
+                  <div className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border text-center keep-all ${
+                    hud.bossInvulnerable
+                      ? 'bg-danger/20 border-danger text-danger'
+                      : 'bg-primary/20 border-primary text-primary'
+                  }`}>
+                    {hud.bossStatus}
+                  </div>
+                )}
               </div>
             )}
             {hud.evolvedNotice && (
@@ -152,6 +173,24 @@ export function GameHudOverlay({
 
         {/* Top-Right: Controls & Exit */}
         <div className="pointer-events-auto flex items-center gap-2">
+          {onJumpRoom && (
+            <select
+              aria-label="DEV 방 이동"
+              value={hud?.room ?? 1}
+              onChange={(e) => {
+                onJumpRoom(Number(e.target.value))
+                e.currentTarget.blur()
+              }}
+              className="bg-surface/85 border border-primary/40 rounded-xs px-2 py-1 font-mono text-[10px] text-primary focus:border-primary focus:outline-none cursor-pointer max-w-[165px]"
+              title="개발용 방 즉시 이동"
+            >
+              {ALL_FLOOR_ROOMS.map((room, idx) => (
+                <option key={room.label} value={idx + 1} className="bg-surface text-on-surface">
+                  DEV {idx + 1}방 · {room.label}
+                </option>
+              ))}
+            </select>
+          )}
           <span className="hidden md:inline bg-surface/80 border border-hairline rounded-xs px-2.5 py-1 font-mono text-[10px] text-on-surface-dim">
             WASD · 좌클릭 · 우클릭/E · SPACE · Q
           </span>

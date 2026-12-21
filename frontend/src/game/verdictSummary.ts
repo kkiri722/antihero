@@ -46,8 +46,35 @@ export function formatRoomReached(verdict: RunVerdict): string {
     }
     return `2층 404 무간지옥 ${verdict.reachedRoom - 3}/3방`
   }
+  if (verdict.totalRooms <= 9) {
+    if (verdict.cleared) {
+      return `3층 무명지옥 돌파 (${verdict.reachedRoom}/${verdict.totalRooms}방)`
+    }
+    if (verdict.reachedRoom <= 3) {
+      return `1층 나태지옥 ${verdict.reachedRoom}/3방`
+    }
+    if (verdict.reachedRoom <= 6) {
+      return `2층 404 무간지옥 ${verdict.reachedRoom - 3}/3방`
+    }
+    return `3층 무명지옥 ${verdict.reachedRoom - 6}/3방`
+  }
+  if (verdict.totalRooms <= 12) {
+    if (verdict.cleared) {
+      return `4층 거울지옥 돌파 (${verdict.reachedRoom}/${verdict.totalRooms}방)`
+    }
+    if (verdict.reachedRoom <= 3) {
+      return `1층 나태지옥 ${verdict.reachedRoom}/3방`
+    }
+    if (verdict.reachedRoom <= 6) {
+      return `2층 404 무간지옥 ${verdict.reachedRoom - 3}/3방`
+    }
+    if (verdict.reachedRoom <= 9) {
+      return `3층 무명지옥 ${verdict.reachedRoom - 6}/3방`
+    }
+    return `4층 거울지옥 ${verdict.reachedRoom - 9}/3방`
+  }
   if (verdict.cleared) {
-    return `3층 무명지옥 돌파 (${verdict.reachedRoom}/${verdict.totalRooms}방)`
+    return `5층 독방지옥 돌파 (${verdict.reachedRoom}/${verdict.totalRooms}방)`
   }
   if (verdict.reachedRoom <= 3) {
     return `1층 나태지옥 ${verdict.reachedRoom}/3방`
@@ -55,7 +82,13 @@ export function formatRoomReached(verdict: RunVerdict): string {
   if (verdict.reachedRoom <= 6) {
     return `2층 404 무간지옥 ${verdict.reachedRoom - 3}/3방`
   }
-  return `3층 무명지옥 ${verdict.reachedRoom - 6}/3방`
+  if (verdict.reachedRoom <= 9) {
+    return `3층 무명지옥 ${verdict.reachedRoom - 6}/3방`
+  }
+  if (verdict.reachedRoom <= 12) {
+    return `4층 거울지옥 ${verdict.reachedRoom - 9}/3방`
+  }
+  return `5층 독방지옥 ${verdict.reachedRoom - 12}/3방`
 }
 
 export function evaluateRecordProgress(
@@ -73,7 +106,15 @@ export function evaluateRecordProgress(
   }
 
   const clearFloorLabel =
-    verdict.totalRooms <= 3 ? '1층 돌파' : verdict.totalRooms <= 6 ? '2층 돌파' : '3층 돌파'
+    verdict.totalRooms <= 3
+      ? '1층 돌파'
+      : verdict.totalRooms <= 6
+        ? '2층 돌파'
+        : verdict.totalRooms <= 9
+          ? '3층 돌파'
+          : verdict.totalRooms <= 12
+            ? '4층 돌파'
+            : '5층 돌파'
   const runNumber = (prev?.runs ?? 0) + 1
   if (!prev) {
     return {

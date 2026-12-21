@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ALL_AXES, AXIS_META, DUO_SYNERGY_META, type DuoSynergyId, type SoulAxis } from '../game/types'
 
 export interface SavedRepoEntry {
@@ -24,15 +25,64 @@ const CONTROLS: readonly { key: string; label: string }[] = [
 ]
 
 export function BuildGuideView() {
+  const [selectedAxis, setSelectedAxis] = useState<'all' | SoulAxis>('all')
+  const visibleAxes = selectedAxis === 'all' ? ALL_AXES : [selectedAxis]
+
   return (
-    <div className="w-full max-w-[960px] flex flex-col gap-6 pt-4 pb-10">
+    <div className="w-full max-w-[980px] flex flex-col gap-6 pt-4 pb-10">
       <div className="flex flex-col gap-1.5 text-center">
         <h2 className="font-headline text-2xl sm:text-[28px] font-bold tracking-tight keep-all">
           빌드 가이드
         </h2>
         <p className="font-body text-sm text-on-surface-muted keep-all">
-          내 레포 언어로 시작 직군이 정해지고, 각 층 보스를 잡을 때마다 평타·주력 스킬·전용 필살기가 1단계씩 크게 각성해.
+          내 레포 언어로 시작하거나 4직군 중 원하는 색깔을 골라 출발해. 보스를 잡을 때마다 평타·주력 스킬·전용 필살기가 1단계씩 각성해.
         </p>
+      </div>
+
+      {/* 4-Color Axis Filter Tabs */}
+      <div
+        role="tablist"
+        aria-label="직군 색상 필터"
+        className="flex flex-wrap items-center justify-center gap-2"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={selectedAxis === 'all'}
+          onClick={() => setSelectedAxis('all')}
+          className={`px-3.5 py-1.5 rounded-xs border font-mono text-xs font-bold transition-colors cursor-pointer ${
+            selectedAxis === 'all'
+              ? 'border-primary bg-primary/15 text-primary'
+              : 'border-hairline bg-card text-on-surface-muted hover:text-on-surface'
+          }`}
+        >
+          전체 4직군
+        </button>
+        {ALL_AXES.map((axis) => {
+          const meta = AXIS_META[axis]
+          const active = selectedAxis === axis
+          return (
+            <button
+              key={axis}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSelectedAxis(axis)}
+              className="px-3.5 py-1.5 rounded-xs border font-mono text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 bg-card"
+              style={{
+                borderColor: active ? meta.hex : `${meta.hex}44`,
+                backgroundColor: active ? `${meta.hex}1f` : undefined,
+                color: active ? meta.hex : '#b4b4bc',
+              }}
+            >
+              <span
+                className="inline-block w-2 h-2 rounded-full"
+                style={{ backgroundColor: meta.hex }}
+              />
+              {meta.label}
+            </button>
+          )
+        })}
       </div>
 
       <section className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-3">
@@ -56,22 +106,32 @@ export function BuildGuideView() {
         </div>
       </section>
 
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        {ALL_AXES.map((axis) => {
+      <section className={`grid gap-4 ${selectedAxis === 'all' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+        {visibleAxes.map((axis) => {
           const meta = AXIS_META[axis]
           return (
             <article
               key={axis}
-              className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-3.5"
+              className="relative overflow-hidden bg-card border rounded-xs p-5 flex flex-col gap-4"
+              style={{
+                borderColor: `${meta.hex}55`,
+                backgroundImage: `linear-gradient(180deg, ${meta.hex}14 0%, transparent 42%)`,
+              }}
             >
+              <span
+                className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
+                style={{ backgroundColor: meta.hex }}
+                aria-hidden="true"
+              />
+
               <div className="flex items-start justify-between gap-2">
                 <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span
                       className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: meta.hex }}
                     />
-                    <h3 className="font-headline text-base font-bold text-on-surface">
+                    <h3 className="font-headline text-lg font-bold" style={{ color: meta.hex }}>
                       {meta.label}
                     </h3>
                     <span className="font-mono text-[10px] text-on-surface-muted">
@@ -84,15 +144,15 @@ export function BuildGuideView() {
                 </div>
                 <span
                   className="font-mono text-[11px] font-bold px-2 py-0.5 border rounded-xs shrink-0"
-                  style={{ color: meta.hex, borderColor: `${meta.hex}66` }}
+                  style={{ color: meta.hex, borderColor: `${meta.hex}66`, backgroundColor: `${meta.hex}14` }}
                 >
                   {meta.short}
                 </span>
               </div>
 
-              <div className="flex flex-col gap-1.5 pt-2 border-t border-hairline">
+              <div className="flex flex-col gap-1.5 pt-2.5 border-t" style={{ borderColor: `${meta.hex}2b` }}>
                 <span className="font-mono text-[11px] font-bold text-on-surface">
-                  평타 진화 (좌클릭)
+                  좌클릭 · 평타 진화
                 </span>
                 <ol className="flex flex-col gap-1">
                   {meta.primaryLevels.map((desc, idx) => (
@@ -100,28 +160,9 @@ export function BuildGuideView() {
                       key={desc}
                       className="flex items-start gap-2 font-body text-[11px] text-on-surface-muted keep-all leading-relaxed"
                     >
-                      <span className="font-mono text-[10px] font-bold text-on-surface-dim shrink-0">
-                        Lv.{idx + 1}
-                      </span>
-                      <span>{desc}</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-
-              <div className="flex flex-col gap-2 pt-2 border-t border-hairline">
-                <span className="font-mono text-[11px] font-bold" style={{ color: meta.hex }}>
-                  주력 스킬 (우클릭 / E) · {meta.mainSkill}
-                </span>
-                <ol className="flex flex-col gap-1.5">
-                  {meta.mainLevels.map((desc, idx) => (
-                    <li
-                      key={desc}
-                      className="flex items-start gap-2 font-body text-xs text-on-surface-muted keep-all leading-relaxed"
-                    >
                       <span
-                        className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border shrink-0 mt-0.5"
-                        style={{ color: meta.hex, borderColor: `${meta.hex}55` }}
+                        className="font-mono text-[10px] font-bold shrink-0"
+                        style={{ color: meta.hex }}
                       >
                         Lv.{idx + 1}
                       </span>
@@ -131,18 +172,43 @@ export function BuildGuideView() {
                 </ol>
               </div>
 
-              <div className="flex flex-col gap-1 pt-2 border-t border-hairline">
-                <span className="font-mono text-[11px] font-bold text-primary">
-                  전용 필살기 (Q) · {meta.ultName}
+              <div className="flex flex-col gap-2 pt-2.5 border-t" style={{ borderColor: `${meta.hex}2b` }}>
+                <span className="font-mono text-[11px] font-bold" style={{ color: meta.hex }}>
+                  우클릭 / E · 주력 스킬 · {meta.mainSkill}
                 </span>
-                <p className="font-body text-[11px] text-on-surface-muted keep-all leading-relaxed">
+                <ol className="flex flex-col gap-1.5">
+                  {meta.mainLevels.map((desc, idx) => (
+                    <li
+                      key={desc}
+                      className="flex items-start gap-2 font-body text-xs text-on-surface-muted keep-all leading-relaxed"
+                    >
+                      <span
+                        className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border shrink-0 mt-0.5"
+                        style={{ color: meta.hex, borderColor: `${meta.hex}55`, backgroundColor: `${meta.hex}12` }}
+                      >
+                        Lv.{idx + 1}
+                      </span>
+                      <span>{desc}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div
+                className="flex flex-col gap-1 rounded-xs border p-3"
+                style={{ borderColor: `${meta.hex}55`, backgroundColor: `${meta.hex}10` }}
+              >
+                <span className="font-mono text-[11px] font-bold" style={{ color: meta.hex }}>
+                  Q · 전용 필살기 · {meta.ultName}
+                </span>
+                <p className="font-body text-[11px] text-on-surface keep-all leading-relaxed">
                   {meta.ultDesc}
                 </p>
               </div>
 
-              <div className="flex flex-col gap-1.5 pt-2 border-t border-hairline">
-                <span className="font-mono text-[11px] font-bold text-on-surface">
-                  다른 직군 선택 시 보조 효과
+              <div className="flex flex-col gap-1.5 pt-2 border-t" style={{ borderColor: `${meta.hex}2b` }}>
+                <span className="font-mono text-[11px] font-bold text-on-surface-muted">
+                  타 직군 선택 시 · 보조 기믹
                 </span>
                 <ul className="flex flex-col gap-1">
                   {meta.passiveLevels.map((desc, idx) => (
@@ -175,10 +241,14 @@ export function BuildGuideView() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {(Object.keys(DUO_SYNERGY_META) as DuoSynergyId[]).map((duoId) => {
             const duo = DUO_SYNERGY_META[duoId]
+            const highlighted = selectedAxis === 'all' || duo.axes.includes(selectedAxis)
             return (
               <div
                 key={duoId}
-                className="bg-input-surface border border-hairline rounded-xs p-3 flex flex-col gap-1"
+                className={`bg-input-surface border rounded-xs p-3 flex flex-col gap-1 transition-opacity ${
+                  highlighted ? 'opacity-100' : 'opacity-40'
+                }`}
+                style={{ borderColor: highlighted && selectedAxis !== 'all' ? `${duo.hex}99` : undefined }}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-headline text-xs font-bold" style={{ color: duo.hex }}>
@@ -224,17 +294,23 @@ export function BuildGuideView() {
 
         <section className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-2.5">
           <h3 className="font-mono text-xs font-bold text-danger tracking-wider uppercase">
-            1~3층 공략
+            1~5층 공략
           </h3>
           <ul className="flex flex-col gap-2 font-body text-[13px] text-on-surface-muted keep-all leading-relaxed">
             <li>
               <strong className="text-on-surface">1층 나태지옥</strong> · 초안 망령·에러 박쥐 → 태만판관 &lsquo;만년초안&rsquo;(<span className="font-mono text-on-surface">[내일 하자]</span> 붓 링 회피).
             </li>
             <li>
-              <strong className="text-on-surface">2층 404 무간지옥</strong> · <strong className="text-on-surface">무너지는 발판</strong>은 대시로 넘고, <strong className="text-on-surface">302 워프 발판</strong>으로 탈출. 보스 <strong className="text-on-surface">허공나루</strong>의 <span className="font-mono text-danger">붉은 404 말뚝</span>은 먼저 부숴.
+              <strong className="text-on-surface">2층 404 무간지옥</strong> · <strong className="text-on-surface">무너지는 발판</strong>은 대시로 넘고, <strong className="text-on-surface">302 워프 발판</strong>으로 탈출. 보스 <strong className="text-on-surface">허공나루</strong>는 <span className="font-mono text-danger">붉은 404 말뚝·소환수</span>가 살아 있으면 <strong className="text-danger">완전 무적</strong>(전부 처치 시 그로기 극딜!), <strong className="text-on-surface">404 대파동</strong>은 기둥 뒤 초록 안전지대로 엄폐.
             </li>
             <li>
-              <strong className="text-on-surface">3층 무명지옥</strong> · 부적을 쏴 <strong className="text-on-surface">백지 안개</strong>를 걷어 허수아비를 드러내고, 온전한 석주 뒤로 숨어(부서진 석주는 탄막 통과). 보스 <strong className="text-on-surface">백지두루마리</strong>의 <span className="font-mono text-on-surface">無 · 空</span> 낙하 링과 먹물 웅덩이 예고를 피해.
+              <strong className="text-on-surface">3층 무명지옥</strong> · 부적을 쏴 <strong className="text-on-surface">백지 안개</strong>를 걷고, 보스 <strong className="text-on-surface">백지두루마리</strong>의 소환수(허수아비·촉수)를 처치해야 <strong className="text-danger">백지 결계 무적</strong>이 풀려. <strong className="text-on-surface">백지 소멸 광선</strong>은 <strong className="text-success">온전한 붓꽂이 석주</strong> 뒤로만 엄폐 가능(부서진 석주 불가).
+            </li>
+            <li>
+              <strong className="text-on-surface">4층 거울지옥</strong> · <strong className="text-on-surface">직사각 → 팔각 → 원형</strong> 거울 방! 거울 벽·기둥에 부적을 튕기면 <strong className="text-primary">1.25배 반사 보너스</strong>(자해 없음). <strong className="text-on-surface">나비가 앉은 구슬</strong>은 가짜 함정이야. 보스 <strong className="text-on-surface">천면거울</strong>의 <strong className="text-danger">정면 거울 실드</strong>는 측면·반사각으로 깨뜨려.
+            </li>
+            <li>
+              <strong className="text-on-surface">5층 독방지옥</strong> · <strong className="text-on-surface">독방 복도 → 파놉티콘 → 압축 독방</strong>! 어둠 속 그림자는 <strong className="text-primary">등불 빛 밖에서 무적</strong>이니 빛 안으로 끌어들여 잡고, 꺼진 <strong className="text-on-surface">벽 등불</strong>은 다가가거나 부적을 쏴 다시 밝혀. 망령이 <strong className="text-danger">케이지에 격리</strong>되면 자물쇠를 부숴 구출하고, 보스 <strong className="text-on-surface">독방지기 무명</strong>의 <strong className="text-danger">33% 광폭·소등</strong>을 돌파해.
             </li>
           </ul>
         </section>

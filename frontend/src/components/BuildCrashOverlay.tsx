@@ -1,50 +1,182 @@
 import { useEffect, useState } from 'react'
 
+type FloorNum = 1 | 2 | 3 | 4 | 5
+
 interface BuildCrashOverlayProps {
-  floor: 1 | 2 | 3
+  floor: FloorNum
   owner: string
   repo: string
   recentCommit?: string | null
   onDone: () => void
 }
 
-function getCrashLines(floor: 1 | 2 | 3, owner: string, repo: string, commit: string) {
+type PopupVariant = 'fatal' | 'warn' | 'terminal' | 'court'
+
+interface CrashPopup {
+  readonly id: string
+  readonly tag: string
+  readonly title: string
+  readonly body: string
+  readonly variant: PopupVariant
+  readonly posClass: string
+  readonly rotateDeg: number
+}
+
+interface FloorCrashSpec {
+  readonly accent: string
+  readonly brushTitle: string
+  readonly brushQuote: string
+  readonly popups: readonly CrashPopup[]
+}
+
+const SLOTS: readonly { posClass: string; rotateDeg: number }[] = [
+  { posClass: 'left-[3%] top-[6%] w-[46%] sm:w-[34%] max-w-[420px]', rotateDeg: -3.2 },
+  { posClass: 'right-[4%] top-[8%] w-[48%] sm:w-[36%] max-w-[440px]', rotateDeg: 2.8 },
+  { posClass: 'left-[22%] top-[18%] w-[64%] sm:w-[42%] max-w-[500px]', rotateDeg: -1.4 },
+  { posClass: 'left-[4%] top-[38%] w-[52%] sm:w-[36%] max-w-[430px]', rotateDeg: 3.4 },
+  { posClass: 'right-[3%] top-[35%] w-[50%] sm:w-[37%] max-w-[450px]', rotateDeg: -2.6 },
+  { posClass: 'left-[7%] bottom-[16%] w-[54%] sm:w-[38%] max-w-[460px]', rotateDeg: -4.0 },
+  { posClass: 'right-[6%] bottom-[13%] w-[52%] sm:w-[36%] max-w-[440px]', rotateDeg: 2.4 },
+  { posClass: 'left-1/2 top-[48%] w-[86%] sm:w-[56%] max-w-[660px]', rotateDeg: -0.9 },
+]
+
+function makePopups(
+  items: readonly { tag: string; title: string; body: string; variant: PopupVariant }[]
+): CrashPopup[] {
+  return items.map((item, idx) => ({
+    id: `p-${idx}`,
+    ...item,
+    posClass: SLOTS[idx].posClass,
+    rotateDeg: SLOTS[idx].rotateDeg,
+  }))
+}
+
+function getFloorSpec(floor: FloorNum, owner: string, repo: string, commit: string): FloorCrashSpec {
   if (floor === 2) {
     return {
-      header: '[plugin:hell:302] Navigation failed: HTTP 404 Not Found',
-      loc: 'hell/floor2/void-ferry.ts:302:0: ERROR: Broken link severed',
-      snippet: '302 |   redirect: "링크가 끊긴 곳에서 어디로 가려는 게냐"',
-      stack: [
-        '  at VoidFerry.sever (hell/floor2/void-ferry.ts:302:11)',
-        '  at RedirectWisp.blink (hell/floor2/wisp.ts:302:7)',
-        '  at Reaper404.override (antihero/ferryman.ts:1:1)',
-      ],
-      stamp: '302 → ENTER FLOOR 2',
+      accent: '#f43f5e',
+      brushTitle: '제2층 무간지옥',
+      brushQuote: '끊어진 길도 내가 잇는다',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'HTTP 404 Not Found', body: `GET /${owner}/${repo} → route missing`, variant: 'fatal' },
+        { tag: 'WARN', title: 'HTTP 302 Infinite Redirect', body: 'redirect loop exceeded 302 hops', variant: 'warn' },
+        { tag: '$ stderr', title: 'ERR_CONNECTION_REFUSED', body: 'void-ferry.hell:302 socket hang up', variant: 'terminal' },
+        { tag: 'FATAL', title: 'DNS_PROBE_FINISHED_NXDOMAIN', body: `cannot resolve "${repo}.hell"`, variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제2조]', body: '죄목: "링크가 끊어졌다. 갈 곳이 없는 망령이다."', variant: 'court' },
+        { tag: '$ stderr', title: 'BrokenPipeError: link severed', body: 'at VoidFerry.sever (floor2.ts:302)', variant: 'terminal' },
+        { tag: 'WARN', title: '502 Bad Gateway (VoidFerry)', body: 'floor tile integrity dropping...', variant: 'warn' },
+        { tag: 'FATAL', title: `Route "${owner}/${repo}" unreachable`, body: 'at RedirectWisp.blink → Reaper404.override()', variant: 'fatal' },
+      ]),
     }
   }
   if (floor === 3) {
     return {
-      header: '[plugin:hell:ENOENT] README.md:0:0: no description found',
-      loc: 'hell/floor3/blank-scroll.ts:0:0: ERROR: Unnamed soul entered Blank Paper Hell',
-      snippet: '  0 |   readme: "이름 없이 태어났어도, 만들던 사람의 뜻은 있었다"',
-      stack: [
-        '  at BlankJudge.seal (hell/floor3/blank-scroll.ts:404:9)',
-        '  at InkFog.spread (hell/floor3/hanji-mist.ts:12:4)',
-        '  at Reaper404.override (antihero/ferryman.ts:1:1)',
-      ],
-      stamp: 'ENOENT → ENTER FLOOR 3',
+      accent: '#e5e0d5',
+      brushTitle: '제3층 무명지옥',
+      brushQuote: '이름 없어도 뜻은 남는다',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'ENOENT: README.md not found', body: `open "${repo}/README.md" failed`, variant: 'fatal' },
+        { tag: 'FATAL', title: 'ReferenceError: soulName is undefined', body: 'cannot identify anonymous spirit', variant: 'fatal' },
+        { tag: 'WARN', title: 'WARN: 0 lines of documentation', body: `subject "${owner}/${repo}" has no title`, variant: 'warn' },
+        { tag: '$ stderr', title: 'NULL_POINTER: anonymous_commit', body: `commit "${commit}" left blank`, variant: 'terminal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제3조]', body: '죄목: "소개가 없다. 아무도 너를 기억하지 못한다."', variant: 'court' },
+        { tag: 'WARN', title: 'InkFogException: visibility = 0%', body: 'hanji-mist.ts:12 — whiteout active', variant: 'warn' },
+        { tag: '$ stderr', title: 'BlankScroll.seal(): 정체 불명', body: 'at BlankJudge.seal (floor3.ts:404)', variant: 'terminal' },
+        { tag: 'FATAL', title: 'export default undefined', body: '무명 망령 식별 불가 → 제3층 무명지옥 강제 봉인', variant: 'fatal' },
+      ]),
+    }
+  }
+  if (floor === 4) {
+    return {
+      accent: '#2dd4bf',
+      brushTitle: '제4층 거울지옥',
+      brushQuote: '닮았어도, 내 목소리는 따로 있다',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'CLONE_DETECTED: similarity 99.8%', body: `signature("${owner}/${repo}") matched 10,000`, variant: 'fatal' },
+        { tag: 'WARN', title: 'MirrorError: duplicate reflection', body: 'face not found inside bronze mirror', variant: 'warn' },
+        { tag: 'WARN', title: 'WARN: AI_TEMPLATE_SIGNATURE', body: 'suspiciously familiar layout detected', variant: 'warn' },
+        { tag: '$ stderr', title: 'Parrot.mimic(): skill hijacked', body: 'copying player mainAxis ability...', variant: 'terminal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제4조]', body: '죄목: "복제품이다. 진짜가 아니다."', variant: 'court' },
+        { tag: 'FATAL', title: 'FakeOrbException: illusion trap', body: 'butterfly perched on healing orb!', variant: 'fatal' },
+        { tag: '$ stderr', title: 'Diff: 0 lines unique?', body: 'mirror shield strength recalculated', variant: 'terminal' },
+        { tag: 'FATAL', title: `ThousandMirror.judge("${owner}/${repo}")`, body: '투영판관 시선 포착 → 거울 너머 심판 개시', variant: 'fatal' },
+      ]),
+    }
+  }
+  if (floor === 5) {
+    return {
+      accent: '#f59e0b',
+      brushTitle: '제5층 독방지옥',
+      brushQuote: '박수 없는 방에서 쌓은 벽돌도 공로다',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'ERR_VISIBILITY_ZERO', body: 'lantern radius collapsed — shadows invincible', variant: 'fatal' },
+        { tag: 'WARN', title: 'WARN: CELL_GATES_CLOSING', body: 'iron bars slamming in 1.1s — watch lane', variant: 'warn' },
+        { tag: '$ stderr', title: 'SoulIsolatedError: companion caged', body: 'break padlock to free your spirit!', variant: 'terminal' },
+        { tag: 'FATAL', title: 'BLACKOUT_EXCEPTION: lamps snuffed', body: 'relight wall lanterns by proximity or shot', variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제5조]', body: '죄목: "아무도 안 봤다. 존재하지 않는 것과 같다."', variant: 'court' },
+        { tag: 'WARN', title: 'SilentEchoException: footsteps = 0', body: 'watch cyan telegraph at lantern edge', variant: 'warn' },
+        { tag: '$ stderr', title: 'JailerMace.slam(): lantern dimmed', body: 'at SolitaryCell.enforce (floor5.ts:500)', variant: 'terminal' },
+        { tag: 'FATAL', title: `NamelessWarden.lock("${owner}/${repo}")`, body: '고독판관 열쇠꾸러미 포착 → 제5층 독방지옥 봉쇄', variant: 'fatal' },
+      ]),
     }
   }
   return {
-    header: '[plugin:hell:404] Summon failed with 1 lingering regret:',
-    loc: `github.com/${owner}/${repo}:404:0: ERROR: Unfinished project detected ("${commit}")`,
-    snippet: '404 |   verdict: "이것들은 죄가 아니라 미련이다"',
-    stack: [
-      '  at FormatJudgment (hell/ymra/court.ts:666:13)',
-      '  at LazyJudge.seal (hell/floor1/procrastinate.ts:404:4)',
-      '  at Reaper404.override (antihero/ferryman.ts:1:1)',
-    ],
-    stamp: '404 OVERRIDE',
+    accent: '#e63946',
+    brushTitle: '제1층 나태지옥',
+    brushQuote: '이것들은 죄가 아니라 미련이다',
+    popups: makePopups([
+      { tag: 'FATAL', title: 'ERROR 404: UNFINISHED_PROJECT', body: `github.com/${owner}/${repo} stalled`, variant: 'fatal' },
+      { tag: 'WARN', title: 'WARN: TODO_OVERFLOW (999+)', body: '// TODO: 내일 이어서 구현하자...', variant: 'warn' },
+      { tag: '$ stderr', title: `git commit -m "${commit}"`, body: 'pushed directly to hell/main', variant: 'terminal' },
+      { tag: 'FATAL', title: 'FATAL: DEPLOY_TIMEOUT (365d)', body: 'last build expired in limbo', variant: 'fatal' },
+      { tag: '저승 영장', title: '[저승 심판서 · 제1조]', body: '죄목: "방치했다. 끝내지 못한 코드는 초기화 대상이다."', variant: 'court' },
+      { tag: '$ stderr', title: 'TypeError: tomorrow is not a function', body: 'at LazyJudge.seal (procrastinate.ts:404)', variant: 'terminal' },
+      { tag: 'WARN', title: 'Process exited with code 404', body: 'retrying summon via Reaper404...', variant: 'warn' },
+      { tag: 'FATAL', title: 'FORMAT_COMMAND: 대기 중', body: 'at FormatJudgment (hell/ymra/court.ts:666:13)', variant: 'fatal' },
+    ]),
+  }
+}
+
+function getVariantStyle(variant: PopupVariant, accent: string): {
+  bg: string
+  border: string
+  tagBg: string
+  tagText: string
+  titleColor: string
+} {
+  if (variant === 'court') {
+    return {
+      bg: '#160b0f',
+      border: '#e63946',
+      tagBg: '#e63946',
+      tagText: '#0a0a0d',
+      titleColor: '#ffe4e6',
+    }
+  }
+  if (variant === 'warn') {
+    return {
+      bg: '#17140b',
+      border: '#f59e0b',
+      tagBg: '#f59e0b',
+      tagText: '#0a0a0d',
+      titleColor: '#fde68a',
+    }
+  }
+  if (variant === 'terminal') {
+    return {
+      bg: '#08090c',
+      border: '#52525b',
+      tagBg: '#27272a',
+      tagText: '#4ade80',
+      titleColor: '#4ade80',
+    }
+  }
+  return {
+    bg: '#121015',
+    border: accent,
+    tagBg: accent,
+    tagText: '#08080a',
+    titleColor: '#fff1f2',
   }
 }
 
@@ -55,15 +187,23 @@ export function BuildCrashOverlay({
   recentCommit,
   onDone,
 }: BuildCrashOverlayProps) {
-  const [phase, setPhase] = useState<'error' | 'override'>('error')
-  const safeCommit = (recentCommit || 'wip: 내일 이어서 구현').slice(0, 56)
-  const copy = getCrashLines(floor, owner || 'solo', repo || 'antihero', safeCommit)
+  const [visibleCount, setVisibleCount] = useState(1)
+  const [phase, setPhase] = useState<'storm' | 'stamp' | 'fade'>('storm')
+  const safeCommit = (recentCommit || 'wip: 내일 이어서 구현').slice(0, 42)
+  const spec = getFloorSpec(floor, owner || 'solo', repo || 'antihero', safeCommit)
 
   useEffect(() => {
-    const errorMs = floor === 1 ? 820 : 520
-    const overrideMs = 360
-    const t1 = window.setTimeout(() => setPhase('override'), errorMs)
-    const t2 = window.setTimeout(() => onDone(), errorMs + overrideMs)
+    const stampAt = floor === 1 ? 1050 : 920
+    const fadeAt = stampAt + 680
+    const doneAt = fadeAt + 360
+    const timers: number[] = []
+    for (let i = 2; i <= spec.popups.length; i++) {
+      timers.push(window.setTimeout(() => setVisibleCount(i), (i - 1) * 75))
+    }
+    timers.push(window.setTimeout(() => setPhase('stamp'), stampAt))
+    timers.push(window.setTimeout(() => setPhase('fade'), fadeAt))
+    timers.push(window.setTimeout(() => onDone(), doneAt))
+
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape' || ev.key === ' ' || ev.key === 'Enter') {
         ev.preventDefault()
@@ -72,56 +212,125 @@ export function BuildCrashOverlay({
     }
     window.addEventListener('keydown', onKey)
     return () => {
-      window.clearTimeout(t1)
-      window.clearTimeout(t2)
+      for (const id of timers) window.clearTimeout(id)
       window.removeEventListener('keydown', onKey)
     }
-  }, [floor, onDone])
+  }, [floor, onDone, spec.popups.length])
 
   return (
     <div
       role="dialog"
       aria-label="층 진입 연출"
       onClick={onDone}
-      className={`pointer-events-auto fixed inset-0 z-40 flex items-center justify-center p-6 font-mono transition-opacity duration-300 cursor-pointer select-none ${
-        phase === 'override' ? 'bg-[#0b0b0e]/75 opacity-0' : 'bg-[#0b0b0e]/95 opacity-100'
+      className={`pointer-events-auto fixed inset-0 z-40 overflow-hidden bg-[#050508] cursor-pointer select-none transition-opacity duration-300 ${
+        phase === 'fade' ? 'opacity-0' : 'opacity-100'
       }`}
     >
-      <div className="relative w-full max-w-[820px] rounded-xs border border-danger/70 border-t-4 border-t-danger bg-[#111114] p-6 sm:p-8 shadow-[0_24px_80px_rgba(230,57,70,0.28)] overflow-hidden">
-        <div className="flex flex-col gap-3 text-left">
-          <p className="text-sm sm:text-base font-bold text-[#ff5c6c] break-words">
-            {copy.header}
-          </p>
-          <p className="text-xs sm:text-sm text-[#f4f4f5] break-all">
-            {copy.loc}
-          </p>
+      {/* Subtle dark ink grit wash */}
+      <div
+        className="pointer-events-none absolute inset-0 bg-repeat opacity-20 mix-blend-screen"
+        style={{ backgroundImage: 'url(/game/textures/surface-grit.webp)', backgroundSize: '360px 360px' }}
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `radial-gradient(ellipse at center, ${spec.accent}28 0%, rgba(5,5,8,0.92) 70%, rgba(3,3,5,0.99) 100%)`,
+        }}
+        aria-hidden="true"
+      />
 
-          <div className="my-2 bg-[#08080a] border border-hairline rounded-xs px-4 py-3 text-xs sm:text-sm text-primary overflow-x-auto">
-            <pre className="whitespace-pre-wrap">{copy.snippet}</pre>
-            <p className="text-danger font-bold mt-1">      ^</p>
-          </div>
-
-          <div className="flex flex-col gap-1 text-[11px] sm:text-xs text-[#9ca3af] overflow-hidden">
-            {copy.stack.map((line) => (
-              <span key={line} className="truncate">
-                {line}
+      {/* 8-window cascading multi-error panic storm */}
+      {spec.popups.slice(0, visibleCount).map((popup, idx) => {
+        const st = getVariantStyle(popup.variant, spec.accent)
+        const isCenter = idx === spec.popups.length - 1
+        return (
+          <div
+            key={popup.id}
+            className={`absolute ${popup.posClass} rounded-xs border-2 overflow-hidden shadow-[0_22px_58px_rgba(0,0,0,0.88)] font-mono`}
+            style={{
+              backgroundColor: st.bg,
+              borderColor: st.border,
+              zIndex: 10 + idx,
+              transform: isCenter
+                ? `translate(-50%, 0) rotate(${popup.rotateDeg}deg)`
+                : `rotate(${popup.rotateDeg}deg)`,
+            }}
+          >
+            <div
+              className="flex items-center justify-between gap-2 px-2.5 py-1 border-b"
+              style={{ borderColor: `${st.border}66`, backgroundColor: 'rgba(0,0,0,0.45)' }}
+            >
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block w-2 h-2 rounded-full bg-[#e63946]" />
+                <span className="inline-block w-2 h-2 rounded-full bg-[#f59e0b]" />
+                <span className="inline-block w-2 h-2 rounded-full bg-[#52525b]" />
               </span>
-            ))}
+              <span
+                className="px-1.5 py-0.2 text-[9px] sm:text-[10px] font-black tracking-wider rounded-[2px]"
+                style={{ backgroundColor: st.tagBg, color: st.tagText }}
+              >
+                {popup.tag}
+              </span>
+            </div>
+            <div className="p-3 sm:p-4 flex flex-col gap-1">
+              <p
+                className={`font-bold leading-snug break-words ${
+                  isCenter ? 'text-sm sm:text-base' : 'text-[11px] sm:text-xs'
+                }`}
+                style={{ color: st.titleColor }}
+              >
+                {popup.title}
+              </p>
+              <p
+                className={`text-[#d4d4d8] leading-snug break-all keep-all ${
+                  popup.variant === 'court' ? 'font-body text-xs sm:text-sm font-bold text-[#f4f4f5]' : 'text-[10px] sm:text-[11px]'
+                }`}
+              >
+                {popup.body}
+              </p>
+            </div>
           </div>
+        )
+      })}
 
-          <div className="flex items-center justify-between pt-3 mt-1 border-t border-hairline text-[11px] text-[#787882]">
-            <span>Click or press Esc / Space to skip.</span>
-            <span className="text-danger font-bold">HELL GATE · FLOOR {floor}</span>
-          </div>
-        </div>
-
-        {phase === 'override' && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-danger/10">
-            <span className="border-4 border-danger bg-[#0b0b0e]/90 px-6 py-2 text-2xl sm:text-4xl font-black tracking-widest text-danger -rotate-6 shadow-[0_0_40px_rgba(230,57,70,0.65)]">
-              {copy.stamp}
+      {/* Giant Korean brushstroke impact title framed over the chaotic error pile */}
+      {phase !== 'storm' && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#060609]/48 px-4 text-center">
+          <div
+            className="flex flex-col items-center gap-2 sm:gap-3"
+            style={{ transform: 'rotate(-2deg)' }}
+          >
+            <span
+              className="text-6xl sm:text-8xl md:text-[120px] leading-none font-normal tracking-wider text-[#fff5f5] keep-all"
+              style={{
+                fontFamily: "'East Sea Dokdo', 'Noto Sans KR', cursive",
+                textShadow: `0 0 40px ${spec.accent}, 0 6px 0 rgba(0,0,0,0.95), 0 0 88px rgba(230,57,70,0.82)`,
+              }}
+            >
+              {spec.brushTitle}
+            </span>
+            <span
+              className="px-4 py-1 text-2xl sm:text-4xl leading-tight font-normal tracking-wide keep-all border-y-2"
+              style={{
+                fontFamily: "'East Sea Dokdo', 'Noto Sans KR', cursive",
+                color: '#f5c542',
+                borderColor: `${spec.accent}bb`,
+                backgroundColor: 'rgba(10, 6, 8, 0.88)',
+                textShadow: '0 2px 10px rgba(0,0,0,0.95)',
+              }}
+            >
+              &ldquo;{spec.brushQuote}&rdquo;
             </span>
           </div>
-        )}
+        </div>
+      )}
+
+      <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex items-center justify-between px-6 font-mono text-[11px] text-[#a1a1aa]">
+        <span>클릭 또는 Esc / Space로 건너뛰기</span>
+        <span className="font-bold" style={{ color: spec.accent }}>
+          FLOOR {floor}
+        </span>
       </div>
     </div>
   )

@@ -62,10 +62,12 @@
 | 사운드 | ✅ 자체 합성(WebAudio, 외부 파일 없음). 목탁·징·부적 투척·피격·처치·대시·영혼기·사망/클리어 스팅어, 음소거 토글 |
 | BGM | ✅ 메인 BGM 탑재. 원본 10초 지점부터 루프, 음량 낮춰(-19.4 LUFS) 효과음과 분리, BGM 전용 토글(효과음 음소거와 별개), 컷신 중 일시정지 |
 | 사망/결산 카드 | ✅ 런 요약(도달 구역·처치·진화·칭호) + 최고 기록 경신 배지 + PNG 카드 반영 |
-| **2층 무간지옥** | ✅ **플레이 가능.** 에셋 10종 WebP 반입(`floor2Layout.ts`), 무너지는 발판(3상태), 302 워프 발판 쌍, 단절 사슬귀/도깨비불, 보스 허공나루(패턴 3개·페이즈 2회·붉은 404 말뚝) 구현 완료 |
-| **3층 무명지옥** | ✅ **플레이 가능.** 에셋 10종 WebP 반입(`floor3Layout.ts`), 온전/부서진 붓꽂이 석주(엄폐 분리), 인터랙티브 백지 안개, 먹물 웅덩이(평상/활성 예고), 허수아비/먹물 촉수, 보스 백지두루마리(패턴 4개·페이즈 3회) 구현 완료 |
-| 4~6층 | 📐 설계만 완료(STORY_AND_STAGES.md). 에셋·코드 없음 |
-| 진화·연출 | ✅ **보스 전용 스테이지 각성(1층 1회)** 적용: 일반 방 자동 진행(+10 HP 휴식), 층 보스 처치 시 1회 선택으로 즉시 `+1레벨` 진화(+25 HP). 4축 평타 진화, 주력 스킬 Lv.1~3 연출 강화, 2축 듀오 시너지 6종(주력 Lv.2 + 타 축 Lv.1), 축별 전용 Q 필살기 4종 탑재. 2겹 안개+동적 조명, 가짜 빌드 에러 진입/층 전환 오버레이(`BuildCrashOverlay`), 먹물 균열 스폰 연출, 빌드 가이드 전면 개편 |
+| **2층 무간지옥** | ✅ **플레이 가능.** 에셋 10종 WebP 반입(`floor2Layout.ts`), 무너지는 발판(3상태), 302 워프 발판 쌍, 단절 사슬귀/도깨비불, 보스 허공나루(패턴 3개·페이즈 2회·**말뚝/소환수 완전 무적+그로기+기둥 엄폐 대파동**) 구현 완료 |
+| **3층 무명지옥** | ✅ **플레이 가능.** 에셋 10종 WebP 반입(`floor3Layout.ts`), 온전/부서진 붓꽂이 석주(엄폐 분리), 인터랙티브 백지 안개, 먹물 웅덩이(평상/활성 예고), 허수아비/먹물 촉수, 보스 백지두루마리(패턴 4개·페이즈 3회·**소환수 백지 결계 무적+그로기+온전 석주 엄폐 소멸 광선**) 구현 완료 |
+| **4층 거울지옥** | ✅ **플레이 가능.** 에셋 10종 WebP 반입(`floor4Layout.ts`), 직사각/팔각/원형 3매트, 중앙 거울 벽·기둥 반사 물리(아군 오사 OFF·1.25배 증폭), 강시/나비/가짜·진짜 회복 구슬/복사 앵무새, 보스 천면거울(5패턴·3페이즈·고유성 연동 정면 거울 실드·3페이즈 공전 기둥·격파 시 망령 투영) 구현 완료 |
+| **5층 독방지옥** | ✅ **플레이 가능.** 에셋 12종 WebP 반입(`floor5Layout.ts`), T자 복도·파놉티콘 감시탑·압축 다이아몬드 3매트, 동적 등불 암전·벽 등불 점화·그림자 빛 밖 무적·망령 격리 케이지·철창 게이트, 보스 독방지기 무명(6패턴·**HP 33% `boss-f5-rage` 광폭 스프라이트 교체**) 구현 완료 |
+| 6층 | 📐 설계만 완료(STORY_AND_STAGES.md). 에셋·코드 없음 |
+| 진화·연출 | ✅ **보스 전용 스테이지 각성(1층 1회)** 적용, 4축 평타·주력·전용 Q 필살기, 듀오 6종, **먹물 페이드 방 전환+계단 입장**, **1회 스탬프 `fogRT` 최적화**, **3겹 판결창+한글 붓글씨(`East Sea Dokdo`) 층 진입 연출(`BuildCrashOverlay`)** |
 | 검증 | 프론트 단위 테스트 24/24 통과, `npm run build`(tsc+vite) 성공 확인됨. 실플레이 체감(물량·돌진 속도·BGM 음량·연출 템포)은 대윤 확인 대기 |
 
 **알려진 약점 (게임성 판단):** 컨셉과 첫 30초, 전투 기본기는 섰으나 분량과 반복이 약하다.
@@ -159,9 +161,21 @@ frontend/src/
     GameHudOverlay.tsx         인게임 HUD (음소거·BGM 토글 포함)
     SoulVerdictModal.tsx       사망/결산 판정 카드
   game/
-    HellArenaScene.ts          Phaser 아레나 씬 (전투·보스·스폰) — 가장 큰 파일
-    enemyBehavior.ts           적 수치·AI 로직 (좀비 무리 / 박쥐 돌진 상태 머신)
-    floor1Layout.ts            1층 방별 기둥·스폰·늪 좌표 (Phaser 비의존 데이터)
+    HellArenaScene.ts          Phaser 아레나 씬 (코어 전투·플레이어 스킬·HUD 브리지)
+    arenaTypes.ts              공유 런타임 엔티티 타입 및 ArenaHost 인터페이스
+    enemyRegistry.ts           15종 적 스폰 스펙·방/층 메타데이터 (Phaser 비의존)
+    bossMechanics.ts           기둥 엄폐·무적 결계 판정 로직 (Phaser 비의존)
+    floors/                    층별 독립 컨트롤러 (5~12층 확장 & 염라대왕 패턴 재사용)
+      FloorController.ts       공통 층 컨트롤러 인터페이스
+      floor1Controller.ts      1층 나태지옥 (만년초안 패턴 독립 export)
+      floor2Controller.ts      2층 무간지옥 (무너지는 발판·워프·허공나루)
+      floor3Controller.ts      3층 무명지옥 (먹물 웅덩이·백지 안개·백지두루마리)
+      floor4Controller.ts      4층 거울지옥 (거울 벽 반사·가짜 구슬·천면거울)
+      floor5Controller.ts      5층 독방지옥 (동적 등불·케이지 격리·독방지기 무명 Rage)
+      index.ts                 컨트롤러 레지스트리 & BOSS_PATTERN_LIBRARY
+    enemyBehavior.ts           적 수치·AI 상태 머신 (Phaser 비의존)
+    floor1Layout.ts ~ floor5Layout.ts  방별 기둥·스폰·기믹 좌표 (Phaser 비의존 데이터)
+    stylePresets.ts            4직군 바로 선택 프리셋
     sound.ts                   WebAudio 합성 효과음 + BGM 싱글턴
     summonRitual.ts            소환 연출 단계 로직
     verdictSummary.ts          결산 요약 계산
@@ -174,9 +188,10 @@ frontend/public/game/
 ```
 
 **설계 패턴 주의:** 게임 로직 중 테스트 가능한 부분은 Phaser 비의존 모듈(`enemyBehavior.ts`,
-`floor1Layout.ts`, `sound.ts`, `summonRitual.ts`, `verdictSummary.ts`)로 분리해
-`frontend/tests/*.test.ts` 단위 테스트로 고정하는 방식이다. 새 층을 만들 때도 이 분리를 유지하라
-(예: `floor2Layout.ts` + 테스트). 씬(`HellArenaScene.ts`)에는 렌더링·연결만 둔다.
+`enemyRegistry.ts`, `bossMechanics.ts`, `floor1Layout.ts`~`floor4Layout.ts`, `sound.ts`,
+`summonRitual.ts`, `verdictSummary.ts`)로 분리해 `frontend/tests/*.test.ts` 단위 테스트로 고정한다.
+새 층(5층~12층)을 추가할 때는 `floorNLayout.ts` + `floors/floorNController.ts`를 만들고
+`enemyRegistry.ts`와 `floors/index.ts`에 등록하면 된다. 씬(`HellArenaScene.ts`)에는 코어 전투·연결만 둔다.
 
 ### 실행·검증 명령
 

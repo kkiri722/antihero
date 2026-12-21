@@ -1,0 +1,835 @@
+import Phaser from 'phaser'
+import type { ArenaHost, EnemyEntity, ProjEntity } from '../arenaTypes.ts'
+import { ENEMY_ROLES, stepEchoAI, stepJailerAI, stepShadowAI } from '../enemyBehavior.ts'
+import { ARENA } from '../floor1Layout.ts'
+import {
+  DIAMOND_BOUNDS,
+  FLOOR5_CENTER,
+  FLOOR5_ROOMS,
+  PANOPTICON_TOWER,
+  clampToFloor5Bounds,
+  isPointIlluminated,
+  type Floor5Shape,
+  type IronGateSpec,
+  type WallLanternSpec,
+} from '../floor5Layout.ts'
+import { playSound } from '../sound.ts'
+import type { BossHudMeta, EnemyDamageResult, FloorController } from './FloorController.ts'
+
+interface WallLanternEntity {
+  id: string
+  sprite: Phaser.GameObjects.Image
+  glow: Phaser.GameObjects.Image
+  x: number
+  y: number
+  radius: number
+  lit: boolean
+}
+
+interface IronGateEntity {
+  spec: IronGateSpec
+  sprite: Phaser.GameObjects.Image
+  state: 'open' | 'warning' | 'closed'
+  timer: number
+  hitThisClose: boolean
+}
+
+interface CompressionState {
+  phase: 'idle' | 'warning' | 'active' | 'retracting'
+  timer: number
+  factor: number
+  barSprites: Phaser.GameObjects.Image[]
+}
+
+const HERO_BASE_LANTERN = 265
+const HERO_BOOST_LANTERN = 335
+const HERO_DIM_LANTERN = 165
+const HERO_BLACKOUT_LANTERN = 152
+
+// Standalone reusable Floor 5 Boss patterns (kept importable for future 염라대왕 pattern reuse)
+export function castBossF5KeyBarrage(e: EnemyEntity, dx: number, dy: number, host: ArenaHost): void {
+  const baseAng = Math.atan2(dy, dx)
+  const isRage = Boolean(e.isRage)
+  const halfCount = isRage ? 5 : 4
+  const stepAng = isRage ? 0.17 : 0.19
+  const speed = isRage ? 390 : 330
+  for (let k = -halfCount; k <= halfCount; k++) {
+    const ang = baseAng + k * stepAng
+    host.telegraphGfx.lineStyle(2, isRage ? 0xff4d5a : 0xffac1c, 0.52)
+    host.telegraphGfx.lineBetween(e.x, e.y - 52, e.x + Math.cos(ang) * 200, e.y - 52 + Math.sin(ang) * 200)
+  }
+  host.scene.time.delayedCall(420, () => {
+    if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
+    for (let k = -halfCount; k <= halfCount; k++) {
+      const ang = baseAng + k * stepAng
+      host.spawnEnemyOrb(e.x, e.y - 52, Math.cos(ang) * speed, Math.sin(ang) * speed, isRage ? 16 : 14, 0.85)
+    }
+    host.spawnRing(e.x, e.y - 52, isRage ? 0xff4d5a : 0xffac1c, 120)
+  })
+}
+
+export function castBossF5MaceSlam(
+  e: EnemyEntity,
+  dx: number,
+  dy: number,
+  onHeroDimmed: () => void,
+  host: ArenaHost
+): void {
+  const baseAng = Math.atan2(dy, dx)
+  const isRage = Boolean(e.isRage)
+  const range = isRage ? 285 : 245
+  const spread = 0.65
+  host.spawnRing(e.x, e.y - 36, isRage ? 0xff2a3c : 0xffac1c, range * 0.45)
+  host.scene.time.delayedCall(700, () => {
+    if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
+    host.shakeCamera(160, 0.008)
+    host.spawnRing(e.x, e.y - 16, isRage ? 0xff2a3c : 0xf59e0b, range)
+    const hdx = host.heroX - e.x
+    const hdy = host.heroY - e.y
+    const hDist = Math.hypot(hdx, hdy)
+    if (hDist <= range && host.dashTimer <= 0) {
+      const angDiff = Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(hdy, hdx) - baseAng))
+      if (angDiff <= spread) {
+        host.damageHero(isRage ? 24 : 20)
+        onHeroDimmed()
+      }
+    }
+    const sparks = isRage ? 9 : 7
+    for (let k = 0; k < sparks; k++) {
+      const ang = baseAng + ((k / (sparks - 1)) - 0.5) * spread * 2.2
+      host.spawnEnemyOrb(e.x, e.y - 24, Math.cos(ang) * (isRage ? 350 : 295), Math.sin(ang) * (isRage ? 350 : 295), 14, 0.8)
+    }
+  })
+}
+
+export function castBossF5SummonShadows(e: EnemyEntity, host: ArenaHost): void {
+  const activeShadows = host.enemies.filter((o) => o.kind === 'shadow' && o.hp > 0).length
+  if (activeShadows < 4) {
+    const count = Math.min(2, 4 - activeShadows)
+    for (let i = 0; i < count; i++) {
+      const ox = i === 0 ? -240 : 240
+      host.spawnPortalEnemy('shadow', Phaser.Math.Clamp(e.x + ox, 520, 1528), Phaser.Math.Clamp(e.y + 45, 430, 780), false)
+    }
+  }
+  if (e.isRage) {
+    const activeEchos = host.enemies.filter((o) => o.kind === 'echo' && o.hp > 0).length
+    if (activeEchos < 2) {
+      host.spawnPortalEnemy('echo', FLOOR5_CENTER.x, 420, false)
+    }
+  }
+}
+
+export function castBossF5IsolateSoul(
+  cageSpots: readonly { readonly x: number; readonly y: number }[],
+  triggerCage: (x: number, y: number, host: ArenaHost) => void,
+  host: ArenaHost
+): void {
+  if (cageSpots.length === 0) return
+  if (host.enemies.some((o) => o.kind === 'cage' && o.hp > 0)) return
+  const picked = cageSpots[Math.floor(Math.random() * cageSpots.length)]
+  triggerCage(picked.x, picked.y, host)
+}
+
+export function castBossF5CompressWalls(triggerCompression: (host: ArenaHost) => void, host: ArenaHost): void {
+  triggerCompression(host)
+}
+
+export function castBossF5Blackout(triggerBlackout: (host: ArenaHost) => void, host: ArenaHost): void {
+  triggerBlackout(host)
+}
+
+export class Floor5Controller implements FloorController {
+  readonly floor = 5
+  readonly ownedEnemyKinds = ['shadow', 'jailer', 'echo', 'cage', 'boss-f5'] as const
+  readonly theme = {
+    fogFill: 0x030408,
+    fogAlpha: 0.9,
+    groundMistTint: 0x1e2433,
+    mistTint: 0x3b4459,
+    entryRingTint: 0xffac1c,
+  } as const
+
+  private currentShape: Floor5Shape = 'corridor'
+  private wallLanterns: WallLanternEntity[] = []
+  private ironGates: IronGateEntity[] = []
+  private cageSpots: readonly { readonly x: number; readonly y: number }[] = []
+  private room14CageTriggered = false
+  private roomElapsed = 0
+  private pendingCage: { x: number; y: number; timer: number } | null = null
+  private soulIsolated = false
+  private lanternBoostTimer = 0
+  private lanternDimTimer = 0
+  private blackoutTimer = 0
+  private activeLights: { x: number; y: number; radius: number }[] = []
+  private overlayGfx?: Phaser.GameObjects.Graphics
+  private overlayDrawn = false
+  private compression: CompressionState = { phase: 'idle', timer: 0, factor: 0, barSprites: [] }
+
+  preload(scene: Phaser.Scene): void {
+    scene.load.image('arena-f5-r1', '/game/arenas/floor5-room1.webp')
+    scene.load.image('arena-f5-r2', '/game/arenas/floor5-room2.webp')
+    scene.load.image('arena-f5-r3', '/game/arenas/floor5-room3.webp')
+    scene.load.image('mob-shadow-f5', '/game/sprites/mob-shadow-f5.webp')
+    scene.load.image('mob-jailer-f5', '/game/sprites/mob-jailer-f5.webp')
+    scene.load.image('mob-echo-f5', '/game/sprites/mob-echo-f5.webp')
+    scene.load.image('boss-f5', '/game/sprites/boss-f5.webp')
+    scene.load.image('boss-f5-rage', '/game/sprites/boss-f5-rage.webp')
+    scene.load.image('pillar-f5', '/game/props/pillar-f5.webp')
+    scene.load.image('gate-f5', '/game/props/gate-f5.webp')
+    scene.load.image('lantern-f5', '/game/props/lantern-f5.webp')
+    scene.load.image('cage-f5', '/game/props/cage-f5.webp')
+  }
+
+  init(host: ArenaHost): void {
+    // Depth 43 sits above fogRT (42) so telegraphs & gate warnings stay 100% honest in darkness
+    this.overlayGfx = host.scene.add.graphics().setDepth(43)
+  }
+
+  onRoomLoad(roomIndexInFloor: number, _roomNum: number, host: ArenaHost): void {
+    const layout = FLOOR5_ROOMS[roomIndexInFloor] ?? FLOOR5_ROOMS[0]
+    this.currentShape = layout.shape
+    this.cageSpots = layout.cageSpots
+    this.room14CageTriggered = false
+    this.roomElapsed = 0
+    this.pendingCage = null
+    this.soulIsolated = false
+    this.lanternBoostTimer = 0
+    this.lanternDimTimer = 0
+    this.blackoutTimer = 0
+    this.compression = { phase: 'idle', timer: 0, factor: 0, barSprites: [] }
+
+    for (const p of layout.pillars) {
+      host.spawnPillar(p.x, p.y, 'pillar-f5', true, false, false)
+    }
+    for (const z of layout.slowZones) {
+      host.spawnSlowZone(z.x, z.y, z.w, z.h)
+    }
+    for (const wl of layout.wallLanterns) {
+      this.spawnWallLantern(wl, host)
+    }
+    for (const ig of layout.ironGates) {
+      this.spawnIronGate(ig, host)
+    }
+
+    if (roomIndexInFloor === 2) {
+      const barCoords = [
+        [635, 495],
+        [1413, 495],
+        [635, 735],
+        [1413, 735],
+      ]
+      for (const [bx, by] of barCoords) {
+        const sp = host.scene.add
+          .image(bx, by, 'gate-f5')
+          .setOrigin(0.5, 0.85)
+          .setScale(0.42)
+          .setAlpha(0)
+          .setDepth(20 + by * 0.01)
+        this.compression.barSprites.push(sp)
+      }
+      host.setBossBanner("고독판관 '독방지기 무명' — \"아무도 안 보는 곳에서 누가 널 기억하겠느냐.\"", 2.2)
+      playSound('gong')
+    } else if (roomIndexInFloor === 0) {
+      host.setBossBanner('5층 독방지옥 — 등불 빛으로 그림자를 끌어들이고, 벽 등불을 밝혀라!', 2.3)
+      playSound('gong')
+    }
+  }
+
+  update(dt: number, nowSec: number, host: ArenaHost): void {
+    this.roomElapsed += dt
+    this.lanternBoostTimer = Math.max(0, this.lanternBoostTimer - dt)
+    this.lanternDimTimer = Math.max(0, this.lanternDimTimer - dt)
+    this.blackoutTimer = Math.max(0, this.blackoutTimer - dt)
+
+    if (this.overlayDrawn) {
+      this.overlayGfx?.clear()
+      this.overlayDrawn = false
+    }
+
+    // Room 14 first isolation teaching event
+    if (this.currentShape === 'panopticon' && !this.room14CageTriggered && this.roomElapsed >= 8.5) {
+      this.room14CageTriggered = true
+      castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
+    }
+
+    // Update pending cage warning telegraph
+    if (this.pendingCage) {
+      this.pendingCage.timer -= dt
+      if (this.overlayGfx) {
+        const pulse = 0.55 + Math.sin(nowSec * 16) * 0.35
+        this.overlayGfx.lineStyle(4, 0xff4d5a, pulse)
+        this.overlayGfx.strokeCircle(this.pendingCage.x, this.pendingCage.y - 12, 46)
+        this.overlayDrawn = true
+      }
+      if (this.pendingCage.timer <= 0) {
+        const { x, y } = this.pendingCage
+        this.pendingCage = null
+        host.spawnEnemy('cage', x, y, false)
+        this.soulIsolated = true
+        host.setSoulIsolated(true, x, y - 34)
+        host.spawnRing(x, y - 16, 0xff4d5a, 96)
+        host.setBossBanner('🔒 망령 격리! 케이지 자물쇠를 부숴 구출해!', 2.2)
+        playSound('hit')
+      }
+    }
+
+    // Wall lanterns: approach to ignite
+    for (const wl of this.wallLanterns) {
+      if (!wl.lit && Math.hypot(host.heroX - wl.x, host.heroY - wl.y) <= 95) {
+        this.igniteLantern(wl, host)
+      }
+      if (wl.lit) {
+        wl.glow.setAlpha(0.28 + Math.sin(nowSec * 3.4 + wl.x) * 0.06)
+      } else {
+        wl.glow.setAlpha(0.03)
+      }
+    }
+
+    // Iron gates (Rooms 13 & 14)
+    this.updateIronGates(dt, nowSec, host)
+
+    // Compression walls (Room 15)
+    this.updateCompressionWalls(dt, nowSec, host)
+
+    // Dynamic lantern darkness redraw
+    const heroLightRadius =
+      this.blackoutTimer > 0
+        ? HERO_BLACKOUT_LANTERN
+        : this.lanternDimTimer > 0
+          ? HERO_DIM_LANTERN
+          : this.lanternBoostTimer > 0
+            ? HERO_BOOST_LANTERN
+            : HERO_BASE_LANTERN
+    this.activeLights.length = 0
+    this.activeLights.push({ x: host.heroX, y: host.heroY - 22, radius: heroLightRadius })
+    for (const wl of this.wallLanterns) {
+      if (wl.lit) {
+        this.activeLights.push({ x: wl.x, y: wl.y - 12, radius: wl.radius })
+      }
+    }
+    host.redrawDynamicDarkness(0x030408, this.blackoutTimer > 0 ? 0.94 : 0.87, this.activeLights)
+  }
+
+  onProjectileStep(p: ProjEntity, host: ArenaHost): 'keep' | 'reflected' | 'destroyed' {
+    // Player shots ignite unlit wall lanterns from afar
+    if (!p.fromEnemy) {
+      for (const wl of this.wallLanterns) {
+        if (!wl.lit && Math.hypot(p.x - wl.x, p.y - (wl.y - 18)) <= 42) {
+          this.igniteLantern(wl, host)
+        }
+      }
+    }
+
+    // Panopticon central watchtower blocks all projectiles
+    if (this.currentShape === 'panopticon') {
+      const dx = (p.x - PANOPTICON_TOWER.x) / PANOPTICON_TOWER.rx
+      const dy = (p.y - PANOPTICON_TOWER.y) / PANOPTICON_TOWER.ry
+      if (dx * dx + dy * dy <= 1.0) {
+        return 'destroyed'
+      }
+    }
+
+    // Closed iron bar gates block projectiles
+    for (const ig of this.ironGates) {
+      if (ig.state === 'closed') {
+        if (Math.abs(p.x - ig.spec.x) <= ig.spec.halfW && Math.abs(p.y - ig.spec.y) <= ig.spec.halfH + 14) {
+          return 'destroyed'
+        }
+      }
+    }
+
+    return 'keep'
+  }
+
+  clampBounds(x: number, y: number, r: number): { x: number; y: number } {
+    const out = clampToFloor5Bounds(x, y, this.currentShape, r, this.compression.factor)
+    let nx = out.x
+    let ny = out.y
+    for (const ig of this.ironGates) {
+      if (ig.state !== 'closed') continue
+      const minX = ig.spec.halfW + r * 0.65
+      const minY = ig.spec.halfH + r * 0.55
+      const dx = nx - ig.spec.x
+      const dy = ny - ig.spec.y
+      if (Math.abs(dx) < minX && Math.abs(dy) < minY) {
+        const px = minX - Math.abs(dx)
+        const py = minY - Math.abs(dy)
+        if (px < py) nx += dx >= 0 ? px : -px
+        else ny += dy >= 0 ? py : -py
+      }
+    }
+    return { x: nx, y: ny }
+  }
+
+  updateEnemy(
+    e: EnemyEntity,
+    dt: number,
+    dx: number,
+    dy: number,
+    dist: number,
+    moveMult: number,
+    host: ArenaHost
+  ): void {
+    if (e.kind === 'cage') {
+      // Stationary prison cage holding soul companion
+      return
+    }
+
+    if (e.kind === 'shadow') {
+      const lit = isPointIlluminated(e.x, e.y, this.activeLights)
+      const { mx, my } = stepShadowAI({
+        x: e.x,
+        y: e.y,
+        heroX: host.heroX,
+        heroY: host.heroY,
+        speed: e.speed,
+        staggerTimer: e.staggerTimer,
+        illuminated: lit,
+      })
+      e.x += (mx + e.vx) * dt
+      e.y += (my + e.vy) * dt
+      e.sprite.setAlpha(lit ? 1.0 : 0.34)
+      return
+    }
+
+    if (e.kind === 'jailer') {
+      const res = stepJailerAI(
+        {
+          phase: e.jailerPhase ?? 'march',
+          timer: e.attackTimer,
+          aimX: e.aimX ?? 0,
+          aimY: e.aimY ?? 1,
+        },
+        { x: e.x, y: e.y, heroX: host.heroX, heroY: host.heroY, speed: e.speed, staggerTimer: e.staggerTimer, dt }
+      )
+      const prevP = e.jailerPhase
+      e.jailerPhase = res.nextState.phase
+      e.attackTimer = res.nextState.timer
+      e.aimX = res.nextState.aimX
+      e.aimY = res.nextState.aimY
+      e.x += (res.mx + e.vx) * dt
+      e.y += (res.my + e.vy) * dt
+      if (prevP !== e.jailerPhase) host.restoreEnemyTint(e)
+      if (e.jailerPhase === 'windup' && this.overlayGfx) {
+        const ang = Math.atan2(e.aimY, e.aimX)
+        this.overlayGfx.fillStyle(0xffac1c, 0.22)
+        this.overlayGfx.beginPath()
+        this.overlayGfx.moveTo(e.x, e.y - 16)
+        this.overlayGfx.arc(e.x, e.y - 16, 175, ang - 0.65, ang + 0.65)
+        this.overlayGfx.closePath()
+        this.overlayGfx.fillPath()
+        this.overlayGfx.lineStyle(3, 0xff4d5a, 0.85)
+        this.overlayGfx.strokePath()
+        this.overlayDrawn = true
+      }
+      if (res.enteredSlam) {
+        const baseAng = Math.atan2(e.aimY, e.aimX)
+        host.spawnRing(e.x, e.y - 12, 0xffac1c, 165)
+        host.shakeCamera(110, 0.005)
+        if (dist <= 180 && host.dashTimer <= 0) {
+          const diff = Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(host.heroY - e.y, host.heroX - e.x) - baseAng))
+          if (diff <= 0.72) {
+            host.damageHero(e.dmg)
+            this.lanternDimTimer = Math.max(this.lanternDimTimer, 2.8)
+          }
+        }
+        for (let k = -1; k <= 1; k++) {
+          const ang = baseAng + k * 0.28
+          host.spawnEnemyOrb(e.x, e.y - 24, Math.cos(ang) * 280, Math.sin(ang) * 280, 14, 0.82)
+        }
+      }
+      return
+    }
+
+    if (e.kind === 'echo') {
+      const lit = isPointIlluminated(e.x, e.y, this.activeLights)
+      const res = stepEchoAI(
+        {
+          phase: e.echoPhase ?? 'stalk',
+          timer: e.attackTimer,
+          orbitDir: e.orbitDir,
+          lungeDirX: e.lungeDirX,
+          lungeDirY: e.lungeDirY,
+        },
+        { x: e.x, y: e.y, heroX: host.heroX, heroY: host.heroY, speed: e.speed, staggerTimer: e.staggerTimer, dt }
+      )
+      const prevP = e.echoPhase
+      e.echoPhase = res.nextState.phase
+      e.attackTimer = res.nextState.timer
+      e.orbitDir = res.nextState.orbitDir
+      e.lungeDirX = res.nextState.lungeDirX
+      e.lungeDirY = res.nextState.lungeDirY
+      e.x += (res.mx + e.vx) * dt
+      e.y += (res.my + e.vy) * dt
+      if (prevP !== e.echoPhase) host.restoreEnemyTint(e)
+      const visible = lit || e.echoPhase === 'windup' || e.echoPhase === 'lunge'
+      e.sprite.setAlpha(visible ? 0.96 : 0.14)
+      if (e.echoPhase === 'windup' && this.overlayGfx) {
+        this.overlayGfx.lineStyle(3, 0xbae6fd, 0.88)
+        this.overlayGfx.lineBetween(e.x, e.y - 8, e.x + e.lungeDirX * 210, e.y - 8 + e.lungeDirY * 210)
+        this.overlayDrawn = true
+      }
+      if (res.enteredLunge) {
+        host.spawnRing(e.x, e.y, 0xbae6fd, 40)
+      }
+      return
+    }
+
+    // Boss: 고독판관 '독방지기 무명' (+ HP 33% Rage Transformation!)
+    const isRage = Boolean(e.isRage)
+    if (isRage && this.overlayGfx) {
+      const aura = 0.22 + Math.sin(host.nowMs * 0.014) * 0.1
+      this.overlayGfx.lineStyle(4, 0xff2a3c, aura)
+      this.overlayGfx.strokeCircle(e.x, e.y - 54, 78 + Math.sin(host.nowMs * 0.018) * 6)
+      this.overlayDrawn = true
+    }
+
+    const speedMult = isRage ? 0.86 : 0.66
+    e.x += (dx / dist) * e.speed * speedMult * moveMult * dt + e.vx * dt
+    e.y += (dy / dist) * e.speed * speedMult * moveMult * dt + e.vy * dt
+    e.attackTimer -= dt
+
+    const stage = e.phaseStage ?? 0
+    if (stage === 0 && e.hp <= e.maxHp * 0.66) {
+      e.phaseStage = 1
+      castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
+      castBossF5CompressWalls((h) => this.triggerCompression(h), host)
+      for (const sp of FLOOR5_ROOMS[2].bossPhase2Summons ?? []) {
+        host.spawnPortalEnemy(sp.kind, sp.x, sp.y, sp.elite)
+      }
+      host.setBossBanner('독방지기 무명 — "벽이 좁아진다… 혼자 견뎌보아라!"', 2.2)
+      playSound('gong')
+    } else if (stage === 1 && e.hp <= e.maxHp * 0.33) {
+      e.phaseStage = 2
+      e.isRage = true
+      e.sprite.setTexture('boss-f5-rage')
+      e.eyeGlow.setTint(0xff2a3c).setScale(1.35).setAlpha(0.95)
+      host.triggerHitstop(0.22)
+      host.shakeCamera(260, 0.012)
+      host.spawnLightFlash(e.x, e.y - 68, 0xff2a3c, 3.8, 320)
+      host.spawnRing(e.x, e.y - 54, 0xff2a3c, 220)
+      castBossF5Blackout((h) => this.triggerBlackout(h), host)
+      castBossF5SummonShadows(e, host)
+      host.setBossBanner('🔥 독방지기 무명 [광폭] — "투구가 깨졌다! 어둠 속에서 이름을 불러봐라!!"', 2.6)
+      playSound('gong')
+    }
+
+    if (e.attackTimer <= 0) {
+      const cdMult = isRage ? 0.78 : 1.0
+      e.patternStep = (e.patternStep + 1) % 6
+      if (e.patternStep === 0) {
+        e.attackTimer = 2.4 * cdMult
+        castBossF5KeyBarrage(e, dx, dy, host)
+      } else if (e.patternStep === 1) {
+        e.attackTimer = 2.8 * cdMult
+        castBossF5MaceSlam(e, dx, dy, () => {
+          this.lanternDimTimer = Math.max(this.lanternDimTimer, 3.2)
+        }, host)
+      } else if (e.patternStep === 2) {
+        e.attackTimer = 2.6 * cdMult
+        castBossF5SummonShadows(e, host)
+      } else if (e.patternStep === 3) {
+        e.attackTimer = 2.9 * cdMult
+        if (this.compression.phase === 'idle') castBossF5CompressWalls((h) => this.triggerCompression(h), host)
+        else castBossF5KeyBarrage(e, dx, dy, host)
+      } else if (e.patternStep === 4) {
+        e.attackTimer = 2.7 * cdMult
+        if (!host.enemies.some((o) => o.kind === 'cage' && o.hp > 0)) {
+          castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
+        } else {
+          castBossF5MaceSlam(e, dx, dy, () => {
+            this.lanternDimTimer = Math.max(this.lanternDimTimer, 3.2)
+          }, host)
+        }
+      } else {
+        e.attackTimer = 2.8 * cdMult
+        castBossF5Blackout((h) => this.triggerBlackout(h), host)
+      }
+    }
+  }
+
+  onEnemyPostClamp(e: EnemyEntity, preX: number, preY: number, host: ArenaHost): void {
+    if (e.kind === 'echo' && e.echoPhase === 'lunge' && Math.hypot(e.x - preX, e.y - preY) > 2) {
+      e.echoPhase = 'recover'
+      e.attackTimer = ENEMY_ROLES.echo.recoverSec
+      host.restoreEnemyTint(e)
+    }
+  }
+
+  onEnemyDamage(
+    e: EnemyEntity,
+    dmg: number,
+    isDot: boolean,
+    _isShared: boolean,
+    _hitFromX: number | undefined,
+    _hitFromY: number | undefined,
+    host: ArenaHost
+  ): EnemyDamageResult {
+    if (e.kind === 'shadow') {
+      const lit = isPointIlluminated(e.x, e.y, this.activeLights)
+      if (!lit) {
+        if (!isDot && (e.immuneToastTimer ?? 0) <= 0) {
+          e.immuneToastTimer = 0.45
+          host.spawnRing(e.x, e.y - 12, 0x94a3b8, 42)
+          host.spawnFloatingText(e.x, e.y - 44, '빛 밖 무적!', '#cbd5e1', 480)
+        }
+        return { blocked: true, dmg: 0 }
+      }
+    }
+    return { blocked: false, dmg }
+  }
+
+  onEnemyDeath(e: EnemyEntity, host: ArenaHost): void {
+    if (e.kind === 'shadow') {
+      this.lanternBoostTimer = Math.max(this.lanternBoostTimer, 2.8)
+      return
+    }
+    if (e.kind === 'cage') {
+      this.soulIsolated = false
+      host.setSoulIsolated(false)
+      host.healHero(10)
+      this.lanternBoostTimer = Math.max(this.lanternBoostTimer, 4.0)
+      host.spawnRing(e.x, e.y - 24, 0xf5c542, 145)
+      host.spawnLightFlash(e.x, e.y - 24, 0xf5c542, 2.6, 280)
+      host.setBossBanner('🔓 망령 구출 완료! 등불이 다시 타오른다!', 1.9)
+      playSound('clear')
+      return
+    }
+    if (e.kind === 'boss-f5') {
+      // Free any remaining cage, relight all lanterns, retract walls
+      this.soulIsolated = false
+      host.setSoulIsolated(false)
+      this.pendingCage = null
+      this.blackoutTimer = 0
+      this.compression.phase = 'idle'
+      this.compression.factor = 0
+      for (const sp of this.compression.barSprites) sp.setAlpha(0)
+      for (const wl of this.wallLanterns) wl.lit = true
+      for (let i = host.enemies.length - 1; i >= 0; i--) {
+        const o = host.enemies[i]
+        if (o.kind === 'cage' && o.id !== e.id) {
+          o.sprite.destroy()
+          o.shadow.destroy()
+          o.eyeGlow.destroy()
+          host.enemies.splice(i, 1)
+        }
+      }
+      host.setBossBanner('"봐주는 사람이 없어도, 만든 건 만든 거야."', 2.8)
+    }
+  }
+
+  getBossMeta(boss: EnemyEntity): BossHudMeta | null {
+    if (boss.kind !== 'boss-f5') return null
+    const name = boss.isRage ? "고독판관 '독방지기 무명' [광폭]" : "고독판관 '독방지기 무명'"
+    if (this.soulIsolated) {
+      return { name, invulnerable: false, status: '🔒 망령 격리 중 — 케이지 자물쇠를 부숴 구출!' }
+    }
+    if (this.blackoutTimer > 0) {
+      return { name, invulnerable: false, status: '🌑 소등! 벽 등불을 다시 켜서 시야 확보!' }
+    }
+    if (this.compression.phase === 'warning' || this.compression.phase === 'active') {
+      return { name, invulnerable: false, status: '⛓️ 철창 압축 중 — 중앙 안전 레인 유지!' }
+    }
+    if (boss.isRage) {
+      return { name, invulnerable: false, status: '🔥 광폭화 — 공격 속도·탄막 대폭 강화!' }
+    }
+    return { name, invulnerable: false, status: null }
+  }
+
+  clear(): void {
+    for (const wl of this.wallLanterns) {
+      wl.sprite.destroy()
+      wl.glow.destroy()
+    }
+    this.wallLanterns = []
+    for (const ig of this.ironGates) ig.sprite.destroy()
+    this.ironGates = []
+    for (const sp of this.compression.barSprites) sp.destroy()
+    this.compression = { phase: 'idle', timer: 0, factor: 0, barSprites: [] }
+    this.pendingCage = null
+    this.soulIsolated = false
+    this.activeLights = []
+    if (this.overlayDrawn) {
+      this.overlayGfx?.clear()
+      this.overlayDrawn = false
+    }
+  }
+
+  destroy(): void {
+    this.clear()
+    this.overlayGfx?.destroy()
+    this.overlayGfx = undefined
+  }
+
+  private spawnWallLantern(spec: WallLanternSpec, host: ArenaHost): void {
+    const glow = host.scene.add
+      .image(spec.x, spec.y - 16, 'fx-glow')
+      .setDepth(43)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xffb347)
+      .setScale(1.6)
+      .setAlpha(spec.initialLit ? 0.3 : 0.03)
+    const sprite = host.scene.add
+      .image(spec.x, spec.y - 18, 'lantern-f5')
+      .setDepth(43)
+      .setScale(0.38)
+      .setTint(spec.initialLit ? 0xffffff : 0x52525b)
+    this.wallLanterns.push({
+      id: spec.id,
+      sprite,
+      glow,
+      x: spec.x,
+      y: spec.y,
+      radius: spec.radius,
+      lit: spec.initialLit,
+    })
+  }
+
+  private igniteLantern(wl: WallLanternEntity, host: ArenaHost): void {
+    wl.lit = true
+    wl.sprite.clearTint()
+    this.blackoutTimer = 0
+    this.lanternBoostTimer = Math.max(this.lanternBoostTimer, 3.0)
+    host.spawnRing(wl.x, wl.y - 18, 0xffb347, 92)
+    host.spawnLightFlash(wl.x, wl.y - 18, 0xffb347, 1.9, 220)
+    playSound('clear')
+  }
+
+  private spawnIronGate(spec: IronGateSpec, host: ArenaHost): void {
+    const sprite = host.scene.add
+      .image(spec.x, spec.y, 'gate-f5')
+      .setOrigin(0.5, 0.85)
+      .setScale(0.42)
+      .setAlpha(0)
+      .setDepth(20 + spec.y * 0.01)
+    this.ironGates.push({
+      spec,
+      sprite,
+      state: 'open',
+      timer: spec.phaseOffset,
+      hitThisClose: false,
+    })
+  }
+
+  private updateIronGates(dt: number, nowSec: number, host: ArenaHost): void {
+    for (const ig of this.ironGates) {
+      ig.timer += dt
+      const cycle = ig.timer % ig.spec.periodSec
+      const warnStart = ig.spec.periodSec - ig.spec.closedSec - 1.1
+      const closeStart = ig.spec.periodSec - ig.spec.closedSec
+      if (cycle >= closeStart) {
+        if (ig.state !== 'closed') {
+          ig.state = 'closed'
+          ig.sprite.setAlpha(0.95)
+          ig.hitThisClose = false
+          host.spawnRing(ig.spec.x, ig.spec.y, 0x94a3b8, 56)
+        }
+        if (
+          ig.spec.dealsDamage &&
+          !ig.hitThisClose &&
+          host.dashTimer <= 0 &&
+          Math.abs(host.heroX - ig.spec.x) < ig.spec.halfW &&
+          Math.abs(host.heroY - ig.spec.y) < ig.spec.halfH
+        ) {
+          ig.hitThisClose = true
+          host.damageHero(10)
+        }
+      } else if (cycle >= warnStart) {
+        ig.state = 'warning'
+        ig.sprite.setAlpha(0.28 + Math.sin(nowSec * 18) * 0.14)
+        if (this.overlayGfx) {
+          this.overlayGfx.lineStyle(3, 0xff4d5a, 0.72)
+          this.overlayGfx.strokeRect(
+            ig.spec.x - ig.spec.halfW,
+            ig.spec.y - ig.spec.halfH,
+            ig.spec.halfW * 2,
+            ig.spec.halfH * 2
+          )
+          this.overlayDrawn = true
+        }
+      } else {
+        ig.state = 'open'
+        ig.sprite.setAlpha(0)
+      }
+    }
+  }
+
+  private triggerCompression(host: ArenaHost): void {
+    if (this.compression.phase !== 'idle') return
+    this.compression.phase = 'warning'
+    this.compression.timer = 1.2
+    host.setNotice('⚠️ 철창 벽이 좁혀진다! 중앙으로 이동해!', 1.8)
+    playSound('hit')
+  }
+
+  private updateCompressionWalls(dt: number, nowSec: number, host: ArenaHost): void {
+    const comp = this.compression
+    if (comp.phase === 'idle') return
+    comp.timer -= dt
+
+    if (comp.phase === 'warning') {
+      if (this.overlayGfx) {
+        const pulse = 0.48 + Math.sin(nowSec * 20) * 0.3
+        this.overlayGfx.lineStyle(4, 0xff4d5a, pulse)
+        const rx = DIAMOND_BOUNDS.rx * 0.8
+        const ry = DIAMOND_BOUNDS.ry * 0.8
+        this.overlayGfx.beginPath()
+        this.overlayGfx.moveTo(DIAMOND_BOUNDS.cx, DIAMOND_BOUNDS.cy - ry)
+        this.overlayGfx.lineTo(DIAMOND_BOUNDS.cx + rx, DIAMOND_BOUNDS.cy)
+        this.overlayGfx.lineTo(DIAMOND_BOUNDS.cx, DIAMOND_BOUNDS.cy + ry)
+        this.overlayGfx.lineTo(DIAMOND_BOUNDS.cx - rx, DIAMOND_BOUNDS.cy)
+        this.overlayGfx.closePath()
+        this.overlayGfx.strokePath()
+        this.overlayDrawn = true
+      }
+      if (comp.timer <= 0) {
+        comp.phase = 'active'
+        comp.timer = 4.5
+        host.shakeCamera(140, 0.006)
+      }
+    } else if (comp.phase === 'active') {
+      comp.factor = Math.min(0.2, comp.factor + dt * 0.25)
+      if (comp.timer <= 0) {
+        comp.phase = 'retracting'
+        comp.timer = 1.2
+      }
+    } else {
+      comp.factor = Math.max(0, comp.factor - dt * 0.22)
+      if (comp.factor <= 0.001) {
+        comp.factor = 0
+        comp.phase = 'idle'
+      }
+    }
+
+    // Move compression gate bars inward visually
+    const rx = DIAMOND_BOUNDS.rx * (1 - comp.factor) * 0.56
+    const ry = DIAMOND_BOUNDS.ry * (1 - comp.factor) * 0.56
+    const offsets = [
+      [-rx, -ry * 0.72],
+      [rx, -ry * 0.72],
+      [-rx, ry * 0.72],
+      [rx, ry * 0.72],
+    ]
+    const alpha = comp.phase === 'warning' ? 0.35 : comp.factor > 0 ? 0.92 : 0
+    for (let i = 0; i < comp.barSprites.length && i < offsets.length; i++) {
+      const sp = comp.barSprites[i]
+      sp.setPosition(DIAMOND_BOUNDS.cx + offsets[i][0], DIAMOND_BOUNDS.cy + offsets[i][1])
+      sp.setAlpha(alpha)
+    }
+  }
+
+  private queueCage(x: number, y: number, host: ArenaHost): void {
+    this.pendingCage = { x, y, timer: 0.85 }
+    host.spawnRing(x, y - 14, 0xffac1c, 74)
+  }
+
+  private triggerBlackout(host: ArenaHost): void {
+    this.blackoutTimer = 5.0
+    for (const wl of this.wallLanterns) {
+      wl.lit = false
+      wl.sprite.setTint(0x52525b)
+    }
+    host.setNotice('🌑 소등! 벽 등불에 다가가거나 부적을 쏴 다시 밝혀라!', 2.2)
+    playSound('hit')
+  }
+}

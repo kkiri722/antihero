@@ -22,6 +22,7 @@ import {
   toggleMuted,
   unlockAudio,
 } from './game/sound'
+import { buildStyleProfile } from './game/stylePresets'
 import type { BrandChoice, HudSnapshot, RepoSoulProfile, RunConfig, RunVerdict, SoulAxis } from './game/types'
 
 type Screen = 'title' | 'briefing' | 'cutscene' | 'playing' | 'verdict'
@@ -93,7 +94,8 @@ function App() {
   const [invertTraits, setInvertTraits] = useState(false)
   const [hud, setHud] = useState<HudSnapshot | null>(null)
   const [brandChoices, setBrandChoices] = useState<BrandChoice[] | null>(null)
-  const [crashFloor, setCrashFloor] = useState<1 | 2 | 3 | null>(null)
+  const [crashFloor, setCrashFloor] = useState<1 | 2 | 3 | 4 | 5 | null>(null)
+  const [startRoom, setStartRoom] = useState<number>(1)
   const [verdict, setVerdict] = useState<RunVerdict | null>(null)
   const [prevRepoRecord, setPrevRepoRecord] = useState<SavedRepoEntry | null>(null)
   const [ritual, setRitual] = useState<{
@@ -110,6 +112,8 @@ function App() {
   const sceneRef = useRef<HellArenaScene | null>(null)
   const profileRef = useRef<RepoSoulProfile | null>(null)
   profileRef.current = profile
+  const startRoomRef = useRef<number>(1)
+  startRoomRef.current = startRoom
 
   useEffect(() => {
     installAudioUnlock()
@@ -226,9 +230,33 @@ function App() {
     launchGameRun()
   }
 
+  const handleStyleStart = (axis: SoulAxis) => {
+    unlockAudio()
+    const next = buildStyleProfile(axis)
+    setProfile(next)
+    profileRef.current = next
+    setMainAxis(next.main_axis)
+    setSubAxis(next.sub_axis)
+    setInvertTraits(false)
+    setErrorMsg(null)
+    if (!hasSeenIntro()) {
+      markIntroSeen()
+      setCutsceneNextScreen('playing')
+      setScreen('cutscene')
+      return
+    }
+    launchGameRun()
+  }
+
   const handlePickBrand = useCallback((choice: BrandChoice) => {
     setBrandChoices(null)
     sceneRef.current?.applyBrandChoice(choice)
+  }, [])
+
+  const handleJumpRoom = useCallback((roomNum: number) => {
+    setBrandChoices(null)
+    setCrashFloor(null)
+    sceneRef.current?.jumpToRoom(roomNum)
   }, [])
 
   useEffect(() => {
@@ -242,6 +270,7 @@ function App() {
       mainAxis,
       subAxis,
       invertTraits,
+      startRoom: startRoomRef.current,
     }
     const scene = new HellArenaScene(runCfg, bus)
     sceneRef.current = scene
@@ -301,6 +330,11 @@ function App() {
         mainAxis={mainAxis}
         subAxis={subAxis}
         invertTraits={invertTraits}
+        onSelectMainAxis={(nextMain) => {
+          if (nextMain === mainAxis) return
+          if (nextMain === subAxis) setSubAxis(mainAxis)
+          setMainAxis(nextMain)
+        }}
         onSwapAxes={() => {
           setMainAxis(subAxis)
           setSubAxis(mainAxis)
@@ -330,6 +364,7 @@ function App() {
           onToggleMute={handleToggleMute}
           onToggleBgm={handleToggleBgm}
           onPickBrand={handlePickBrand}
+          onJumpRoom={handleJumpRoom}
           onQuit={() => {
             setBrandChoices(null)
             setCrashFloor(null)
@@ -342,7 +377,10 @@ function App() {
             owner={profile.owner}
             repo={profile.repo}
             recentCommit={profile.recent_commits[0]}
-            onDone={() => setCrashFloor(null)}
+            onDone={() => {
+              setCrashFloor(null)
+              sceneRef.current?.resumeFromFloorTransition()
+            }}
           />
         )}
       </div>
@@ -379,11 +417,14 @@ function App() {
         onToggleMute={handleToggleMute}
         onToggleBgm={handleToggleBgm}
         onSummon={(u) => void requestSummon(u)}
+        onStyleStart={handleStyleStart}
         onSoloStart={() => void requestSummon('')}
         onWatchIntro={() => {
           setCutsceneNextScreen('title')
           setScreen('cutscene')
         }}
+        startRoom={startRoom}
+        onChangeStartRoom={setStartRoom}
       />
       {ritual && (
         <SummonRitualOverlay

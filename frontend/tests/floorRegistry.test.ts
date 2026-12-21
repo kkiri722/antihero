@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { ENEMY_ROLES } from '../src/game/enemyBehavior.ts'
+import {
+  ALL_FLOOR_ROOMS,
+  ENEMY_SPAWN_SPECS,
+  TOTAL_ROOMS,
+  getFloorNumberForRoom,
+  getRoomIndexInFloor,
+  isBossKind,
+  isBossRoomNumber,
+  isFloorEntryRoom,
+  type AnyEnemyKind,
+} from '../src/game/enemyRegistry.ts'
+
+test('ENEMY_SPAWN_SPECS defines all 20 enemy kinds with valid stats and ENEMY_ROLES parity', () => {
+  const expectedKinds: AnyEnemyKind[] = [
+    'todo',
+    'bat',
+    'boss',
+    'chain',
+    'wisp',
+    'stake',
+    'boss-f2',
+    'scarecrow',
+    'tentacle',
+    'boss-f3',
+    'jiangshi',
+    'butterfly',
+    'parrot',
+    'doppelganger',
+    'boss-f4',
+    'shadow',
+    'jailer',
+    'echo',
+    'cage',
+    'boss-f5',
+  ]
+  assert.deepEqual(Object.keys(ENEMY_SPAWN_SPECS).sort(), expectedKinds.sort())
+
+  for (const kind of expectedKinds) {
+    const spec = ENEMY_SPAWN_SPECS[kind]
+    assert.ok(spec.texture.length > 0, `${kind} missing texture`)
+    assert.ok(spec.maxHp > 0, `${kind} maxHp must be > 0`)
+    assert.ok(spec.radius > 0, `${kind} radius must be > 0`)
+    assert.ok(spec.scale > 0, `${kind} scale must be > 0`)
+    assert.ok(spec.dmg >= 0, `${kind} dmg must be >= 0`)
+    assert.ok(spec.floor >= 1 && spec.floor <= 5, `${kind} floor out of range`)
+  }
+
+  // Boss HP ladder matches balance pass
+  assert.equal(ENEMY_SPAWN_SPECS.boss.maxHp, 3200)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f2'].maxHp, 5400)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f3'].maxHp, 7200)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f4'].maxHp, 9000)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f5'].maxHp, 11200)
+
+  // Every role mob stays synced with ENEMY_ROLES
+  for (const mobKind of Object.keys(ENEMY_ROLES) as (keyof typeof ENEMY_ROLES)[]) {
+    assert.equal(ENEMY_SPAWN_SPECS[mobKind].maxHp, ENEMY_ROLES[mobKind].maxHp)
+    assert.equal(ENEMY_SPAWN_SPECS[mobKind].dmg, ENEMY_ROLES[mobKind].dmg)
+  }
+
+  assert.equal(isBossKind('boss'), true)
+  assert.equal(isBossKind('boss-f2'), true)
+  assert.equal(isBossKind('boss-f3'), true)
+  assert.equal(isBossKind('boss-f4'), true)
+  assert.equal(isBossKind('boss-f5'), true)
+  assert.equal(isBossKind('stake'), false)
+  assert.equal(isBossKind('cage'), false)
+  assert.equal(isBossKind('todo'), false)
+})
+
+test('Floor helpers map 15 rooms cleanly and all room spawns reference valid specs', () => {
+  assert.equal(TOTAL_ROOMS, 15)
+  assert.equal(ALL_FLOOR_ROOMS.length, 15)
+
+  assert.deepEqual(
+    Array.from({ length: 15 }, (_, i) => getFloorNumberForRoom(i + 1)),
+    [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5]
+  )
+  assert.deepEqual(
+    Array.from({ length: 15 }, (_, i) => getRoomIndexInFloor(i + 1)),
+    [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2]
+  )
+  assert.deepEqual(
+    Array.from({ length: 15 }, (_, i) => i + 1).filter((r) => isBossRoomNumber(r)),
+    [3, 6, 9, 12, 15]
+  )
+  assert.deepEqual(
+    Array.from({ length: 15 }, (_, i) => i + 1).filter((r) => isFloorEntryRoom(r)),
+    [1, 4, 7, 10, 13]
+  )
+
+  for (const room of ALL_FLOOR_ROOMS) {
+    for (const sp of room.initialSpawns) {
+      assert.ok(sp.kind in ENEMY_SPAWN_SPECS, `Invalid initialSpawn kind: ${sp.kind}`)
+    }
+    for (const wave of room.waves) {
+      for (const sp of wave.spawns) {
+        assert.ok(sp.kind in ENEMY_SPAWN_SPECS, `Invalid wave spawn kind: ${sp.kind}`)
+      }
+    }
+  }
+})

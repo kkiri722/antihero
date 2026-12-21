@@ -43,10 +43,10 @@ _AXIS_LABELS: dict[SoulAxis, str] = {
 }
 
 _AXIS_SKILLS: dict[SoulAxis, tuple[str, str]] = {
-    "frontend": ("렌더 플래시", "연쇄 스파크 각인"),
-    "backend": ("워커 포탑", "관통 넉백 각인"),
-    "data": ("쿼리 싱크홀", "유도 부식 각인"),
-    "system": ("커널 패링", "거대화 철벽 실드"),
+    "frontend": ("화면 폭격", "연쇄 스파크 평타"),
+    "backend": ("자동 워커 포탑", "관통 넉백 평타"),
+    "data": ("데이터 블랙홀", "부식 강화 평타"),
+    "system": ("방화벽 파쇄파", "거대 철벽 평타"),
 }
 
 _LANG_TO_AXIS: dict[str, SoulAxis] = {

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { getActiveDuos, getDuoId, SoulDriftTracker } from '../src/game/SoulDriftTracker.ts'
+import { buildStyleProfile } from '../src/game/stylePresets.ts'
+import { ALL_AXES } from '../src/game/types.ts'
 
 test('Boss-only pacing: main skill starts at Lv.1, never swaps, and gains +1 full level per pick', () => {
   const tracker = new SoulDriftTracker({ frontend: 60, backend: 20, data: 10, system: 10 }, 'frontend')
@@ -105,4 +107,37 @@ test('Duo preview appears both when upgrading secondary after main Lv.2 and when
   const resB = trackerB.applyBrand(mainChoiceB, 'frontend')
   assert.equal(resB.nextMain, 'frontend')
   assert.deepEqual(trackerB.getActiveDuos('frontend'), ['fe_be'])
+})
+
+test('buildStyleProfile provides balanced tourist-mode presets for all 4 axes', () => {
+  for (const axis of ALL_AXES) {
+    const p = buildStyleProfile(axis)
+    const sum = p.axes.frontend + p.axes.backend + p.axes.data + p.axes.system
+    assert.equal(sum, 100)
+    assert.equal(p.main_axis, axis)
+    assert.notEqual(p.sub_axis, axis)
+    assert.equal(p.mode, 'tourist')
+    assert.ok(p.summon_summary.length > 0)
+    assert.ok(p.recent_commits.length > 0)
+  }
+})
+
+test('Stage 3+ universal light homing appears from Floor 2 boss and does not bump stacks', () => {
+  const tracker = new SoulDriftTracker({ frontend: 60, backend: 20, data: 10, system: 10 }, 'frontend')
+
+  const floor1Choices = tracker.rollChoices(true, 'frontend', 3, false)
+  assert.equal(floor1Choices.some((c) => c.statKey === 'homing'), false)
+
+  const floor2BossChoices = tracker.rollChoices(true, 'frontend', 6, false)
+  const homing = floor2BossChoices.find((c) => c.statKey === 'homing')
+  assert.ok(homing, 'room 6 boss choices should offer universal light homing')
+  assert.equal(homing.stacksAdded, 0)
+
+  const prevStacks = tracker.getAxisStacks()
+  const res = tracker.applyBrand(homing, 'frontend')
+  assert.equal(res.evolved, false)
+  assert.deepEqual(tracker.getAxisStacks(), prevStacks)
+
+  const afterPick = tracker.rollChoices(true, 'frontend', 9, true)
+  assert.equal(afterPick.some((c) => c.statKey === 'homing'), false)
 })

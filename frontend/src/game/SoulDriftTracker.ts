@@ -13,13 +13,13 @@ const MAIN_TITLES: Record<SoulAxis, readonly [string, string, string]> = {
   frontend: ['화면 폭격', '이벤트 전파 (Lv.2)', '초고속 폭풍 난사 (Lv.3)'],
   backend: ['자동 워커 포탑', '오토스케일링 (Lv.2)', '로드밸런싱 삼각진 (Lv.3)'],
   data: ['데이터 블랙홀', 'JOIN 피해 공유 (Lv.2)', '인덱스 대폭발 (Lv.3)'],
-  system: ['방화벽 반격', '리버스 프록시 (Lv.2)', '무중단 회전 방벽 (Lv.3)'],
+  system: ['방화벽 파쇄파', '리버스 프록시 파쇄 (Lv.2)', '무중단 커널 강타 (Lv.3)'],
 }
 
 const PASSIVE_TITLES: Record<SoulAxis, readonly [string, string, string]> = {
   frontend: ['연사 최적화 (보조 Lv.1)', '대시 잔상 사격 (보조 Lv.2)', '치명타 경직 (보조 Lv.3)'],
   backend: ['관통 출력 강화 (보조 Lv.1)', '백그라운드 드론 (보조 Lv.2)', '워커 오버클럭 (보조 Lv.3)'],
-  data: ['유도 부식탄 (보조 Lv.1)', '데이터 흡수 (보조 Lv.2)', '독파동 폭발 (보조 Lv.3)'],
+  data: ['부식 강화탄 (보조 Lv.1)', '데이터 흡수 (보조 Lv.2)', '독파동 폭발 (보조 Lv.3)'],
   system: ['방어막 증설 (보조 Lv.1)', '충격 방벽 (보조 Lv.2)', '자동 복구 방벽 (보조 Lv.3)'],
 }
 
@@ -294,7 +294,35 @@ export class SoulDriftTracker {
     }
   }
 
-  rollChoices(isBossBonus: boolean, mainAxis: SoulAxis = this.fixedMain): BrandChoice[] {
+  rollChoices(
+    isBossBonus: boolean,
+    mainAxis: SoulAxis = this.fixedMain,
+    currentRoom = 1,
+    hasLightHoming = false
+  ): BrandChoice[] {
+    if (isBossBonus && currentRoom >= 6 && !hasLightHoming) {
+      const oneOther = ALL_AXES.filter((a) => a !== mainAxis).sort(() => Math.random() - 0.5)[0]
+      const homingChoice: BrandChoice = {
+        id: 'universal_light_homing',
+        axis: mainAxis,
+        title: '미세 유도 보정',
+        description: '모든 평타 부적이 조준 전방 ±50° 안의 적을 부드럽게 추적 (전 직군 공용 선택)',
+        points: 15,
+        isMainSkill: false,
+        isBossBonus: true,
+        currentLevel: 0,
+        nextLevel: 0,
+        stacksAdded: 0,
+        stackProgressText: '3층+ 공용 선택 · 전방 보정',
+        statKey: 'homing',
+        value: 1,
+      }
+      return [
+        this.buildChoiceForAxis(mainAxis, mainAxis, isBossBonus),
+        this.buildChoiceForAxis(oneOther, mainAxis, isBossBonus),
+        homingChoice,
+      ].sort(() => Math.random() - 0.5)
+    }
     const others = ALL_AXES.filter((a) => a !== mainAxis).sort(() => Math.random() - 0.5).slice(0, 2)
     const pickedAxes = [mainAxis, ...others].sort(() => Math.random() - 0.5)
     return pickedAxes.map((axis) => this.buildChoiceForAxis(axis, mainAxis, isBossBonus))

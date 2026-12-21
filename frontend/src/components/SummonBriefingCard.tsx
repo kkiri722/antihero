@@ -5,6 +5,7 @@ interface SummonBriefingCardProps {
   mainAxis: SoulAxis
   subAxis: SoulAxis
   invertTraits: boolean
+  onSelectMainAxis: (axis: SoulAxis) => void
   onSwapAxes: () => void
   onToggleInvertTraits: () => void
   onStart: () => void
@@ -17,6 +18,7 @@ export function SummonBriefingCard({
   mainAxis,
   subAxis,
   invertTraits,
+  onSelectMainAxis,
   onSwapAxes,
   onToggleInvertTraits,
   onStart,
@@ -130,6 +132,45 @@ export function SummonBriefingCard({
                 ))}
               </div>
             </div>
+
+            {profile.mode !== 'solo' && (
+              <div className="flex flex-col gap-1.5">
+                <span className="font-mono text-[11px] text-on-surface-dim">
+                  주력 직군 변경 (원하는 스타일로 출발 가능)
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {ALL_AXES.map((axis) => {
+                    const meta = AXIS_META[axis]
+                    const active = mainAxis === axis
+                    const isRecommended = axis === profile.main_axis
+                    return (
+                      <button
+                        key={axis}
+                        type="button"
+                        onClick={() => onSelectMainAxis(axis)}
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-xs border font-mono text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        style={
+                          active
+                            ? {
+                                borderColor: meta.hex,
+                                backgroundColor: `${meta.hex}1a`,
+                                color: meta.hex,
+                              }
+                            : undefined
+                        }
+                      >
+                        <span className={active ? '' : 'text-on-surface-muted'}>{meta.short}</span>
+                        {isRecommended && (
+                          <span className="text-[9px] px-1 py-0.2 rounded-xs border border-current opacity-80">
+                            추천
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="bg-surface border border-hairline p-3 rounded-xs flex flex-col gap-1">

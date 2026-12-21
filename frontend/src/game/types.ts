@@ -43,6 +43,7 @@ export interface RunConfig {
   mainAxis: SoulAxis
   subAxis: SoulAxis
   invertTraits: boolean
+  startRoom?: number
 }
 
 export interface BrandChoice {
@@ -68,6 +69,7 @@ export interface BrandChoice {
     | 'shield'
     | 'crit'
     | 'evolution'
+    | 'homing'
   value: number
 }
 
@@ -83,6 +85,8 @@ export interface HudSnapshot {
   bossBanner: string | null
   bossHp: number
   bossMaxHp: number
+  bossInvulnerable: boolean
+  bossStatus: string | null
   soulCdPct: number
   dashCdPct: number
   awakeningPct: number
@@ -241,14 +245,14 @@ export const AXIS_META: Record<
     roleTag: '수집 · 블랙홀 · 연결',
     mainSkill: '데이터 블랙홀',
     mainDesc: '3.5초간 적을 끌어모아 감속·부식시키는 중력장',
-    subSkill: '유도 부식 평타',
-    subDesc: '미세 유도 · 3초 중첩 부식 지속 피해',
+    subSkill: '부식 강화 평타',
+    subDesc: '적중 시 3초 중첩 부식 지속 피해 (+1중첩)',
     ultName: '테이블 드롭 대블랙홀',
     ultDesc: '전장 전체를 끌어당기는 초대형 블랙홀(4.5초) + 대폭발',
     primaryLevels: [
-      '미세 유도 부식탄',
-      '쌍발 유도 부식탄 (2발 동시 추적)',
-      '쌍발 유도 + 부식 상태 적 처치 시 초록 연쇄 폭발',
+      '넓은 부식 부적 (적중 시 부식 2중첩)',
+      '쌍발 부식 부적 (2발 · 부식 2중첩)',
+      '쌍발 부식 + 부식 상태 적 처치 시 초록 연쇄 폭발',
     ],
     mainLevels: [
       '3.5초간 적을 끌어모아 감속·부식시키는 중력장',
@@ -256,7 +260,7 @@ export const AXIS_META: Record<
       '인덱스 대폭발 — 1.5배 초대형 소용돌이 + 종료 시 대폭발·처치당 쿨타임 1.2초 감소',
     ],
     passiveLevels: [
-      '평타 미세 유도 · 적중 시 3초 부식 지속 피해',
+      '평타 적중 시 3초 부식 지속 피해 부여',
       '데이터 흡수 — 부식 상태 적 처치 시 체력 +3 회복',
       '부식 3중첩 시 주변에 초록 독파동 폭발',
     ],
@@ -266,22 +270,22 @@ export const AXIS_META: Record<
     short: 'SYS',
     hex: '#F87171',
     tint: 0xf87171,
-    roleTag: '방벽 · 패링 · 반사',
-    mainSkill: '방화벽 반격',
-    mainDesc: '전방 적 탄막 소멸 + 충격파 반격 베기',
+    roleTag: '충격파 · 방벽 · 탄막 파쇄',
+    mainSkill: '방화벽 파쇄파',
+    mainDesc: '조준 방향으로 적 탄막을 지우며 관통하는 거대 방화벽 충격파 발사',
     subSkill: '거대 철벽 평타',
     subDesc: '부적 크기 +35% · 방 입장 시 보호막 1칸',
-    ultName: '절대 방화벽',
-    ultDesc: '4초 무적 + 방어막 +2 + 주변 적 탄막 전부 2.5배 유도 반사',
+    ultName: '커널 강제종료',
+    ultDesc: '3.5초 무적 요새 + 방어막 +2 + 0.45초마다 전방위 철벽 충격파 연쇄 포격',
     primaryLevels: [
       '중량 붉은 부적',
-      '중량 부적 + 2타마다 근접 붉은 초승달 검기',
-      '적 탄막을 지우며 날아가는 거대 철벽 부적 + 2타 검기',
+      '중량 부적 + 2타마다 전진하는 붉은 충격파 검기',
+      '적 탄막을 지우며 날아가는 거대 철벽 부적 + 전진 충격파',
     ],
     mainLevels: [
-      '전방 적 탄막 소멸 + 근접 충격파 베기',
-      '리버스 프록시 — 지운 적 탄막을 2.2배 거대 유도탄으로 반사',
-      '무중단 회전 방벽 — 360도 충격파 + 방어막 +1 + 3초간 4부적 회전 탄막 반사 링',
+      '조준 방향 거대 방화벽 충격파(관통 · 탄막 소멸) + 근접 폭발',
+      '리버스 프록시 파쇄 — 2갈래 충격파 + 지운 탄막 2.2배 유도 반사',
+      '무중단 커널 강타 — 3갈래 충격파 + 방어막 +1 + 3초 회전 반사 링',
     ],
     passiveLevels: [
       '방어막 +1 · 최대 체력 +15 즉시 회복',

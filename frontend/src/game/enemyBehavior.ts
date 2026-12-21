@@ -3,11 +3,15 @@ export type ChainPhase = 'approach' | 'telegraph' | 'pull' | 'recover'
 export type WispPhase = 'hover' | 'telegraph' | 'blink' | 'recover'
 export type ScarecrowPhase = 'lurk' | 'windup' | 'ambush' | 'recover'
 export type TentaclePhase = 'idle' | 'telegraph' | 'sweep' | 'recover'
+export type ButterflyPhase = 'hover' | 'telegraph' | 'recover'
+export type ParrotPhase = 'orbit' | 'telegraph' | 'recover'
+export type JailerPhase = 'march' | 'windup' | 'slam' | 'recover'
+export type EchoPhase = 'stalk' | 'windup' | 'lunge' | 'recover'
 
 export const ENEMY_ROLES = {
   todo: {
-    maxHp: 68,
-    eliteMaxHp: 165,
+    maxHp: 84,
+    eliteMaxHp: 205,
     speed: 62,
     eliteSpeed: 74,
     dmg: 6,
@@ -24,7 +28,7 @@ export const ENEMY_ROLES = {
     flankSpread: 0.22,
   },
   bat: {
-    maxHp: 38,
+    maxHp: 48,
     speed: 215,
     lungeSpeed: 560,
     dmg: 12,
@@ -41,8 +45,8 @@ export const ENEMY_ROLES = {
     recoverSec: 0.36,
   },
   chain: {
-    maxHp: 92,
-    eliteMaxHp: 210,
+    maxHp: 135,
+    eliteMaxHp: 300,
     speed: 92,
     eliteSpeed: 106,
     dmg: 10,
@@ -56,7 +60,7 @@ export const ENEMY_ROLES = {
     cooldownSec: 2.6,
   },
   wisp: {
-    maxHp: 56,
+    maxHp: 88,
     speed: 145,
     dmg: 12,
     radius: 19,
@@ -67,8 +71,8 @@ export const ENEMY_ROLES = {
     orbSpeed: 310,
   },
   scarecrow: {
-    maxHp: 88,
-    eliteMaxHp: 195,
+    maxHp: 135,
+    eliteMaxHp: 290,
     speed: 84,
     ambushSpeed: 295,
     dmg: 12,
@@ -81,12 +85,77 @@ export const ENEMY_ROLES = {
     recoverSec: 1.05,
   },
   tentacle: {
-    maxHp: 74,
+    maxHp: 120,
     dmg: 14,
     radius: 24,
     strikeTriggerDist: 215,
     telegraphSec: 0.5,
     cooldownSec: 2.3,
+  },
+  jiangshi: {
+    maxHp: 142,
+    eliteMaxHp: 310,
+    speed: 96,
+    eliteSpeed: 112,
+    dmg: 12,
+    eliteDmg: 16,
+    radius: 22,
+    eliteRadius: 28,
+    mirrorStrafeWeight: 0.55,
+  },
+  butterfly: {
+    maxHp: 100,
+    speed: 150,
+    dmg: 12,
+    radius: 20,
+    telegraphSec: 0.55,
+    dropCooldownSec: 4.8,
+  },
+  parrot: {
+    maxHp: 140,
+    eliteMaxHp: 285,
+    speed: 105,
+    dmg: 14,
+    radius: 22,
+    telegraphSec: 0.65,
+    cooldownSec: 3.1,
+  },
+  doppelganger: {
+    maxHp: 155,
+    speed: 165,
+    dmg: 13,
+    radius: 20,
+  },
+  shadow: {
+    maxHp: 125,
+    speed: 118,
+    dmg: 14,
+    radius: 22,
+    knockbackScale: 0.7,
+  },
+  jailer: {
+    maxHp: 245,
+    eliteMaxHp: 420,
+    speed: 88,
+    eliteSpeed: 98,
+    dmg: 22,
+    eliteDmg: 26,
+    radius: 28,
+    eliteRadius: 34,
+    slamTriggerDist: 215,
+    windupSec: 0.72,
+    recoverSec: 1.05,
+  },
+  echo: {
+    maxHp: 115,
+    speed: 168,
+    dmg: 16,
+    radius: 20,
+    ambushDist: 250,
+    windupSec: 0.45,
+    lungeSpeed: 480,
+    lungeSec: 0.28,
+    recoverSec: 0.85,
   },
 } as const
 
@@ -508,4 +577,311 @@ export function stepTentacleAI(
   }
 
   return { nextState: { phase, timer }, fireSweep }
+}
+
+export function stepJiangshiAI(input: {
+  x: number
+  y: number
+  heroX: number
+  heroY: number
+  speed: number
+  staggerTimer: number
+  heroVelX: number
+  mirrorSign: 1 | -1
+}): { mx: number; my: number } {
+  const { x, y, heroX, heroY, speed, staggerTimer, heroVelX, mirrorSign } = input
+  const dx = heroX - x
+  const dy = heroY - y
+  const dist = Math.hypot(dx, dy) || 1
+  const nx = dx / dist
+  const ny = dy / dist
+  const cfg = ENEMY_ROLES.jiangshi
+  const mult = staggerTimer > 0 ? 0.2 : 1.0
+  // Mirror-step lateral drift counters the player's horizontal movement
+  const strafeX = -Math.sign(heroVelX || 0) * cfg.mirrorStrafeWeight * mirrorSign
+  const rawX = nx + strafeX
+  const rawY = ny
+  const rLen = Math.hypot(rawX, rawY) || 1
+  return {
+    mx: (rawX / rLen) * speed * mult,
+    my: (rawY / rLen) * speed * mult,
+  }
+}
+
+export interface ButterflyAIState {
+  phase: ButterflyPhase
+  timer: number
+  orbitDir: 1 | -1
+}
+
+export function stepButterflyAI(
+  state: ButterflyAIState,
+  input: {
+    x: number
+    y: number
+    heroX: number
+    heroY: number
+    speed: number
+    staggerTimer: number
+    dt: number
+  }
+): { nextState: ButterflyAIState; mx: number; my: number; dropOrb: boolean } {
+  const { x, y, heroX, heroY, speed, staggerTimer, dt } = input
+  const dx = heroX - x
+  const dy = heroY - y
+  const dist = Math.hypot(dx, dy) || 1
+  const nx = dx / dist
+  const ny = dy / dist
+  const cfg = ENEMY_ROLES.butterfly
+
+  let phase = state.phase
+  let timer = state.timer - dt
+  let orbitDir = state.orbitDir
+  let mx = 0
+  let my = 0
+  let dropOrb = false
+
+  if (phase === 'hover') {
+    const mult = staggerTimer > 0 ? 0.25 : 1.0
+    const radial = dist < 210 ? -0.45 : dist > 340 ? 0.5 : 0
+    const tx = -ny * orbitDir + nx * radial
+    const ty = nx * orbitDir + ny * radial
+    const tLen = Math.hypot(tx, ty) || 1
+    mx = (tx / tLen) * speed * mult
+    my = (ty / tLen) * speed * mult
+    if (timer <= 0) {
+      phase = 'telegraph'
+      timer = cfg.telegraphSec
+    }
+  } else if (phase === 'telegraph') {
+    if (timer <= 0) {
+      phase = 'recover'
+      timer = cfg.dropCooldownSec
+      orbitDir = orbitDir === 1 ? -1 : 1
+      dropOrb = true
+    }
+  } else {
+    mx = -ny * orbitDir * speed * 0.65
+    my = nx * orbitDir * speed * 0.65
+    if (timer <= 0) {
+      phase = 'hover'
+      timer = 1.6
+    }
+  }
+
+  return { nextState: { phase, timer, orbitDir }, mx, my, dropOrb }
+}
+
+export interface ParrotAIState {
+  phase: ParrotPhase
+  timer: number
+  orbitDir: 1 | -1
+}
+
+export function stepParrotAI(
+  state: ParrotAIState,
+  input: {
+    x: number
+    y: number
+    heroX: number
+    heroY: number
+    speed: number
+    staggerTimer: number
+    dt: number
+  }
+): { nextState: ParrotAIState; mx: number; my: number; castMimic: boolean } {
+  const { x, y, heroX, heroY, speed, staggerTimer, dt } = input
+  const dx = heroX - x
+  const dy = heroY - y
+  const dist = Math.hypot(dx, dy) || 1
+  const nx = dx / dist
+  const ny = dy / dist
+  const cfg = ENEMY_ROLES.parrot
+
+  let phase = state.phase
+  let timer = state.timer - dt
+  let orbitDir = state.orbitDir
+  let mx = 0
+  let my = 0
+  let castMimic = false
+
+  if (phase === 'orbit') {
+    const mult = staggerTimer > 0 ? 0.25 : 1.0
+    const radial = dist < 240 ? -0.55 : dist > 390 ? 0.6 : 0
+    const tx = -ny * orbitDir * 0.8 + nx * radial
+    const ty = nx * orbitDir * 0.8 + ny * radial
+    const tLen = Math.hypot(tx, ty) || 1
+    mx = (tx / tLen) * speed * mult
+    my = (ty / tLen) * speed * mult
+    if (timer <= 0 && dist <= 520) {
+      phase = 'telegraph'
+      timer = cfg.telegraphSec
+    }
+  } else if (phase === 'telegraph') {
+    if (timer <= 0) {
+      phase = 'recover'
+      timer = cfg.cooldownSec
+      orbitDir = orbitDir === 1 ? -1 : 1
+      castMimic = true
+    }
+  } else {
+    if (timer <= 0) {
+      phase = 'orbit'
+      timer = 0.8
+    }
+  }
+
+  return { nextState: { phase, timer, orbitDir }, mx, my, castMimic }
+}
+
+export function stepShadowAI(input: {
+  x: number
+  y: number
+  heroX: number
+  heroY: number
+  speed: number
+  staggerTimer: number
+  illuminated: boolean
+}): { mx: number; my: number } {
+  const { x, y, heroX, heroY, speed, staggerTimer, illuminated } = input
+  const dx = heroX - x
+  const dy = heroY - y
+  const dist = Math.hypot(dx, dy) || 1
+  const lightMult = illuminated ? 0.72 : 1.18
+  const mult = (staggerTimer > 0 ? 0.2 : 1.0) * lightMult
+  return {
+    mx: (dx / dist) * speed * mult,
+    my: (dy / dist) * speed * mult,
+  }
+}
+
+export interface JailerAIState {
+  phase: JailerPhase
+  timer: number
+  aimX: number
+  aimY: number
+}
+
+export function stepJailerAI(
+  state: JailerAIState,
+  input: { x: number; y: number; heroX: number; heroY: number; speed: number; staggerTimer: number; dt: number }
+): { nextState: JailerAIState; mx: number; my: number; enteredSlam: boolean } {
+  const { x, y, heroX, heroY, speed, staggerTimer, dt } = input
+  const dx = heroX - x
+  const dy = heroY - y
+  const dist = Math.hypot(dx, dy) || 1
+  const nx = dx / dist
+  const ny = dy / dist
+  const cfg = ENEMY_ROLES.jailer
+
+  let phase = state.phase
+  let timer = state.timer - dt
+  let aimX = state.aimX
+  let aimY = state.aimY
+  let mx = 0
+  let my = 0
+  let enteredSlam = false
+
+  if (phase === 'march') {
+    const mult = staggerTimer > 0 ? 0.25 : 1.0
+    mx = nx * speed * mult
+    my = ny * speed * mult
+    if (dist <= cfg.slamTriggerDist && timer <= 0) {
+      phase = 'windup'
+      timer = cfg.windupSec
+      aimX = nx
+      aimY = ny
+    }
+  } else if (phase === 'windup') {
+    if (timer <= 0) {
+      phase = 'slam'
+      timer = 0.16
+      enteredSlam = true
+    }
+  } else if (phase === 'slam') {
+    if (timer <= 0) {
+      phase = 'recover'
+      timer = cfg.recoverSec
+    }
+  } else {
+    mx = nx * speed * 0.35
+    my = ny * speed * 0.35
+    if (timer <= 0) {
+      phase = 'march'
+      timer = 0.9
+    }
+  }
+
+  return { nextState: { phase, timer, aimX, aimY }, mx, my, enteredSlam }
+}
+
+export interface EchoAIState {
+  phase: EchoPhase
+  timer: number
+  orbitDir: 1 | -1
+  lungeDirX: number
+  lungeDirY: number
+}
+
+export function stepEchoAI(
+  state: EchoAIState,
+  input: { x: number; y: number; heroX: number; heroY: number; speed: number; staggerTimer: number; dt: number }
+): { nextState: EchoAIState; mx: number; my: number; enteredLunge: boolean } {
+  const { x, y, heroX, heroY, speed, staggerTimer, dt } = input
+  const dx = heroX - x
+  const dy = heroY - y
+  const dist = Math.hypot(dx, dy) || 1
+  const nx = dx / dist
+  const ny = dy / dist
+  const cfg = ENEMY_ROLES.echo
+
+  let phase = state.phase
+  let timer = state.timer - dt
+  let orbitDir = state.orbitDir
+  let lungeDirX = state.lungeDirX
+  let lungeDirY = state.lungeDirY
+  let mx = 0
+  let my = 0
+  let enteredLunge = false
+
+  if (phase === 'stalk') {
+    const mult = staggerTimer > 0 ? 0.2 : 1.0
+    const radial = dist > cfg.ambushDist ? 0.85 : 0.2
+    const tx = -ny * orbitDir * 0.72 + nx * radial
+    const ty = nx * orbitDir * 0.72 + ny * radial
+    const tLen = Math.hypot(tx, ty) || 1
+    mx = (tx / tLen) * speed * mult
+    my = (ty / tLen) * speed * mult
+    if (dist <= cfg.ambushDist && timer <= 0) {
+      phase = 'windup'
+      timer = cfg.windupSec
+      lungeDirX = nx
+      lungeDirY = ny
+    }
+  } else if (phase === 'windup') {
+    mx = -lungeDirX * 36
+    my = -lungeDirY * 36
+    if (timer <= 0) {
+      phase = 'lunge'
+      timer = cfg.lungeSec
+      enteredLunge = true
+    }
+  } else if (phase === 'lunge') {
+    mx = lungeDirX * cfg.lungeSpeed
+    my = lungeDirY * cfg.lungeSpeed
+    if (timer <= 0) {
+      phase = 'recover'
+      timer = cfg.recoverSec
+      orbitDir = orbitDir === 1 ? -1 : 1
+    }
+  } else {
+    mx = -ny * orbitDir * speed * 0.45
+    my = nx * orbitDir * speed * 0.45
+    if (timer <= 0) {
+      phase = 'stalk'
+      timer = 0.7
+    }
+  }
+
+  return { nextState: { phase, timer, orbitDir, lungeDirX, lungeDirY }, mx, my, enteredLunge }
 }

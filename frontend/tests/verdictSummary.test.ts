@@ -36,6 +36,10 @@ test('formatDuration and formatRoomReached produce readable Korean summaries', (
   assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 6, totalRooms: 6 })), '2층 404 무간지옥 돌파 (6/6방)')
   assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 8, totalRooms: 9 })), '3층 무명지옥 2/3방')
   assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 9, totalRooms: 9 })), '3층 무명지옥 돌파 (9/9방)')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 11, totalRooms: 12 })), '4층 거울지옥 2/3방')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 12, totalRooms: 12 })), '4층 거울지옥 돌파 (12/12방)')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 14, totalRooms: 15 })), '5층 독방지옥 2/3방')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 15, totalRooms: 15 })), '5층 독방지옥 돌파 (15/15방)')
 })
 
 test('evaluateRecordProgress detects first run, room PB, first clear, and non-PB runs', () => {
