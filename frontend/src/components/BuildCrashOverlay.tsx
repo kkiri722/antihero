@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 
-type FloorNum = 1 | 2 | 3 | 4 | 5 | 6
+import type { FloorNumber } from '../game/enemyRegistry'
 
 interface BuildCrashOverlayProps {
-  floor: FloorNum
+  floor: FloorNumber
   owner: string
   repo: string
   recentCommit?: string | null
@@ -51,7 +51,7 @@ function makePopups(
   }))
 }
 
-function getFloorSpec(floor: FloorNum, owner: string, repo: string, commit: string): FloorCrashSpec {
+function getFloorSpec(floor: FloorNumber, owner: string, repo: string, commit: string): FloorCrashSpec {
   if (floor === 2) {
     return {
       accent: '#f43f5e',
@@ -134,6 +134,23 @@ function getFloorSpec(floor: FloorNum, owner: string, repo: string, commit: stri
         { tag: 'WARN', title: 'WARN: FORMAT_SENTENCE', body: 'outer lanes safe during central seal stamp', variant: 'warn' },
         { tag: '$ stderr', title: 'GeumgangGC.smash():', body: 'heavy armor unit blocking knockback', variant: 'terminal' },
         { tag: 'FATAL', title: `KingYeomra.judge("${owner}/${repo}")`, body: '제6층 염라전 봉쇄 → 제1막 최종 결전 개시', variant: 'fatal' },
+      ]),
+    }
+  }
+  if (floor === 7) {
+    return {
+      accent: '#38bdf8',
+      brushTitle: '제7층 휴지통 지옥',
+      brushQuote: '차마 영구 삭제 못 한 거다',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'RM_RF_INCOMPLETE', body: `/${owner}/${repo} moved to /trash/.limbo`, variant: 'fatal' },
+        { tag: 'WARN', title: 'git reflog HEAD@{1}', body: 'orphaned objects still reachable — recover?', variant: 'warn' },
+        { tag: '$ stderr', title: 'TRASH_BIN_OVERFLOW', body: 'compressing abandoned builds into cubes...', variant: 'terminal' },
+        { tag: 'FATAL', title: 'ZERO_DAY_PARRY_REQUIRED', body: 'press [F] to deflect red compressed cubes!', variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제7조]', body: '죄목: "버려진 파일이다. 곧 영구 삭제될 뿐이다."', variant: 'court' },
+        { tag: 'WARN', title: 'WARN: DRAIN_VORTEX_ACTIVE', body: 'suction cycle every 10s — dash out of center', variant: 'warn' },
+        { tag: '$ stderr', title: 'TMP_GHOST: .swp file detected', body: 'slime splits on death unless marked by echo', variant: 'terminal' },
+        { tag: 'FATAL', title: 'GarbageExecutor.boot()', body: '제2막 삭제된 심연 · 제7층 휴지통 지옥 강하', variant: 'fatal' },
       ]),
     }
   }

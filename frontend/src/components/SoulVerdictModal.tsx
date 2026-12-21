@@ -13,6 +13,7 @@ interface SoulVerdictModalProps {
   initialMainAxis: SoulAxis
   previousRecord: SavedRepoRecord | null
   onRetry: () => void
+  onEnterAct2?: () => void
   onBackToTitle: () => void
 }
 
@@ -197,6 +198,7 @@ export function SoulVerdictModal({
   initialMainAxis,
   previousRecord,
   onRetry,
+  onEnterAct2,
   onBackToTitle,
 }: SoulVerdictModalProps) {
   const record = evaluateRecordProgress(profile.mode, verdict, previousRecord)
@@ -248,9 +250,14 @@ export function SoulVerdictModal({
                     🔥 업보 각성
                   </span>
                 )}
-                {verdict.cleared && verdict.totalRooms >= 17 && (
-                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-danger text-danger bg-danger/10 w-fit">
-                    제2막 [7~12층] 해금됨 · Reflog 보존
+                {verdict.cleared && (verdict.act ?? 1) === 1 && verdict.totalRooms >= 17 && (
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-[#38bdf8] text-[#7dd3fc] bg-[#38bdf8]/12 w-fit">
+                    ⚡ 제2막 [7층 휴지통 지옥] 해금됨 · Reflog 보존
+                  </span>
+                )}
+                {verdict.act === 2 && (
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-[#38bdf8] text-[#7dd3fc] bg-[#38bdf8]/12 w-fit">
+                    제2막 · 삭제된 심연 기록
                   </span>
                 )}
               </div>
@@ -360,6 +367,31 @@ export function SoulVerdictModal({
           ))}
         </div>
 
+        {verdict.act2Summary && (
+          <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="bg-surface border border-[#38bdf8]/40 rounded-xs p-3 flex flex-col gap-0.5">
+              <span className="font-mono text-[10px] text-on-surface-dim">레거시 잔향</span>
+              <span className="font-headline text-sm font-bold text-[#7dd3fc]">{verdict.act2Summary.echoName}</span>
+            </div>
+            <div className="bg-surface border border-hairline rounded-xs p-3 flex flex-col gap-0.5">
+              <span className="font-mono text-[10px] text-on-surface-dim">변이 코어</span>
+              <span className="font-headline text-sm font-bold text-primary">
+                {verdict.act2Summary.coreName ? `${verdict.act2Summary.coreName} Lv.${verdict.act2Summary.coreLevel}` : '미선택'}
+              </span>
+            </div>
+            <div className="bg-surface border border-hairline rounded-xs p-3 flex flex-col gap-0.5">
+              <span className="font-mono text-[10px] text-on-surface-dim">F 패링 성공</span>
+              <span className="font-headline text-sm font-bold text-[#fde047] tabular-nums">{verdict.act2Summary.parryCount}회</span>
+            </div>
+            <div className="bg-surface border border-hairline rounded-xs p-3 flex flex-col gap-0.5">
+              <span className="font-mono text-[10px] text-on-surface-dim">금지된 패치</span>
+              <span className="font-body text-xs font-bold text-on-surface keep-all">
+                {verdict.act2Summary.patchNames.length > 0 ? verdict.act2Summary.patchNames.join(', ') : '없음'}
+              </span>
+            </div>
+          </div>
+        )}
+
         <p className="relative z-10 bg-surface border border-hairline px-4 py-3 rounded-xs font-body text-sm text-on-surface keep-all leading-relaxed">
           &ldquo;{verdict.comment}&rdquo;
         </p>
@@ -379,7 +411,16 @@ export function SoulVerdictModal({
             4:5 성향 카드 PNG 저장
           </button>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {verdict.cleared && (verdict.act ?? 1) === 1 && verdict.totalRooms >= 17 && onEnterAct2 && (
+              <button
+                type="button"
+                onClick={onEnterAct2}
+                className="min-h-[46px] px-5 py-2.5 rounded-xs bg-[#38bdf8] text-[#05080f] font-headline text-sm font-bold hover:bg-[#7dd3fc] transition-colors cursor-pointer keep-all"
+              >
+                ⚡ 제2막 7층 강하 →
+              </button>
+            )}
             <button
               type="button"
               onClick={onBackToTitle}

@@ -41,10 +41,10 @@ interface CompressionState {
   barSprites: Phaser.GameObjects.Image[]
 }
 
-const HERO_BASE_LANTERN = 265
-const HERO_BOOST_LANTERN = 335
-const HERO_DIM_LANTERN = 165
-const HERO_BLACKOUT_LANTERN = 152
+const HERO_BASE_LANTERN = 310
+const HERO_BOOST_LANTERN = 355
+const HERO_DIM_LANTERN = 205
+const HERO_BLACKOUT_LANTERN = 175
 
 // Standalone reusable Floor 5 Boss patterns (kept importable for future 염라대왕 pattern reuse)
 export function castBossF5KeyBarrage(e: EnemyEntity, dx: number, dy: number, host: ArenaHost): void {

@@ -100,7 +100,22 @@ export interface TutorialHudState {
   complete: boolean
 }
 
+export interface Act2HudState {
+  echoName: string
+  echoHex: string
+  coreName: string | null
+  coreLevel: number
+  coreHex: string
+  parryCdPct: number
+  parryReady: boolean
+  parryCount: number
+  overclockStacks: number
+  anchorPlaced: boolean
+  patches: { id: string; name: string; hex: string }[]
+}
+
 export interface HudSnapshot {
+  act?: 1 | 2
   hp: number
   maxHp: number
   shield: number
@@ -129,9 +144,11 @@ export interface HudSnapshot {
   raidQte?: RaidQteHudState | null
   raidParry?: RaidParryHudState | null
   tutorial?: TutorialHudState | null
+  act2?: Act2HudState | null
 }
 
 export interface RunVerdict {
+  act?: 1 | 2
   cleared: boolean
   reachedRoom: number
   totalRooms: number
@@ -147,6 +164,13 @@ export interface RunVerdict {
   secondAxis: SoulAxis
   isPurebloodConsistent: boolean
   karmaHardMode?: boolean
+  act2Summary?: {
+    echoName: string
+    coreName: string | null
+    coreLevel: number
+    parryCount: number
+    patchNames: string[]
+  }
 }
 
 export const ALL_AXES: readonly SoulAxis[] = ['frontend', 'backend', 'data', 'system']

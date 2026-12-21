@@ -1,96 +1,109 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 interface IntroCutsceneProps {
   repoLabel?: string | null
   onComplete: () => void
 }
 
-interface CutDef {
-  src: string
-  tag: string
-  lead?: string
-  line: string
+interface CutCue {
+  readonly start: number
+  readonly end: number
+  readonly tag: string
+  readonly headline: string
+  readonly sub: string
+  readonly isBrush?: boolean
 }
 
+const DEFAULT_DURATION = 23.1
+
 export function IntroCutscene({ repoLabel, onComplete }: IntroCutsceneProps) {
-  const [idx, setIdx] = useState(0)
-  const [muted, setMuted] = useState(false)
-  const [progress, setProgress] = useState(0)
-  const videoRefs = useRef<(HTMLVideoElement | null)[]>([null, null, null, null])
+  const videoRef = useRef<HTMLVideoElement | null>(null)
   const completedRef = useRef(false)
+  const [muted, setMuted] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(DEFAULT_DURATION)
 
   const finish = useCallback(() => {
     if (completedRef.current) return
     completedRef.current = true
-    for (const v of videoRefs.current) {
-      if (v) v.pause()
-    }
+    videoRef.current?.pause()
     onComplete()
   }, [onComplete])
 
-  const cuts: CutDef[] = [
-    {
-      src: '/game/cutscenes/cinema1.mp4',
-      tag: '01 / 04 · 404 나루터',
-      line: '바이브코딩 대홍수 이후, 태어나자마자 버려진 코드들이 매일 밤 404 나루터로 쏟아진다. 원래 난 낮잠이나 자던 한량 뱃사공이었는데.',
-    },
-    {
-      src: '/game/cutscenes/cinema2.mp4',
-      tag: '02 / 04 · 염라의 포맷 영장',
-      line: "저승 서버가 터지자 염라대왕이 영장을 내렸다. '미완성, 스타 0개, 방치된 레포 — 전부 지옥 6층에 가두고 영구 포맷(FORMAT)하라.'",
-    },
-    {
-      src: '/game/cutscenes/cinema3.mp4',
-      tag: '03 / 04 · 미련의 불씨',
-      line: repoLabel
-        ? `다들 쓰레기 코드라 버렸지. 근데 만져보면 아직 뜨거워. 새벽까지 붙잡고 있던 미련이 남았거든… 일어나라, ${repoLabel}.`
-        : '다들 쓰레기 코드라 버렸지. 근데 만져보면 아직 뜨거워. 새벽까지 붙잡고 있던 미련이 남았거든… 좋아, 일단 내 부적부터 믿고 따라와.',
-    },
-    {
-      src: '/game/cutscenes/cinema4.mp4',
-      tag: '04 / 04 · 1층 나태지옥',
-      lead: '"이것들은 죄가 아니라 미련이다."',
-      line: '포맷당하기 전에 1층 나태지옥부터 뒤엎으러 간다.',
-    },
-  ]
+  const cuts = useMemo<CutCue[]>(
+    () => [
+      {
+        start: 0,
+        end: 5.3,
+        tag: '01 / 04 · 404 나루터',
+        headline: '끝나지 못한 코드들이 밤마다 떠내려온다.',
+        sub: '원래 난 낮잠이나 자던 404 나루터의 뱃사공이었다.',
+      },
+      {
+        start: 5.3,
+        end: 12.23,
+        tag: '02 / 04 · 포맷 영장',
+        headline: '염라대왕이 영구 포맷(FORMAT)을 선고했다.',
+        sub: '미완성, 스타 0개, 방치된 흔적은 전부 지옥 6층으로.',
+      },
+      {
+        start: 12.23,
+        end: 17.13,
+        tag: '03 / 04 · 미련의 불씨',
+        headline: '다들 버렸다지만, 만져보면 아직 뜨겁다.',
+        sub: repoLabel
+          ? `새벽까지 붙잡던 미련이 남았거든… 일어나라, ${repoLabel}.`
+          : '새벽까지 붙잡던 미련이 남았거든… 내 부적부터 믿고 따라와.',
+      },
+      {
+        start: 17.13,
+        end: Math.max(duration, 23.0),
+        tag: '04 / 04 · 1층 나태지옥',
+        headline: '"이것들은 죄가 아니라 미련이다."',
+        sub: '포맷당하기 전에, 1층 나태지옥부터 뒤엎으러 간다.',
+        isBrush: true,
+      },
+    ],
+    [repoLabel, duration],
+  )
+
+  const activeIdx = useMemo(() => {
+    const found = cuts.findIndex((c) => currentTime >= c.start && currentTime < c.end)
+    return found === -1 ? cuts.length - 1 : found
+  }, [cuts, currentTime])
 
   const advance = useCallback(() => {
-    setProgress(0)
-    if (idx < cuts.length - 1) {
-      setIdx(idx + 1)
+    if (activeIdx < cuts.length - 1) {
+      const nextTime = cuts[activeIdx + 1].start + 0.05
+      if (videoRef.current) {
+        videoRef.current.currentTime = nextTime
+      }
+      setCurrentTime(nextTime)
     } else {
       finish()
     }
-  }, [idx, cuts.length, finish])
+  }, [activeIdx, cuts, finish])
 
   useEffect(() => {
-    videoRefs.current.forEach((v, i) => {
-      if (!v) return
-      if (i !== idx) {
-        v.pause()
-        v.currentTime = 0
-      }
-    })
-    const active = videoRefs.current[idx]
-    if (!active) return
-    active.currentTime = 0
-    active.muted = muted
-    const playPromise = active.play()
+    const v = videoRef.current
+    if (!v) return
+    v.currentTime = 0
+    v.muted = muted
+    const playPromise = v.play()
     if (playPromise) {
       playPromise.catch(() => {
-        active.muted = true
+        v.muted = true
         setMuted(true)
-        active.play().catch(() => {
+        v.play().catch(() => {
           // Allow user click/Space advance even if playback is blocked
         })
       })
     }
-  }, [idx])
+  }, [])
 
   useEffect(() => {
-    const active = videoRefs.current[idx]
-    if (active) active.muted = muted
-  }, [muted, idx])
+    if (videoRef.current) videoRef.current.muted = muted
+  }, [muted])
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -106,7 +119,7 @@ export function IntroCutscene({ repoLabel, onComplete }: IntroCutsceneProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [advance, finish])
 
-  const cut = cuts[idx]
+  const cut = cuts[activeIdx]
 
   return (
     <div
@@ -115,37 +128,34 @@ export function IntroCutscene({ repoLabel, onComplete }: IntroCutsceneProps) {
       role="dialog"
       aria-label="오프닝 컷신"
     >
-      {/* Video-only 4-cut crossfade stack (no still images) */}
-      {cuts.map((c, i) => (
-        <video
-          key={c.src}
-          ref={(el) => {
-            videoRefs.current[i] = el
-          }}
-          src={c.src}
-          preload={i === idx || i === idx + 1 ? 'auto' : 'metadata'}
-          playsInline
-          muted={muted}
-          onTimeUpdate={(ev) => {
-            if (i !== idx) return
-            const v = ev.currentTarget
-            if (v.duration > 0) setProgress(Math.min(1, v.currentTime / v.duration))
-          }}
-          onEnded={() => {
-            if (i === idx) advance()
-          }}
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
-            i === idx ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
-          }`}
-        />
-      ))}
+      <video
+        ref={videoRef}
+        src="/game/cutscenes/intro-opening.mp4"
+        playsInline
+        preload="auto"
+        muted={muted}
+        onLoadedMetadata={(ev) => {
+          if (ev.currentTarget.duration > 0) setDuration(ev.currentTarget.duration)
+        }}
+        onTimeUpdate={(ev) => setCurrentTime(ev.currentTarget.currentTime)}
+        onEnded={finish}
+        className="absolute inset-0 w-full h-full object-cover"
+      />
 
-      {/* Subtle top-down dark fade for controls */}
+      {/* Top cinematic vignette */}
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-28 z-20"
-        style={{ background: 'linear-gradient(to bottom, rgba(4,6,10,0.72), transparent)' }}
+        style={{ background: 'linear-gradient(to bottom, rgba(4,6,10,0.78), transparent)' }}
         aria-hidden="true"
       />
+
+      {/* Top-left minimal scene tag */}
+      <div className="pointer-events-none absolute top-6 left-6 z-30 flex items-center gap-2.5">
+        <span className="inline-block w-1.5 h-1.5 rounded-full bg-primary shadow-[0_0_10px_rgba(245,197,66,0.9)]" />
+        <span className="font-mono text-[11px] font-semibold tracking-[0.18em] text-primary/95 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+          {cut.tag}
+        </span>
+      </div>
 
       {/* Top-right controls */}
       <div
@@ -155,49 +165,63 @@ export function IntroCutscene({ repoLabel, onComplete }: IntroCutsceneProps) {
         <button
           type="button"
           onClick={() => setMuted((m) => !m)}
-          className="px-3 py-1.5 rounded-xs bg-surface/80 border border-hairline hover:border-primary font-mono text-xs text-on-surface transition-colors cursor-pointer"
+          className="px-3 py-1.5 rounded-full bg-black/50 backdrop-blur-sm border border-white/15 hover:border-primary/80 font-mono text-[11px] text-white/85 hover:text-white transition-colors cursor-pointer"
         >
           {muted ? '음소거' : '소리 켜짐'}
         </button>
         <button
           type="button"
           onClick={finish}
-          className="px-3.5 py-1.5 rounded-xs bg-surface/80 border border-hairline hover:border-danger hover:text-danger font-mono text-xs text-on-surface transition-colors cursor-pointer"
+          className="px-3.5 py-1.5 rounded-full bg-black/50 backdrop-blur-sm border border-white/15 hover:border-danger hover:text-danger font-mono text-[11px] text-white/85 transition-colors cursor-pointer"
         >
-          건너뛰기 (ESC)
+          건너뛰기
         </button>
       </div>
 
-      {/* Bottom subtitle + 4-segment progress */}
+      {/* Bottom borderless cinematic subtitles + ultra-slim 2px timeline */}
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-24 pb-7 px-5 sm:px-10 flex flex-col items-center gap-4"
-        style={{ background: 'linear-gradient(to top, rgba(4,6,10,0.92) 0%, rgba(4,6,10,0.68) 55%, transparent 100%)' }}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-36 pb-8 px-6 sm:px-12 flex flex-col items-center gap-6"
+        style={{
+          background:
+            'linear-gradient(to top, rgba(3,5,9,0.94) 0%, rgba(3,5,9,0.72) 48%, rgba(3,5,9,0.18) 82%, transparent 100%)',
+        }}
       >
-        <div className="relative overflow-hidden w-full max-w-[820px] rounded-xs border border-hairline/80 bg-surface/65 backdrop-blur-[2px] px-5 sm:px-7 py-4 flex flex-col gap-1.5">
-          <div
-            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.06]"
-            style={{ backgroundImage: 'url(/game/textures/card-hanji.webp)' }}
-            aria-hidden="true"
-          />
-          <span className="relative z-10 font-mono text-[11px] font-bold text-primary tracking-wider">
-            {cut.tag}
-          </span>
-          {cut.lead && (
-            <p className="relative z-10 font-headline text-lg sm:text-xl font-bold text-on-surface keep-all">
-              {cut.lead}
-            </p>
-          )}
-          <p className="relative z-10 font-body text-sm sm:text-[16px] text-on-surface/95 leading-relaxed keep-all">
-            {cut.line}
+        <div
+          key={cut.tag}
+          className="w-full max-w-[920px] flex flex-col items-center text-center gap-2"
+        >
+          <p
+            className={`keep-all ${
+              cut.isBrush
+                ? 'text-[38px] sm:text-[54px] leading-[1.08] font-normal tracking-wide text-[#fde047]'
+                : 'font-headline text-[22px] sm:text-[30px] leading-[1.28] font-bold tracking-tight text-white'
+            }`}
+            style={{
+              fontFamily: cut.isBrush ? "'East Sea Dokdo', 'Noto Sans KR', cursive" : undefined,
+              textShadow: cut.isBrush
+                ? '0 4px 24px rgba(0,0,0,0.95), 0 0 36px rgba(245,197,66,0.42)'
+                : '0 3px 18px rgba(0,0,0,0.96), 0 1px 4px rgba(0,0,0,0.98)',
+            }}
+          >
+            {cut.headline}
+          </p>
+          <p
+            className="font-body text-[14px] sm:text-[17px] leading-relaxed text-white/88 keep-all max-w-[700px]"
+            style={{ textShadow: '0 2px 12px rgba(0,0,0,0.98), 0 1px 3px rgba(0,0,0,1)' }}
+          >
+            {cut.sub}
           </p>
         </div>
 
-        <div className="w-full max-w-[820px] flex flex-col gap-2">
-          <div className="grid grid-cols-4 gap-2">
+        <div className="w-full max-w-[760px] flex flex-col gap-2">
+          <div className="grid grid-cols-4 gap-1.5">
             {cuts.map((c, i) => {
-              const fillPct = i < idx ? 100 : i === idx ? Math.round(progress * 100) : 0
+              const span = Math.max(0.01, c.end - c.start)
+              const rawPct = ((currentTime - c.start) / span) * 100
+              const fillPct =
+                i < activeIdx ? 100 : i === activeIdx ? Math.max(0, Math.min(100, Math.round(rawPct))) : 0
               return (
-                <div key={c.src} className="h-1 bg-on-surface/20 overflow-hidden rounded-full">
+                <div key={c.tag} className="h-[2px] bg-white/18 overflow-hidden rounded-full">
                   <div
                     className="h-full bg-primary transition-[width] duration-100"
                     style={{ width: `${fillPct}%` }}
@@ -206,8 +230,8 @@ export function IntroCutscene({ repoLabel, onComplete }: IntroCutsceneProps) {
               )
             })}
           </div>
-          <div className="flex items-center justify-between font-mono text-[11px] text-on-surface-dim">
-            <span>{idx < cuts.length - 1 ? '클릭 / Space 다음 컷' : '클릭 / Space 1층 입장'}</span>
+          <div className="flex items-center justify-between font-mono text-[10px] tracking-wide text-white/50">
+            <span>{activeIdx < cuts.length - 1 ? '클릭 / SPACE 다음 컷' : '클릭 / SPACE 1층 입장'}</span>
             <span>ESC 건너뛰기</span>
           </div>
         </div>

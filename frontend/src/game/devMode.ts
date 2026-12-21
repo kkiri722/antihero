@@ -1,8 +1,8 @@
-export function isDevToolsEnabled(search: string, isDevBuild: boolean): boolean {
+export function isDevToolsEnabled(search: string, isDevBuild: boolean, devSecret?: string): boolean {
   if (isDevBuild) return true
-  if (!search) return false
+  if (!search || !devSecret || !devSecret.trim()) return false
   try {
-    return new URLSearchParams(search).get('dev') === '1'
+    return new URLSearchParams(search).get('dev') === devSecret.trim()
   } catch {
     return false
   }

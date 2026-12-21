@@ -71,11 +71,11 @@ export function castBossF4SummonDoppelganger(e: EnemyEntity, count: number, host
 
 export function castBossF4ActivateMirrorShield(e: EnemyEntity, host: ArenaHost): void {
   const uniq = host.profileMode === 'solo' ? 0.5 : computeRepoUniqueness(host.profileAxes)
-  const shieldHp = computeMirrorShieldHp(620, uniq)
+  const shieldHp = computeMirrorShieldHp(380, uniq)
   e.mirrorShieldMax = shieldHp
   e.mirrorShieldHp = shieldHp
   host.spawnRing(e.x, e.y - 52, 0x2dd4bf, 145)
-  host.setBossBanner('🪞 거울 실드 전개! 측면·반사각으로 깨뜨려라!', 1.6)
+  host.setBossBanner('🪞 거울 실드 전개! 거울 기둥·외벽에 튕기거나 측면에서 파쇄하라!', 1.8)
   playSound('gong')
 }
 
@@ -120,6 +120,7 @@ export class Floor4Controller implements FloorController {
     sprite: Phaser.GameObjects.Image | null
   } = { active: false, x: 0, y: 0, timer: 0, charge: 0, sprite: null }
   private counterCooldown = 7.5
+  private frontalCounterOrbCd = 0
   private bossOverlayDrawn = false
   private prismState: { phase: 'idle' | 'telegraph' | 'active'; timer: number; hitCd: number; pairIdx: number } = {
     phase: 'idle',
@@ -170,6 +171,7 @@ export class Floor4Controller implements FloorController {
   }
 
   update(dt: number, nowSec: number, host: ArenaHost): void {
+    this.frontalCounterOrbCd = Math.max(0, this.frontalCounterOrbCd - dt)
     this.updateFloorOrbs(dt, nowSec, host)
     this.updateAimReflectionPreview(host)
     this.updatePrismBeam(dt, nowSec, host)
@@ -249,14 +251,19 @@ export class Floor4Controller implements FloorController {
     const baseAng = Math.atan2(p.vy, p.vx)
     const speed = Math.hypot(p.vx, p.vy)
     let bestTarget: EnemyEntity | null = null
-    let bestDiff = 0.32 // ~18 deg cone assist for satisfying mirror bank shots
+    let bestScore = Infinity
+    const maxDiff = 0.96 // ~55 deg generous cone assist for satisfying mirror bank shots
     for (const e of host.enemies) {
       if (e.hp <= 0) continue
       const toAng = Math.atan2(e.y - 28 - p.y, e.x - p.x)
       const diff = Math.abs(Phaser.Math.Angle.Wrap(toAng - baseAng))
-      if (diff < bestDiff) {
-        bestDiff = diff
-        bestTarget = e
+      if (diff < maxDiff) {
+        // Strongly prioritize Mirror Boss when inside the assist cone
+        const score = e.kind === 'boss-f4' ? diff * 0.4 : diff
+        if (score < bestScore) {
+          bestScore = score
+          bestTarget = e
+        }
       }
     }
     if (bestTarget) {
@@ -264,11 +271,11 @@ export class Floor4Controller implements FloorController {
       p.vx = Math.cos(targetAng) * speed
       p.vy = Math.sin(targetAng) * speed
     }
-    p.dmg = Math.round(p.dmg * 1.6)
+    p.dmg = Math.round(p.dmg * 1.85)
     p.sprite.setRotation(Math.atan2(p.vy, p.vx))
     p.sprite.setTint(0x22d3ee)
     p.glow?.setTint(0x22d3ee)
-    host.spawnRing(p.x, p.y, 0x22d3ee, 34)
+    host.spawnRing(p.x, p.y, 0x22d3ee, 40)
   }
 
   private updateAimReflectionPreview(host: ArenaHost): void {
@@ -437,6 +444,29 @@ export class Floor4Controller implements FloorController {
           return 'reflected'
         }
         return 'destroyed'
+      }
+    }
+
+    // Room 12 circular arena outer rim also acts as a forgiving mirror bounce surface for player shots
+    if (!p.fromEnemy && this.currentShape === 'circle' && (p.mirrorBouncesLeft ?? 0) > 0) {
+      const rx = 682
+      const ry = 338
+      const dx = p.x - FLOOR4_CENTER.x
+      const dy = p.y - FLOOR4_CENTER.y
+      const norm = Math.hypot(dx / rx, dy / ry)
+      if (norm >= 0.98) {
+        const nx = -(dx / (rx * rx))
+        const ny = -(dy / (ry * ry))
+        const ref = reflectVelocityAcrossNormal(p.vx, p.vy, nx, ny)
+        p.vx = ref.vx
+        p.vy = ref.vy
+        p.x = FLOOR4_CENTER.x + (dx / norm) * 0.94
+        p.y = FLOOR4_CENTER.y + (dy / norm) * 0.94
+        p.sprite.setPosition(p.x, p.y)
+        p.mirrorBouncesLeft = (p.mirrorBouncesLeft ?? 0) - 1
+        p.hitIds.clear()
+        this.applyPlayerBounceAssist(p, host)
+        return 'reflected'
       }
     }
 
@@ -790,10 +820,16 @@ export class Floor4Controller implements FloorController {
         else castBossF4ReflectVolley(e, dx, dy, host)
       } else if (e.patternStep === 2) {
         e.attackTimer = 2.6 * cdMult
-        castBossF4SummonDoppelganger(e, 1, host)
+        if (!this.anchorState.active && !host.bossWipe && !host.raidMechanicActive) {
+          castBossF4SummonDoppelganger(e, 1, host)
+        } else {
+          castBossF4ReflectVolley(e, dx, dy, host)
+        }
       } else {
         e.attackTimer = 2.5 * cdMult
-        if (e.isRage && !host.bossWipe) {
+        if (this.anchorState.active || host.bossWipe || host.raidMechanicActive) {
+          castBossF4ReflectVolley(e, dx, dy, host)
+        } else if (e.isRage) {
           host.startBossMapWipe(e, 'f4_mirror_flash', () => {
             host.spawnRing(e.x, e.y - 54, 0x22d3ee, 320)
           })
@@ -851,23 +887,23 @@ export class Floor4Controller implements FloorController {
     const dot = srcX * fx + srcY * fy
     let outDmg = dmg
     if (dot > 0.35) {
-      // TRUE frontal immunity while mirror shield stands — fires counter orb
-      e.mirrorShieldHp = Math.max(0, (e.mirrorShieldHp ?? 0) - Math.round(outDmg * 0.15))
-      const ang = Math.atan2(toHeroY, toHeroX)
-      host.spawnEnemyOrb(e.x + fx * 60, e.y - 52 + fy * 36, Math.cos(ang) * 380, Math.sin(ang) * 380, 15, 0.82)
-      host.spawnRing(e.x + fx * 48, e.y - 52, 0xc084fc, 48)
+      // Softened frontal shield: 25% chip dmg + 30% shield chip + throttled counter orb (no 0-dmg brick wall)
+      e.mirrorShieldHp = Math.max(0, (e.mirrorShieldHp ?? 0) - Math.round(outDmg * 0.3))
+      outDmg = Math.max(1, Math.round(outDmg * 0.25))
+      if (this.frontalCounterOrbCd <= 0) {
+        this.frontalCounterOrbCd = 0.9
+        const ang = Math.atan2(toHeroY, toHeroX)
+        host.spawnEnemyOrb(e.x + fx * 60, e.y - 52 + fy * 36, Math.cos(ang) * 355, Math.sin(ang) * 355, 13, 0.82)
+      }
+      host.spawnRing(e.x + fx * 48, e.y - 52, 0xc084fc, 44)
       if ((e.immuneToastTimer ?? 0) <= 0) {
-        e.immuneToastTimer = 0.5
-        host.spawnFloatingText(e.x, e.y - 140, '정면 반사! 측면·반사각!', '#c084fc', 560)
+        e.immuneToastTimer = 0.65
+        host.spawnFloatingText(e.x, e.y - 140, '실드 감쇠 (-75%) · 반사각 노려라!', '#c084fc', 560)
       }
-      if ((e.mirrorShieldHp ?? 0) > 0) {
-        return { blocked: true, dmg: 0 }
-      }
-      outDmg = 0
     } else {
-      // Flanking or mirror-bounced shot cracks shield 2.0x fast!
-      e.mirrorShieldHp = Math.max(0, (e.mirrorShieldHp ?? 0) - Math.round(outDmg * 2.0))
-      outDmg = Math.round(outDmg * 0.65)
+      // Flanking or mirror-bounced shot cracks shield 2.5x fast!
+      e.mirrorShieldHp = Math.max(0, (e.mirrorShieldHp ?? 0) - Math.round(outDmg * 2.5))
+      outDmg = Math.round(outDmg * 0.72)
       if (hitFromX !== undefined && heroDot > 0.35) {
         host.spawnRing(e.x, e.y - 52, 0x22d3ee, 88)
         host.spawnFloatingText(e.x, e.y - 142, '반사각 파쇄!', '#22d3ee', 620)

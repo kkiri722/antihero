@@ -1,16 +1,29 @@
 import { useEffect } from 'react'
-import { ALL_FLOOR_ROOMS } from '../game/enemyRegistry'
+import type { Act2ChoiceCard } from '../game/Act2LoadoutTracker'
+import { ALL_FLOOR_ROOMS, getFloorNumberForRoom } from '../game/enemyRegistry'
+import type { Act2ChoiceModalPayload } from '../game/EventBus'
 import { ALL_AXES, AXIS_META, DUO_SYNERGY_META, type BrandChoice, type HudSnapshot } from '../game/types'
+
+const FLOOR_GIMMICK_TIPS: Partial<Record<number, string>> = {
+  2: '끊어진 타일 주의 · 보라 워프 패드 1.6초 가속',
+  3: '먹물 웅덩이 주의 · 기둥 뒤로 백지 삭제 엄폐',
+  4: '거울 기둥·원형 외벽에 튕기면 1.85배 반사 & 실드 파쇄',
+  5: '등불 빛 안으로 그림자 유인 · 쇠창살 압축 시 중앙 유지',
+  6: '황금 기둥 뒤로 빔 엄폐 · 붉은 선 화로 파괴',
+  7: '붉은 압축 폐기탄을 [F] 제로데이 패링으로 되돌려 장갑 파쇄',
+}
 
 interface GameHudOverlayProps {
   hud: HudSnapshot | null
   brandChoices: BrandChoice[] | null
+  act2Choices?: Act2ChoiceModalPayload | null
   isSolo: boolean
   muted: boolean
   bgmEnabled: boolean
   onToggleMute: () => void
   onToggleBgm: () => void
   onPickBrand: (choice: BrandChoice) => void
+  onPickAct2?: (choice: Act2ChoiceCard) => void
   onJumpRoom?: (roomNum: number) => void
   onDismissTutorial?: () => void
   onQuit: () => void
@@ -19,12 +32,14 @@ interface GameHudOverlayProps {
 export function GameHudOverlay({
   hud,
   brandChoices,
+  act2Choices,
   isSolo,
   muted,
   bgmEnabled,
   onToggleMute,
   onToggleBgm,
   onPickBrand,
+  onPickAct2,
   onJumpRoom,
   onDismissTutorial,
   onQuit,
@@ -39,6 +54,18 @@ export function GameHudOverlay({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [brandChoices, onPickBrand])
+
+  useEffect(() => {
+    if (!act2Choices || !onPickAct2 || act2Choices.choices.length === 0) return
+    const onKey = (ev: KeyboardEvent) => {
+      const idx = Number(ev.key) - 1
+      if (idx >= 0 && idx < act2Choices.choices.length) {
+        onPickAct2(act2Choices.choices[idx])
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [act2Choices, onPickAct2])
 
   const hpPct = hud && hud.maxHp > 0 ? Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100)) : 100
   const bossPct = hud && hud.bossMaxHp > 0 ? Math.max(0, Math.min(100, (hud.bossHp / hud.bossMaxHp) * 100)) : 0
@@ -74,17 +101,67 @@ export function GameHudOverlay({
               <span className={hud.dashCdPct >= 1 ? 'text-on-surface' : 'text-on-surface-dim'}>
                 [SPC] 대시 {Math.round(hud.dashCdPct * 100)}%
               </span>
-              {!isSolo && (
-                <span style={{ color: hud.soulCdPct >= 1 ? AXIS_META[hud.mainAxis].hex : '#787882' }}>
-                  [우클릭] {AXIS_META[hud.mainAxis].mainSkill} Lv.{hud.axisLevels[hud.mainAxis]} ({Math.round(hud.soulCdPct * 100)}%)
-                </span>
+              {hud.act === 2 && hud.act2 ? (
+                <>
+                  <span className={hud.act2.parryReady ? 'text-[#38bdf8] font-bold' : 'text-on-surface-dim'}>
+                    [F] 패링 {Math.round(hud.act2.parryCdPct * 100)}%
+                  </span>
+                  <span style={{ color: hud.soulCdPct >= 1 ? hud.act2.coreHex : '#787882' }}>
+                    [우클릭] {hud.act2.coreName ? `${hud.act2.coreName} Lv.${hud.act2.coreLevel}` : '파편 쇄도'} ({Math.round(hud.soulCdPct * 100)}%)
+                  </span>
+                  <span className={hud.awakeningPct >= 100 ? 'text-primary font-bold' : 'text-on-surface-dim'}>
+                    [Q] Reflog {hud.awakeningPct}%
+                  </span>
+                </>
+              ) : (
+                <>
+                  {!isSolo && (
+                    <span style={{ color: hud.soulCdPct >= 1 ? AXIS_META[hud.mainAxis].hex : '#787882' }}>
+                      [우클릭] {AXIS_META[hud.mainAxis].mainSkill} Lv.{hud.axisLevels[hud.mainAxis]} ({Math.round(hud.soulCdPct * 100)}%)
+                    </span>
+                  )}
+                  <span className={hud.awakeningPct >= 100 ? 'text-primary font-bold' : 'text-on-surface-dim'}>
+                    [Q] {AXIS_META[hud.mainAxis].ultName} {hud.awakeningPct}%
+                  </span>
+                </>
               )}
-              <span className={hud.awakeningPct >= 100 ? 'text-primary font-bold' : 'text-on-surface-dim'}>
-                [Q] {AXIS_META[hud.mainAxis].ultName} {hud.awakeningPct}%
-              </span>
             </div>
 
-            {hud.activeDuos.length > 0 && (
+            {hud.act === 2 && hud.act2 && (
+              <div className="flex items-center flex-wrap gap-1 pt-0.5">
+                <span
+                  className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-xs border"
+                  style={{
+                    color: hud.act2.echoHex,
+                    borderColor: `${hud.act2.echoHex}66`,
+                    backgroundColor: `${hud.act2.echoHex}14`,
+                  }}
+                >
+                  잔향 · {hud.act2.echoName}
+                </span>
+                {hud.act2.overclockStacks > 0 && (
+                  <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-xs border border-[#facc15]/60 text-[#facc15] bg-[#facc15]/10">
+                    OC {hud.act2.overclockStacks}/5
+                  </span>
+                )}
+                {hud.act2.anchorPlaced && (
+                  <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-xs border border-[#a78bfa]/70 text-[#c4b5fd] bg-[#a78bfa]/15">
+                    앵커 설치됨
+                  </span>
+                )}
+                {hud.act2.patches.map((pt) => (
+                  <span
+                    key={pt.id}
+                    className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-xs border"
+                    style={{ color: pt.hex, borderColor: `${pt.hex}66`, backgroundColor: `${pt.hex}14` }}
+                  >
+                    {pt.name}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {hud.act !== 2 && hud.activeDuos.length > 0 && (
               <div className="flex items-center flex-wrap gap-1 pt-0.5">
                 {hud.activeDuos.map((duoId) => {
                   const duo = DUO_SYNERGY_META[duoId]
@@ -101,7 +178,7 @@ export function GameHudOverlay({
               </div>
             )}
 
-            {!isSolo && (
+            {hud.act !== 2 && !isSolo && (
               <div className="w-full h-1.5 flex overflow-hidden rounded-none border border-hairline mt-0.5">
                 {ALL_AXES.map((axis) => (
                   <div
@@ -134,6 +211,11 @@ export function GameHudOverlay({
             <div className="bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-3 py-1 font-mono text-[11px] text-on-surface tabular-nums">
               {hud.roomLabel} · 잔여 {hud.enemiesLeft}
             </div>
+            {!hud.bossBanner && FLOOR_GIMMICK_TIPS[getFloorNumberForRoom(hud.room)] && (
+              <div className="bg-[#090d14]/78 backdrop-blur-sm border border-white/10 rounded-full px-3 py-0.5 font-mono text-[10px] text-[#cbd5e1] keep-all text-center">
+                {FLOOR_GIMMICK_TIPS[getFloorNumberForRoom(hud.room)]}
+              </div>
+            )}
             {hud.bossName && (
               <div className={`w-full bg-surface/90 border rounded-xs px-3 py-1.5 flex flex-col gap-1 ${
                 hud.bossInvulnerable ? 'border-on-surface-dim' : 'border-danger/70'
@@ -376,6 +458,19 @@ export function GameHudOverlay({
         </div>
       )}
 
+      {/* Act 2 Room 18 compact control tip */}
+      {hud?.act === 2 && hud.room === 18 && !act2Choices && !brandChoices && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex justify-center px-4">
+          <div className="bg-[#090b11]/88 border border-[#38bdf8]/40 rounded-xs px-4 py-2 backdrop-blur-md shadow-[0_12px_32px_rgba(0,0,0,0.65)] flex items-center gap-3 flex-wrap justify-center font-mono text-[10px]">
+            <span className="font-bold text-[#38bdf8]">2막 · 7층</span>
+            <span className="text-on-surface">좌클릭 파편 투척</span>
+            <span className="text-[#fde047] font-bold">F 제로데이 패링 (상시 반사)</span>
+            <span className="text-on-surface-muted">SPACE 대시</span>
+            <span className="text-on-surface-dim">{hud.act2?.parryCount ?? 0}패링</span>
+          </div>
+        </div>
+      )}
+
       {/* Room Clear 3-Choice Brand Selection (1-click instant or press 1/2/3) */}
       {brandChoices && brandChoices.length > 0 && (
         <div className="pointer-events-auto fixed inset-0 z-50 bg-black/75 flex items-center justify-center px-4">
@@ -442,6 +537,70 @@ export function GameHudOverlay({
                   </button>
                 )
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Act 2 Choice Modal (Mutation Core 4-choice / Forbidden Patch 3-choice) */}
+      {act2Choices && act2Choices.choices.length > 0 && onPickAct2 && (
+        <div className="pointer-events-auto fixed inset-0 z-50 bg-black/78 flex items-center justify-center px-4">
+          <div className="relative overflow-hidden w-full max-w-[920px] bg-card border border-[#38bdf8]/45 rounded-xs p-6 flex flex-col gap-5 shadow-[0_24px_72px_rgba(0,0,0,0.9)]">
+            <div
+              className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.12]"
+              style={{ backgroundImage: 'url(/game/textures/card-onyx.webp)' }}
+              aria-hidden="true"
+            />
+            <div className="relative z-10 flex flex-col gap-1 border-b border-hairline pb-3">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="font-mono text-[11px] font-bold border px-2 py-0.5 text-[#38bdf8] border-[#38bdf8]">
+                  제2막 · 삭제된 심연
+                </span>
+                <h2 className="font-headline text-lg sm:text-xl font-bold text-on-surface keep-all">
+                  {act2Choices.title}
+                </h2>
+              </div>
+              <p className="font-body text-xs text-on-surface-muted keep-all">{act2Choices.subtitle}</p>
+            </div>
+
+            <div
+              className={`relative z-10 grid grid-cols-1 gap-3 ${
+                act2Choices.choices.length >= 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'
+              }`}
+            >
+              {act2Choices.choices.map((card, idx) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => onPickAct2(card)}
+                  className="relative bg-surface border border-hairline hover:border-primary rounded-xs p-4 text-left flex flex-col gap-2 transition-all cursor-pointer hover:-translate-y-0.5"
+                >
+                  <span
+                    className="pointer-events-none absolute top-0 left-0 w-2 h-2 border-t border-l"
+                    style={{ borderColor: card.hex }}
+                    aria-hidden="true"
+                  />
+                  <div className="flex items-center justify-between gap-1 font-mono text-[10px] flex-wrap">
+                    <span className="font-bold" style={{ color: card.hex }}>
+                      [{idx + 1}] {card.badge}
+                    </span>
+                  </div>
+                  <span className="font-headline text-base font-bold text-on-surface keep-all">
+                    {card.title}
+                  </span>
+                  <span className="font-mono text-[10px] text-on-surface-dim keep-all">
+                    {card.subtitle}
+                  </span>
+                  <span className="mt-1 font-body text-xs text-[#4ade80] font-medium keep-all leading-relaxed">
+                    + {card.pro}
+                  </span>
+                  {card.con && (
+                    <span className="font-body text-xs text-[#fb7185] keep-all leading-relaxed">
+                      − {card.con}
+                    </span>
+                  )}
+                </button>
+              ))}
             </div>
           </div>
         </div>

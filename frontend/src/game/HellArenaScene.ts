@@ -15,6 +15,15 @@ import type {
 import { computePillarSafeShadowQuad, isBlockedByPillar } from './bossMechanics'
 import { ENEMY_ROLES } from './enemyBehavior'
 import {
+  ACT2_BASE_PARRY_CD,
+  Act2LoadoutTracker,
+  FORBIDDEN_PATCH_META,
+  LEGACY_ECHO_META,
+  MUTATION_CORE_META,
+  type Act2ChoiceCard,
+} from './Act2LoadoutTracker'
+import {
+  ACT1_FINAL_ROOM,
   ALL_FLOOR_ROOMS,
   ENEMY_SPAWN_SPECS,
   TOTAL_ROOMS,
@@ -26,6 +35,8 @@ import {
 } from './enemyRegistry'
 import type { GameEventBus } from './EventBus'
 import { ARENA_TEXTURE_URLS, getArenaTextureKeyForRoom, getEvictableArenaTextures } from './arenaTextures'
+import { Act1CombatLoadout, Act2CombatLoadout, type PlayerCombatLoadout } from './combat/PlayerCombatSystem'
+import { ProjectileSystem, type PlayerProjOptions } from './combat/ProjectileSystem'
 import { ARENA, HERO_SPAWN, PILLAR_COLLIDER, WORLD_H, WORLD_W } from './floor1Layout'
 import { FLOOR4_CENTER } from './floor4Layout'
 import { createFloorControllers, type FloorController } from './floors'
@@ -175,6 +186,19 @@ export class HellArenaScene extends Phaser.Scene {
   private currentRoom = 1
   private enemies: EnemyEntity[] = []
   private projectiles: ProjEntity[] = []
+  private projectileSystem!: ProjectileSystem
+  private act1Loadout!: PlayerCombatLoadout
+  private act2Loadout!: PlayerCombatLoadout
+  private combatLoadout!: PlayerCombatLoadout
+  private act2Tracker!: Act2LoadoutTracker
+  private isAct2 = false
+  private activeParryWindowTimer = 0
+  private activeParryWindowRadius = 92
+  private activeParryCooldown = 0
+  private activeParryHitCount = 0
+  private activeParryGfx?: Phaser.GameObjects.Graphics
+  private txAnchor: { x: number; y: number; life: number; sprite: Phaser.GameObjects.Arc } | null = null
+  private pendingAct2PatchAfterCore = false
   private pillars: PillarEntity[] = []
   private zones: HazardZone[] = []
   private turrets: TurretEntity[] = []
@@ -427,6 +451,142 @@ export class HellArenaScene extends Phaser.Scene {
     this.offscreenGfx = this.add.graphics().setDepth(46)
 
     this.host = this.createArenaHost()
+    const self = this
+    this.projectileSystem = new ProjectileSystem({
+      scene: self,
+      get enemies() { return self.enemies },
+      get pillars() { return self.pillars },
+      get activeFloor() { return self.activeFloor },
+      get arenaHost() { return self.host },
+      get currentRoom() { return self.currentRoom },
+      get heroX() { return self.heroX },
+      get heroY() { return self.heroY },
+      get dmgMult() { return self.dmgMult },
+      get critBonus() { return self.critBonus },
+      get mainAxis() { return self.mainAxis },
+      get isSolo() { return self.cfg.profile.mode === 'solo' },
+      get hasCorrosionTrait() { return self.hasCorrosionTrait },
+      get hasShortReadmeCloseTrait() { return self.hasShortReadmeCloseTrait },
+      getAxisLevels: () => self.getAxisLevels(),
+      findNearestEnemy: (x, y, maxDist) => self.findNearestEnemy(x, y, maxDist),
+      damageEnemy: (e, rawDmg, kx, ky, isCrit, isDot, isShared, hx, hy) =>
+        self.damageEnemy(e, rawDmg, kx, ky, isCrit, isDot, isShared, hx, hy),
+      damageHero: (dmg) => self.damageHero(dmg),
+      spawnRing: (x, y, tint, radius) => self.spawnRing(x, y, tint, radius),
+      spawnLightFlash: (x, y, tint, scale, durationMs) => self.spawnLightFlash(x, y, tint, scale, durationMs),
+      incrementFeVolleyHitCount: () => {
+        self.feVolleyHitCount += 1
+        return self.feVolleyHitCount
+      },
+    })
+    this.projectiles = this.projectileSystem.list
+    this.act2Tracker = new Act2LoadoutTracker(this.mainAxis)
+    this.act1Loadout = new Act1CombatLoadout({
+      scene: self,
+      get heroX() { return self.heroX },
+      get heroY() { return self.heroY },
+      get mainAxis() { return self.mainAxis },
+      get subAxis() { return self.subAxis },
+      get isSolo() { return self.cfg.profile.mode === 'solo' },
+      get dmgMult() { return self.dmgMult },
+      get hasLightHoming() { return self.hasLightHoming },
+      get shotCount() { return self.shotCount },
+      get turrets() { return self.turrets },
+      get zones() { return self.zones },
+      get enemies() { return self.enemies },
+      get projectiles() { return self.projectileSystem.list },
+      get feUltTimers() { return self.feUltTimers },
+      get sysOrbitSprites() { return self.sysOrbitSprites },
+      get isRunBlocked() { return self.runEnded || self.roomPaused },
+      getAxisLevels: () => self.getAxisLevels(),
+      hasDuo: (id) => self.hasDuo(id),
+      spawnPlayerProj: (x, y, vx, vy, opts) => self.projectileSystem.spawnPlayerProj(x, y, vx, vy, opts),
+      removeProjAt: (idx) => self.projectileSystem.removeAt(idx),
+      findNearestEnemy: (x, y, maxDist) => self.findNearestEnemy(x, y, maxDist),
+      damageEnemy: (e, rawDmg, kx, ky) => self.damageEnemy(e, rawDmg, kx, ky),
+      spawnRing: (x, y, tint, radius) => self.spawnRing(x, y, tint, radius),
+      spawnLightFlash: (x, y, tint, scale, durationMs) => self.spawnLightFlash(x, y, tint, scale, durationMs),
+      shakeCamera: (duration, intensity) => self.cameras.main.shake(duration, intensity),
+      grantIFrame: (minSec) => { self.iFrameTimer = Math.max(self.iFrameTimer, minSec) },
+      addShield: (amt, cap) => { self.heroShield = Math.min(cap, self.heroShield + amt) },
+      setSysOrbit: (timerSec, sprites) => {
+        self.sysOrbitTimer = timerSec
+        self.sysOrbitTick = 0
+        self.sysOrbitSprites = sprites
+      },
+      activateSysUlt: (durationSec) => {
+        self.sysUltTimer = durationSec
+        self.sysUltPulseTick = 0.05
+      },
+      triggerCommitBubble: () => {
+        const commits = self.cfg.profile.recent_commits
+        if (commits.length > 0) {
+          self.commitBubble = `"${commits[self.commitIndex % commits.length]}"`
+          self.commitIndex += 1
+          self.commitBubbleTimer = 2.0
+        }
+      },
+      completeTutorialStep: (step) => self.completeTutorialStep(step),
+    })
+    this.act2Loadout = new Act2CombatLoadout({
+      scene: self,
+      get tracker() { return self.act2Tracker },
+      get heroX() { return self.heroX },
+      get heroY() { return self.heroY },
+      get heroHp() { return self.heroHp },
+      get heroShield() { return self.heroShield },
+      get enemies() { return self.enemies },
+      get projectiles() { return self.projectileSystem.list },
+      spawnPlayerProj: (x, y, vx, vy, opts) => self.projectileSystem.spawnPlayerProj(x, y, vx, vy, opts),
+      removeProjAt: (idx) => self.projectileSystem.removeAt(idx),
+      findNearestEnemy: (x, y, maxDist) => self.findNearestEnemy(x, y, maxDist),
+      damageEnemy: (e, rawDmg, kx, ky) => self.damageEnemy(e, rawDmg, kx, ky),
+      spendBloodCost: (hpCost) => {
+        if (self.heroShield > 0) {
+          self.heroShield -= 1
+        } else {
+          self.heroHp = Math.max(1, self.heroHp - hpCost)
+        }
+      },
+      healHero: (amount) => {
+        self.heroHp = Math.min(self.heroMaxHp, self.heroHp + amount)
+      },
+      addShield: (amt, cap) => {
+        self.heroShield = Math.min(cap, self.heroShield + amt)
+      },
+      grantIFrame: (minSec) => {
+        self.iFrameTimer = Math.max(self.iFrameTimer, minSec)
+      },
+      setHeroPos: (x, y) => {
+        self.heroX = x
+        self.heroY = y
+      },
+      clampHero: () => {
+        self.clampAndPushPillars(self.heroX, self.heroY, 20, (nx, ny) => {
+          self.heroX = nx
+          self.heroY = ny
+        })
+      },
+      spawnRing: (x, y, tint, radius) => self.spawnRing(x, y, tint, radius),
+      spawnLightFlash: (x, y, tint, scale, durationMs) => self.spawnLightFlash(x, y, tint, scale, durationMs),
+      spawnFloatingText: (x, y, text, color, durationMs) => self.host.spawnFloatingText(x, y, text, color, durationMs),
+      shakeCamera: (duration, intensity) => self.cameras.main.shake(duration, intensity),
+      triggerHitstop: (sec) => { self.hitstopTimer = Math.max(self.hitstopTimer, sec) },
+      flashHeroForeheadGold: () => {
+        self.spawnLightFlash(self.heroX, self.heroY - 48, 0xfde047, 1.35, 190)
+      },
+      triggerTxAnchor: (aimX, aimY) => self.triggerTxAnchor(aimX, aimY),
+      onActiveParryTriggered: (radius, windowSec) => {
+        self.activeParryWindowTimer = windowSec
+        self.activeParryWindowRadius = radius
+        self.activeParryCooldown = ACT2_BASE_PARRY_CD
+        self.activeParryHitCount = 0
+        playSound('moktak')
+        self.spawnRing(self.heroX, self.heroY - 26, 0x38bdf8, radius * 0.9)
+      },
+      completeTutorialStep: (step) => self.completeTutorialStep(step),
+    })
+    this.combatLoadout = this.act1Loadout
     for (const f of this.floors) {
       f.init?.(this.host)
     }
@@ -504,6 +664,7 @@ export class HellArenaScene extends Phaser.Scene {
 
   jumpToRoom(roomNum: number): void {
     const target = Math.max(1, Math.min(TOTAL_ROOMS, Math.round(roomNum)))
+    this.cameras.main.resetFX()
     this.roomPaused = false
     this.isRoomTransitioning = false
     this.runEnded = false
@@ -602,6 +763,101 @@ export class HellArenaScene extends Phaser.Scene {
 
   resumeFromFloorTransition(): void {
     this.floorIntroPaused = false
+  }
+
+  applyAct2Choice(card: Act2ChoiceCard): void {
+    const res = this.act2Tracker.applyChoice(card)
+    if (res.maxHpDelta !== 0) {
+      this.heroMaxHp = Math.max(50, Math.round(this.heroMaxHp * (1 + res.maxHpDelta)))
+      this.heroHp = Math.min(this.heroHp, this.heroMaxHp)
+    }
+    if (res.notice) {
+      this.evolvedNotice = res.notice
+      this.evolvedTimer = 2.8
+    }
+    this.spawnRing(this.heroX, this.heroY - 26, 0xf5c542, 150)
+
+    if (this.pendingAct2PatchAfterCore) {
+      this.pendingAct2PatchAfterCore = false
+      const patchChoices = this.act2Tracker.rollPatchChoices(3)
+      if (patchChoices.length > 0) {
+        this.bus.emit('act2Choices', {
+          title: '금지된 패치 1개 선택 (중복 금지)',
+          subtitle: '강력한 장점과 제약을 함께 받아들여 7층 보스에 맞서라',
+          choices: patchChoices,
+        })
+        this.emitHud()
+        return
+      }
+    }
+
+    this.roomPaused = false
+    if (this.currentRoom < TOTAL_ROOMS) {
+      this.transitionToRoom(this.currentRoom + 1)
+    } else {
+      this.bossRewardClaimed = true
+      this.finishRun(true)
+    }
+    this.emitHud()
+  }
+
+  private triggerTxAnchor(_aimX: number, _aimY: number): void {
+    if (!this.txAnchor) {
+      const sprite = this.add
+        .circle(this.heroX, this.heroY - 8, 20, 0xa78bfa, 0.35)
+        .setStrokeStyle(3, 0xc4b5fd, 0.9)
+        .setDepth(12)
+      this.txAnchor = { x: this.heroX, y: this.heroY, life: 8.0, sprite }
+      this.spawnRing(this.heroX, this.heroY - 12, 0xa78bfa, 72)
+      this.host.spawnFloatingText(this.heroX, this.heroY - 68, '앵커 설치!', '#c4b5fd', 650)
+      this.soulCd = 0.7
+      return
+    }
+    const ax = this.txAnchor.x
+    const ay = this.txAnchor.y
+    const startX = this.heroX
+    const startY = this.heroY
+    this.txAnchor.sprite.destroy()
+    this.txAnchor = null
+
+    const lv = this.act2Tracker.coreLevel
+    const halfW = lv >= 2 ? 58 : 38
+    const stunSec = lv >= 3 ? 2.4 : 1.2
+    const dmg = Math.round((lv >= 2 ? 130 : 95) * this.act2Tracker.getDamageMult())
+
+    const line = this.add.graphics().setDepth(34)
+    line.lineStyle(halfW * 0.9, 0xa78bfa, 0.4)
+    line.lineBetween(startX, startY - 24, ax, ay - 24)
+    line.lineStyle(4, 0xede9fe, 0.9)
+    line.lineBetween(startX, startY - 24, ax, ay - 24)
+    this.tweens.add({ targets: line, alpha: 0, duration: 280, onComplete: () => line.destroy() })
+
+    const vx = ax - startX
+    const vy = ay - startY
+    const lSq = vx * vx + vy * vy || 1
+    for (const e of [...this.enemies]) {
+      const t = Math.max(0, Math.min(1, ((e.x - startX) * vx + (e.y - startY) * vy) / lSq))
+      const d = Math.hypot(e.x - (startX + t * vx), e.y - (startY + t * vy))
+      if (d <= halfW + e.radius) {
+        this.damageEnemy(e, dmg, 0, 0)
+        e.staggerTimer = Math.max(e.staggerTimer, stunSec)
+      }
+    }
+    if (lv >= 3) {
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const p = this.projectiles[i]
+        if (!p.fromEnemy) continue
+        const t = Math.max(0, Math.min(1, ((p.x - startX) * vx + (p.y - startY) * vy) / lSq))
+        if (Math.hypot(p.x - (startX + t * vx), p.y - (startY + t * vy)) <= halfW + 18) {
+          this.projectileSystem.removeAt(i)
+        }
+      }
+    }
+    this.heroX = ax
+    this.heroY = ay
+    this.iFrameTimer = Math.max(this.iFrameTimer, 0.35)
+    this.spawnRing(ax, ay - 20, 0xa78bfa, 110)
+    this.cameras.main.shake(110, 0.005)
   }
 
   private createArenaHost(): ArenaHost {
@@ -729,6 +985,9 @@ export class HellArenaScene extends Phaser.Scene {
       spawnShockwaveRing: (x, y, maxRadius, speed, dmg, tint) =>
         self.spawnShockwaveRing(x, y, maxRadius, speed, dmg, tint),
       clearEnemyProjectiles: () => self.clearEnemyProjectiles(),
+      spawnSpecialEnemyProj: (x, y, vx, vy, opts) => self.projectileSystem.spawnSpecialEnemyProj(x, y, vx, vy, opts),
+      getAct2TelegraphDuration: (baseSec) => self.act2Tracker.getTelegraphDuration(baseSec),
+      get hasTxTraceEcho() { return self.isAct2 && self.act2Tracker.legacyEcho === 'tx_trace' },
     }
   }
 
@@ -1017,11 +1276,7 @@ export class HellArenaScene extends Phaser.Scene {
       e.eyeGlow.destroy()
     }
     this.enemies = []
-    for (const p of this.projectiles) {
-      p.sprite.destroy()
-      p.glow?.destroy()
-    }
-    this.projectiles = []
+    this.projectileSystem?.clearAll()
     for (const pil of this.pillars) {
       pil.sprite.destroy()
       pil.shadow.destroy()
@@ -1061,6 +1316,12 @@ export class HellArenaScene extends Phaser.Scene {
     this.lastDarknessSig = ''
     this.lastDarknessMs = -999
     this.soulIsolated = false
+    this.activeParryWindowTimer = 0
+    this.activeParryGfx?.clear()
+    if (this.txAnchor) {
+      this.txAnchor.sprite.destroy()
+      this.txAnchor = null
+    }
     for (const f of this.floors) f.clear()
     this.turretLinkGfx?.clear()
     this.bossVignetteGfx?.clear()
@@ -1174,7 +1435,17 @@ export class HellArenaScene extends Phaser.Scene {
     this.roomElapsed = 0
     const floorNum = getFloorNumberForRoom(roomNum)
     const roomIndexInFloor = getRoomIndexInFloor(roomNum)
+    this.isAct2 = floorNum >= 7
+    this.combatLoadout = this.isAct2 ? this.act2Loadout : this.act1Loadout
     this.activeFloor = this.floors[floorNum - 1] ?? this.floors[0]
+    this.projectileSystem?.setRecordHistory((floorNum as number) === 10)
+    if (this.isAct2) {
+      this.act2Tracker.onRoomEnter()
+      this.activeParryCooldown = 0
+      this.soulSprite?.setAlpha(0.72)
+    } else {
+      this.soulSprite?.setAlpha(1)
+    }
     const theme = this.activeFloor.theme
     const layout = ALL_FLOOR_ROOMS[roomNum - 1] ?? ALL_FLOOR_ROOMS[0]
     const arenaTex = getArenaTextureKeyForRoom(roomNum)
@@ -1183,11 +1454,6 @@ export class HellArenaScene extends Phaser.Scene {
     const nextTex = roomNum < TOTAL_ROOMS ? getArenaTextureKeyForRoom(roomNum + 1) : null
     if (nextTex && nextTex !== arenaTex) {
       this.ensureArenaTexture(nextTex, false)
-    }
-    for (const oldKey of getEvictableArenaTextures(Object.keys(ARENA_TEXTURE_URLS), floorNum, arenaTex, nextTex)) {
-      if (this.textures.exists(oldKey) && !this.loadingArenaKeys.has(oldKey)) {
-        this.textures.remove(oldKey)
-      }
     }
     this.groundMistLayer.setTint(theme.groundMistTint)
     this.mistLayer.setTint(theme.mistTint)
@@ -1205,7 +1471,9 @@ export class HellArenaScene extends Phaser.Scene {
     this.camFocusX = this.heroX
     this.camFocusY = this.heroY - 110
     this.roomBurstTimer = this.hasNoLicenseBurstTrait ? 4.0 : 0
-    this.heroShield = (this.cfg.profile.mode !== 'solo' && this.subAxis === 'system' ? 1 : 0) + (this.hasOpenIssueShellTrait ? 1 : 0)
+    this.heroShield = this.isAct2
+      ? this.act2Tracker.legacyEcho === 'last_firewall' ? 1 : 0
+      : (this.cfg.profile.mode !== 'solo' && this.subAxis === 'system' ? 1 : 0) + (this.hasOpenIssueShellTrait ? 1 : 0)
 
     const isBossRoom = isBossRoomNumber(roomNum)
     const targetZoom = isBossRoom ? 0.92 : 1.15
@@ -1354,24 +1622,24 @@ export class HellArenaScene extends Phaser.Scene {
     const sprite = this.add
       .image(x, y, tex)
       .setOrigin(0.5, 0.93)
-      .setScale(isBroken ? 0.52 : 0.56)
+      .setScale(isBroken ? 0.52 : isMirror ? 0.68 : 0.56)
       .setDepth(20 + y * 0.01)
     const glow = this.add
       .image(x, y - 78, 'fx-glow')
       .setDepth(25)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setTint(isMirror ? 0x2dd4bf : tex === 'pillar-f2' ? 0xe63946 : 0xf59e0b)
-      .setScale(isBroken ? 0.01 : 0.72)
-      .setAlpha(isBroken ? 0 : 0.18)
-    const orbitAngle = orbiting ? Math.atan2((y - FLOOR4_CENTER.y) / 250, (x - FLOOR4_CENTER.x) / 370) : undefined
+      .setScale(isBroken ? 0.01 : isMirror ? 0.95 : 0.72)
+      .setAlpha(isBroken ? 0 : isMirror ? 0.34 : 0.18)
+    const orbitAngle = orbiting ? Math.atan2((y - FLOOR4_CENTER.y) / 240, (x - FLOOR4_CENTER.x) / 370) : undefined
     this.pillars.push({
       sprite,
       shadow,
       glow,
       x,
       y: y + PILLAR_COLLIDER.yOffset,
-      rx: PILLAR_COLLIDER.rx,
-      ry: PILLAR_COLLIDER.ry,
+      rx: isMirror ? Math.round(PILLAR_COLLIDER.rx * 1.45) : PILLAR_COLLIDER.rx,
+      ry: isMirror ? Math.round(PILLAR_COLLIDER.ry * 1.38) : PILLAR_COLLIDER.ry,
       blocksProjectiles,
       isMirror,
       orbiting,
@@ -1614,6 +1882,94 @@ export class HellArenaScene extends Phaser.Scene {
       }
     }
 
+    // Act 2 Active F Zero-Day Parry
+    if (this.isAct2) {
+      this.activeParryCooldown = Math.max(0, this.activeParryCooldown - dt)
+      if (!this.activeParry && !this.activeQte && inp.counterPressed && this.activeParryCooldown <= 0) {
+        this.combatLoadout.castActiveParry?.(inp.aimX, inp.aimY)
+      }
+      if (this.activeParryWindowTimer > 0) {
+        this.activeParryWindowTimer -= dt
+        const pRad = this.activeParryWindowRadius
+        if (!this.activeParryGfx) {
+          this.activeParryGfx = this.add.graphics().setDepth(36)
+        }
+        this.activeParryGfx.clear()
+        this.activeParryGfx.lineStyle(4, 0x38bdf8, 0.85)
+        this.activeParryGfx.strokeCircle(this.heroX, this.heroY - 26, pRad)
+
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+          const p = this.projectiles[i]
+          if (!p.fromEnemy) continue
+          const d = Math.hypot(p.x - this.heroX, p.y - (this.heroY - 26))
+          if (d <= pRad + p.radius) {
+            this.activeParryHitCount += 1
+            if (p.isParryTarget) {
+              p.fromEnemy = false
+              p.isParryTarget = false
+              p.isReflectedWaste = true
+              p.dmg = Math.round(p.dmg * this.act2Tracker.getReflectedDmgMult())
+              p.life = 3.0
+              p.sprite.setTint(0xfde047)
+              p.glow?.setTint(0xfde047)
+              const boss = this.enemies.find((e) => e.kind === 'boss-f7' && e.hp > 0)
+              const target = boss ?? this.findNearestEnemy(p.x, p.y, 980)
+              const ang = target ? Math.atan2(target.y - 48 - p.y, target.x - p.x) : Math.atan2(-p.vy, -p.vx)
+              p.vx = Math.cos(ang) * 880
+              p.vy = Math.sin(ang) * 880
+              this.spawnRing(p.x, p.y, 0xfde047, 130)
+              this.host.spawnFloatingText(this.heroX, this.heroY - 96, 'PERFECT PARRY!', '#fde047', 850)
+            } else {
+              const ox = p.x
+              const oy = p.y
+              const odmg = p.dmg
+              const ovx = p.vx
+              const ovy = p.vy
+              this.removeProjAt(i)
+              const target = this.findNearestEnemy(ox, oy, 760)
+              const ang = target ? Math.atan2(target.y - 24 - oy, target.x - ox) : Math.atan2(-ovy, -ovx)
+              this.spawnPlayerProj(ox, oy, Math.cos(ang) * 840, Math.sin(ang) * 840, {
+                dmg: Math.max(42, Math.round(odmg * this.act2Tracker.getReflectedDmgMult())),
+                pierceLeft: 1,
+                homing: this.act2Tracker.mutationCore === 'packet_parry' && this.act2Tracker.coreLevel >= 3,
+                strongHoming: this.act2Tracker.mutationCore === 'packet_parry' && this.act2Tracker.coreLevel >= 3,
+                heavy: true,
+                subAxis: 'system',
+                scale: 0.48,
+                tint: 0x38bdf8,
+                isReflected: true,
+              })
+              this.spawnRing(ox, oy, 0x38bdf8, 46)
+            }
+          }
+        }
+
+        if (this.activeParryHitCount > 0) {
+          const res = this.act2Tracker.onParrySuccess(this.activeParryHitCount)
+          if (res.grantedShield) this.heroShield = Math.min(3, this.heroShield + 1)
+          this.activeParryCooldown = 0
+          this.activeParryWindowTimer = 0
+          this.activeParryGfx.clear()
+          this.iFrameTimer = Math.max(this.iFrameTimer, 0.25)
+          this.hitstopTimer = Math.max(this.hitstopTimer, 0.09)
+          this.cameras.main.shake(150, 0.008)
+          this.spawnLightFlash(this.heroX, this.heroY - 48, 0xfde047, 1.8, 220)
+          playSound('clear')
+          this.emitHud()
+        } else if (this.activeParryWindowTimer <= 0) {
+          this.activeParryGfx.clear()
+        }
+      }
+      if (this.txAnchor) {
+        this.txAnchor.life -= dt
+        this.txAnchor.sprite.setScale(0.9 + Math.sin(nowSec * 8) * 0.12)
+        if (this.txAnchor.life <= 0) {
+          this.txAnchor.sprite.destroy()
+          this.txAnchor = null
+        }
+      }
+    }
+
     // Slow check
     this.aimX = inp.aimX
     this.aimY = inp.aimY
@@ -1634,7 +1990,7 @@ export class HellArenaScene extends Phaser.Scene {
       playSound('dash')
       this.dashTimer = 0.18
       this.iFrameTimer = Math.max(this.iFrameTimer, 0.22)
-      this.dashCd = 1.0 * this.dashCdMult
+      this.dashCd = 1.0 * this.dashCdMult + (this.isAct2 ? this.act2Tracker.getDashCdBonusSec() : 0)
       this.dashDirX = inp.moveX !== 0 || inp.moveY !== 0 ? inp.moveX : inp.aimX
       this.dashDirY = inp.moveX !== 0 || inp.moveY !== 0 ? inp.moveY : inp.aimY
       this.actionPoseTimer = 0.22
@@ -1686,9 +2042,16 @@ export class HellArenaScene extends Phaser.Scene {
     }
 
     const moving = inp.moveX !== 0 || inp.moveY !== 0
+    if (this.isAct2) {
+      const tickRes = this.act2Tracker.tick(dt, moving || this.dashTimer > 0)
+      if (tickRes.overheatTickDmg > 0 && this.iFrameTimer <= 0) {
+        this.heroHp = Math.max(1, this.heroHp - tickRes.overheatTickDmg)
+        this.host.spawnFloatingText(this.heroX, this.heroY - 76, `과열 -${tickRes.overheatTickDmg}`, '#facc15', 520)
+      }
+    }
     if (this.dashTimer > 0) {
       this.dashTimer -= dt
-      const spd = 860
+      const spd = 860 * (this.isAct2 ? this.act2Tracker.getDashDistanceMult() : 1.0)
       this.heroX += this.dashDirX * spd * dt
       this.heroY += this.dashDirY * spd * dt
       this.spawnAfterimage()
@@ -1721,7 +2084,7 @@ export class HellArenaScene extends Phaser.Scene {
         }
       }
     } else if (moving) {
-      const spd = 305 * this.moveSpeedMult * slowFactor * (this.dustHasteTimer > 0 ? 1.18 : 1.0)
+      const spd = 305 * this.moveSpeedMult * slowFactor * (this.dustHasteTimer > 0 ? 1.18 : 1.0) * (this.isAct2 ? this.act2Tracker.getMoveSpeedMult() : 1.0)
       this.heroX += inp.moveX * spd * dt
       this.heroY += inp.moveY * spd * dt
       if (this.currentRoom === 1 && !this.tutorialState.moved) {
@@ -1846,20 +2209,22 @@ export class HellArenaScene extends Phaser.Scene {
     // Primary fire
     const hasteBonus = this.dustHasteTimer > 0 ? 1.35 : 1.0
     if (inp.firing && this.fireCd <= 0) {
-      this.fireCd = 0.24 / (this.fireRateMult * hasteBonus)
+      this.fireCd = this.isAct2
+        ? 0.18 / (this.act2Tracker.getFireRateMult() * hasteBonus)
+        : 0.24 / (this.fireRateMult * hasteBonus)
       this.shotCount += 1
       this.actionPoseTimer = Math.max(this.actionPoseTimer, 0.14)
       this.actionFrame = 0
       this.firePrimaryTalisman(inp.aimX, inp.aimY)
     }
 
-    // Right-click / E Main Soul skill (blocked while soul is caged on Floor 5)
-    if (inp.soulPressed && this.soulCd <= 0 && this.cfg.profile.mode !== 'solo') {
+    // Right-click / E Main Soul skill (or Act 2 Mutation Core)
+    if (inp.soulPressed && this.soulCd <= 0 && (this.isAct2 || this.cfg.profile.mode !== 'solo')) {
       if (this.soulIsolated) {
         this.evolvedNotice = '🔒 망령이 케이지에 격리됨! 자물쇠를 부숴 구출해!'
         this.evolvedTimer = 1.4
       } else {
-        this.soulCd = this.soulCdMax * this.soulCdMult
+        this.soulCd = this.isAct2 ? this.act2Tracker.getCoreCdSec() : this.soulCdMax * this.soulCdMult
         this.castMainSoulSkill(inp.aimX, inp.aimY)
       }
     }
@@ -2015,7 +2380,7 @@ export class HellArenaScene extends Phaser.Scene {
     this.updateTurrets(dt)
     this.activeFloor.update?.(dt, nowSec, this.host)
     this.updateZones(dt)
-    this.updateProjectiles(dt)
+    this.updateProjectiles(dt, nowSec)
     this.updateBossWipe(dt)
     this.updateEnemies(dt)
     this.drawOffscreenIndicators()
@@ -2040,7 +2405,19 @@ export class HellArenaScene extends Phaser.Scene {
       const isStageBossRoom = isBossRoomNumber(this.currentRoom)
       if (!isStageBossRoom) {
         this.roomPaused = true
-        const baseHeal = this.currentRoom === 16 ? 25 : 10
+        if (this.currentRoom === 18) {
+          this.pendingAct2PatchAfterCore = true
+          this.evolvedNotice = '경사 투입구 돌파! 변이 코어 1종을 선택하세요'
+          this.evolvedTimer = 1.8
+          this.bus.emit('act2Choices', {
+            title: '변이 코어 1종 선택 (Lv.1)',
+            subtitle: '2막 전용 전투 스타일을 선택합니다. 선택 후 금지된 패치를 1장 더 고릅니다.',
+            choices: this.act2Tracker.rollCoreChoices(),
+          })
+          this.emitHud()
+          return
+        }
+        const baseHeal = Math.round((this.currentRoom === 16 ? 25 : 10) * (this.isAct2 ? this.act2Tracker.getRoomHealMult() : 1.0))
         const heal = Math.min(baseHeal, this.heroMaxHp - this.heroHp)
         this.heroHp += heal
         this.evolvedNotice = heal > 0 ? `구역 돌파! 다음 방으로 이동 (HP +${Math.round(heal)})` : '구역 돌파! 다음 방으로 이동...'
@@ -2052,13 +2429,25 @@ export class HellArenaScene extends Phaser.Scene {
             this.transitionToRoom(this.currentRoom + 1)
           }
         })
-      } else if (this.currentRoom >= TOTAL_ROOMS) {
+      } else if (this.currentRoom === ACT1_FINAL_ROOM) {
         // Act 1 Finale cleared — trigger brief victory beat then launch Act 2 transition cutscene directly
         this.roomPaused = true
         this.evolvedNotice = '심판석 파기 완료… 그러나 포맷 영장이 집행된다!'
         this.evolvedTimer = 1.6
         this.emitHud()
         this.roomAdvanceTimer = this.time.delayedCall(900, () => {
+          this.roomAdvanceTimer = null
+          if (!this.runEnded) {
+            this.finishRun(true)
+          }
+        })
+      } else if (this.currentRoom >= TOTAL_ROOMS) {
+        // Act 2 Floor 7 cleared
+        this.roomPaused = true
+        this.evolvedNotice = '"나도 버려진 쪽이 됐네. …기분이, 이런 거였구나."'
+        this.evolvedTimer = 2.0
+        this.emitHud()
+        this.roomAdvanceTimer = this.time.delayedCall(1200, () => {
           this.roomAdvanceTimer = null
           if (!this.runEnded) {
             this.finishRun(true)
@@ -2133,634 +2522,19 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   private firePrimaryTalisman(aimX: number, aimY: number): void {
-    this.completeTutorialStep('fired')
-    playSound('throw')
-    const isSolo = this.cfg.profile.mode === 'solo'
-    const effSub = isSolo ? 'frontend' : this.subAxis
-    const levels = this.getAxisLevels()
-    const mainLv = isSolo ? 1 : levels[this.mainAxis]
-    const hasFeBoost = !isSolo && (effSub === 'frontend' || (this.mainAxis !== 'frontend' && levels.frontend >= 1))
-    const hasBePierce = !isSolo && (effSub === 'backend' || (this.mainAxis !== 'backend' && levels.backend >= 1))
-    const hasDataHoming = !isSolo && this.hasLightHoming
-    const pullRadius = this.hasDuo('fe_data') ? 105 : 0
-    const baseAng = Math.atan2(aimY, aimX)
-    const ox = this.heroX + aimX * 20
-    const oy = this.heroY - 34 + aimY * 12
-
-    if (isSolo) {
-      this.spawnPlayerProj(ox, oy, aimX * 640, aimY * 640, {
-        dmg: Math.round(24 * this.dmgMult),
-        pierceLeft: 0,
-        homing: false,
-        heavy: false,
-        subAxis: 'frontend',
-        scale: 0.38,
-        isPrimary: true,
-      })
-      return
-    }
-
-    if (this.mainAxis === 'frontend') {
-      if (mainLv >= 3) {
-        const dmg = Math.round(24 * 0.65 * this.dmgMult)
-        for (const offset of [-0.14, 0, 0.14]) {
-          const ang = baseAng + offset
-          this.spawnPlayerProj(ox, oy, Math.cos(ang) * 860, Math.sin(ang) * 860, {
-            dmg,
-            pierceLeft: hasBePierce ? 1 : 0,
-            homing: hasDataHoming,
-            heavy: false,
-            subAxis: effSub,
-            scale: 0.4,
-            tint: 0x38bdf8,
-            pullRadius,
-            isPrimary: true,
-          })
-        }
-      } else if (mainLv >= 2) {
-        const px = -aimY * 10
-        const py = aimX * 10
-        const dmg = Math.round(24 * 0.72 * this.dmgMult)
-        for (const side of [-1, 1]) {
-          this.spawnPlayerProj(ox + px * side, oy + py * side, aimX * 820, aimY * 820, {
-            dmg,
-            pierceLeft: hasBePierce ? 1 : 0,
-            homing: hasDataHoming,
-            heavy: false,
-            subAxis: effSub,
-            scale: 0.38,
-            tint: 0x38bdf8,
-            pullRadius,
-            isPrimary: true,
-          })
-        }
-      } else {
-        this.spawnPlayerProj(ox, oy, aimX * 760, aimY * 760, {
-          dmg: Math.round(24 * this.dmgMult),
-          pierceLeft: hasBePierce ? 1 : 0,
-          homing: hasDataHoming,
-          heavy: false,
-          subAxis: effSub,
-          scale: 0.38,
-          tint: 0x7dd3fc,
-          pullRadius,
-          isPrimary: true,
-        })
-      }
-    } else if (this.mainAxis === 'backend') {
-      const spd = hasFeBoost ? 820 : 660
-      if (mainLv >= 2) {
-        this.spawnPlayerProj(ox, oy, aimX * spd, aimY * spd, {
-          dmg: Math.round(24 * 1.25 * this.dmgMult),
-          pierceLeft: Math.max(2, hasBePierce ? 2 : 0),
-          homing: hasDataHoming,
-          heavy: true,
-          subAxis: effSub,
-          scale: 0.52,
-          tint: 0xf59e0b,
-          pullRadius,
-          isPrimary: true,
-        })
-        if (mainLv >= 3 && this.shotCount % 3 === 0) {
-          const mAng = baseAng + (this.shotCount % 2 === 0 ? 0.25 : -0.25)
-          this.spawnPlayerProj(this.heroX - aimY * 14, this.heroY - 38 + aimX * 14, Math.cos(mAng) * 580, Math.sin(mAng) * 580, {
-            dmg: Math.round(24 * 1.45 * this.dmgMult),
-            pierceLeft: 2,
-            homing: true,
-            strongHoming: true,
-            heavy: true,
-            subAxis: 'backend',
-            scale: 0.54,
-            tint: 0xffd166,
-            pullRadius,
-            isPrimary: true,
-          })
-        }
-      } else {
-        const isBe3rd = effSub === 'backend' && this.shotCount % 3 === 0
-        this.spawnPlayerProj(ox, oy, aimX * spd, aimY * spd, {
-          dmg: Math.round((isBe3rd ? 36 : 24) * this.dmgMult),
-          pierceLeft: hasBePierce ? (isBe3rd ? 2 : 1) : 0,
-          homing: hasDataHoming,
-          heavy: isBe3rd,
-          subAxis: effSub,
-          scale: isBe3rd ? 0.5 : 0.4,
-          tint: 0xf59e0b,
-          pullRadius,
-          isPrimary: true,
-        })
-      }
-    } else if (this.mainAxis === 'data') {
-      const spd = hasFeBoost ? 780 : 620
-      if (mainLv >= 2) {
-        const dmg = Math.round(24 * 0.72 * this.dmgMult)
-        for (const offset of [-0.14, 0.14]) {
-          const ang = baseAng + offset
-          this.spawnPlayerProj(ox, oy, Math.cos(ang) * spd, Math.sin(ang) * spd, {
-            dmg,
-            pierceLeft: hasBePierce ? 1 : 0,
-            homing: hasDataHoming,
-            heavy: false,
-            subAxis: 'data',
-            scale: 0.41,
-            radius: 14,
-            tint: 0x4ade80,
-            pullRadius,
-            isPrimary: true,
-          })
-        }
-      } else {
-        this.spawnPlayerProj(ox, oy, aimX * spd, aimY * spd, {
-          dmg: Math.round(24 * this.dmgMult),
-          pierceLeft: hasBePierce ? 1 : 0,
-          homing: hasDataHoming,
-          heavy: false,
-          subAxis: 'data',
-          scale: 0.44,
-          radius: 15,
-          tint: 0x4ade80,
-          pullRadius,
-          isPrimary: true,
-        })
-      }
-    } else {
-      const spd = hasFeBoost ? 780 : 620
-      const isLv3 = mainLv >= 3
-      this.spawnPlayerProj(ox, oy, aimX * spd, aimY * spd, {
-        dmg: Math.round((isLv3 ? 32 : 26) * this.dmgMult),
-        pierceLeft: isLv3 ? Math.max(1, hasBePierce ? 2 : 1) : hasBePierce ? 1 : 0,
-        homing: hasDataHoming,
-        heavy: true,
-        subAxis: 'system',
-        scale: isLv3 ? 0.64 : mainLv >= 2 ? 0.54 : 0.48,
-        tint: 0xf87171,
-        clearsEnemyOrbs: isLv3,
-        pullRadius,
-        isPrimary: true,
-      })
-      // System Main Lv.2+: every 2nd shot launches a travelling forward crimson shockwave slash
-      if (mainLv >= 2 && this.shotCount % 2 === 0) {
-        this.spawnPlayerProj(ox + aimX * 18, oy + aimY * 18, aimX * 740, aimY * 740, {
-          dmg: Math.round(34 * this.dmgMult),
-          pierceLeft: 4,
-          homing: false,
-          heavy: true,
-          subAxis: 'system',
-          scale: 0.72,
-          tint: 0xff5a5f,
-          clearsEnemyOrbs: true,
-          life: 0.36,
-          radius: 34,
-          isFirewallWave: true,
-        })
-        const arcGfx = this.add.graphics().setDepth(34)
-        arcGfx.lineStyle(9, 0xf87171, 0.9)
-        arcGfx.beginPath()
-        arcGfx.arc(0, 0, 56, baseAng - 0.85, baseAng + 0.85)
-        arcGfx.strokePath()
-        arcGfx.setPosition(this.heroX + aimX * 22, this.heroY - 28 + aimY * 22)
-        this.tweens.add({
-          targets: arcGfx,
-          x: arcGfx.x + aimX * 165,
-          y: arcGfx.y + aimY * 165,
-          scaleX: 1.5,
-          scaleY: 1.5,
-          alpha: 0,
-          duration: 240,
-          onComplete: () => arcGfx.destroy(),
-        })
-      }
-    }
+    this.combatLoadout.firePrimary(aimX, aimY)
   }
 
   private castMainSoulSkill(aimX: number, aimY: number): void {
-    this.completeTutorialStep('skilled')
-    playSound('soul')
-    const commits = this.cfg.profile.recent_commits
-    if (commits.length > 0) {
-      this.commitBubble = `"${commits[this.commitIndex % commits.length]}"`
-      this.commitIndex += 1
-      this.commitBubbleTimer = 2.0
-    }
-    this.cameras.main.shake(90, 0.004)
-    const color = AXIS_META[this.mainAxis].tint
-    const levels = this.getAxisLevels()
-    const mainLv = levels[this.mainAxis]
-    this.spawnLightFlash(this.heroX, this.heroY - 28, color, 1.9, 170)
-
-    if (this.mainAxis === 'frontend') {
-      const baseAng = Math.atan2(aimY, aimX)
-      if (mainLv >= 3) {
-        const fireWave = (scale: number, dmg: number) => {
-          this.cameras.main.shake(55, 0.003)
-          this.spawnLightFlash(this.heroX, this.heroY - 28, 0x38bdf8, 1.5, 110)
-          for (let i = 0; i < 6; i++) {
-            const ang = baseAng + (i - 2.5) * 0.14
-            this.spawnPlayerProj(this.heroX + Math.cos(ang) * 18, this.heroY - 32, Math.cos(ang) * 860, Math.sin(ang) * 860, {
-              dmg: Math.round(dmg * this.dmgMult),
-              pierceLeft: 0,
-              homing: false,
-              heavy: false,
-              subAxis: 'frontend',
-              scale,
-              tint: 0x38bdf8,
-              bounceLeft: 2,
-              isMainVolley: true,
-            })
-          }
-        }
-        fireWave(0.44, 28)
-        for (const delay of [260, 520]) {
-          const tm = this.time.delayedCall(delay, () => {
-            if (!this.runEnded && !this.roomPaused) fireWave(delay === 260 ? 0.39 : 0.36, 24)
-          })
-          this.feUltTimers.push(tm)
-        }
-      } else {
-        const fireVolley = (scale: number, dmg: number) => {
-          for (let i = -2; i <= 2; i++) {
-            const ang = baseAng + i * 0.19
-            this.spawnPlayerProj(this.heroX + Math.cos(ang) * 18, this.heroY - 32, Math.cos(ang) * 820, Math.sin(ang) * 820, {
-              dmg: Math.round(dmg * this.dmgMult),
-              pierceLeft: 0,
-              homing: false,
-              heavy: false,
-              subAxis: 'frontend',
-              scale,
-              tint: 0x38bdf8,
-              bounceLeft: mainLv >= 2 ? 2 : 0,
-              isMainVolley: true,
-            })
-          }
-        }
-        fireVolley(0.42, 28)
-        this.time.delayedCall(280, () => {
-          if (!this.runEnded && !this.roomPaused) fireVolley(0.35, 22)
-        })
-      }
-    } else if (this.mainAxis === 'backend') {
-      const maxRegular = mainLv >= 3 ? 3 : mainLv >= 2 ? 2 : 1
-      while (this.turrets.filter((t) => !t.isMini).length >= maxRegular) {
-        const oldIdx = this.turrets.findIndex((t) => !t.isMini)
-        if (oldIdx === -1) break
-        const old = this.turrets.splice(oldIdx, 1)[0]
-        old.sprite.destroy()
-        old.shadow.destroy()
-        old.glow.destroy()
-        old.ring?.destroy()
-      }
-      const tx = Phaser.Math.Clamp(this.heroX + aimX * 78, ARENA.minX + 35, ARENA.maxX - 35)
-      const ty = Phaser.Math.Clamp(this.heroY + aimY * 54, ARENA.minY + 35, ARENA.maxY - 25)
-      const shadow = this.add.image(tx, ty - 4, 'fx-shadow').setDepth(10).setScale(0.82, 0.48).setAlpha(0.55)
-      const glow = this.add.image(tx, ty - 34, 'fx-glow').setDepth(19).setBlendMode(Phaser.BlendModes.ADD).setTint(color).setScale(0.75).setAlpha(0.35)
-      const sprite = this.add.image(tx, ty, 'turret-be').setOrigin(0.5, 0.94).setScale(0.31).setDepth(20 + ty * 0.01)
-      const life = mainLv >= 3 ? 13.0 : mainLv >= 2 ? 12.0 : 8.5
-      this.turrets.push({ sprite, shadow, glow, x: tx, y: ty, life, fireCd: 0.25, shotCount: 0 })
-      this.spawnRing(tx, ty - 22, color, 82)
-    } else if (this.mainAxis === 'data') {
-      const gx = Phaser.Math.Clamp(this.heroX + aimX * 210, ARENA.minX + 70, ARENA.maxX - 70)
-      const gy = Phaser.Math.Clamp(this.heroY - 20 + aimY * 155, ARENA.minY + 70, ARENA.maxY - 70)
-      const w = mainLv >= 3 ? 345 : mainLv >= 2 ? 310 : 230
-      const h = mainLv >= 3 ? 240 : mainLv >= 2 ? 215 : 158
-      const life = mainLv >= 3 ? 4.5 : mainLv >= 2 ? 4.2 : 3.5
-      const g = this.add.graphics().setDepth(9)
-      const decal = this.add
-        .image(gx, gy, 'tex-decal-leak')
-        .setDepth(8)
-        .setDisplaySize(w * 1.1, h * 1.12)
-        .setTint(0x166534)
-        .setAlpha(0.78)
-      const vortex = this.add
-        .image(gx, gy, 'fx-vortex-soft')
-        .setDepth(9)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDisplaySize(w * 1.05, h * 1.05)
-        .setTint(0x4ade80)
-        .setAlpha(0.62)
-      this.zones.push({
-        g,
-        decal,
-        vortex,
-        x: gx,
-        y: gy,
-        w,
-        h,
-        kind: 'sinkhole',
-        life,
-        maxLife: life,
-        tickTimer: 0,
-        explodeDmg: mainLv >= 3 ? 95 : undefined,
-        explodeRadius: mainLv >= 3 ? 220 : undefined,
-      })
-      this.spawnRing(gx, gy, color, w * 0.55)
-    } else {
-      // System Main: 방화벽 파쇄파 — active directional piercing siege wave(s) + close-range defense burst
-      const baseAng = Math.atan2(aimY, aimX)
-      const clearRadius = mainLv >= 3 ? 190 : mainLv >= 2 ? 165 : 150
-      this.cameras.main.shake(95, 0.005)
-      this.spawnRing(this.heroX, this.heroY - 28, color, clearRadius * 0.95)
-      this.spawnLightFlash(this.heroX + aimX * 26, this.heroY - 28 + aimY * 26, color, 1.9, 170)
-
-      // Kinetic forward crescent muzzle slash
-      const slash = this.add.graphics().setDepth(34)
-      slash.lineStyle(mainLv >= 3 ? 18 : 14, color, 0.94)
-      slash.beginPath()
-      slash.arc(0, 0, mainLv >= 3 ? 82 : 68, baseAng - 1.0, baseAng + 1.0)
-      slash.strokePath()
-      slash.lineStyle(5, 0xffd166, 0.8)
-      slash.beginPath()
-      slash.arc(0, 0, mainLv >= 3 ? 72 : 58, baseAng - 0.82, baseAng + 0.82)
-      slash.strokePath()
-      slash.setPosition(this.heroX + aimX * 24, this.heroY - 28 + aimY * 24)
-      this.tweens.add({
-        targets: slash,
-        x: slash.x + aimX * 195,
-        y: slash.y + aimY * 195,
-        scaleX: 1.75,
-        scaleY: 1.75,
-        alpha: 0,
-        duration: 280,
-        onComplete: () => slash.destroy(),
-      })
-
-      // Fire piercing Firewall Surge wave(s) along aim direction (always rewarding with 0 enemy orbs!)
-      const waveOffsets = mainLv >= 3 ? [-0.22, 0, 0.22] : mainLv >= 2 ? [-0.14, 0.14] : [0]
-      const waveDmg = Math.round((mainLv >= 3 ? 96 : mainLv >= 2 ? 92 : 98) * this.dmgMult)
-      const waveScale = mainLv >= 3 ? 0.9 : mainLv >= 2 ? 0.86 : 0.82
-      for (const off of waveOffsets) {
-        const ang = baseAng + off
-        this.spawnPlayerProj(
-          this.heroX + Math.cos(ang) * 26,
-          this.heroY - 28 + Math.sin(ang) * 26,
-          Math.cos(ang) * 680,
-          Math.sin(ang) * 680,
-          {
-            dmg: waveDmg,
-            pierceLeft: 6,
-            homing: false,
-            heavy: true,
-            subAxis: 'system',
-            scale: waveScale,
-            tint: 0xf87171,
-            clearsEnemyOrbs: true,
-            reflectsEnemyOrbs: mainLv >= 2,
-            isFirewallWave: true,
-            radius: 44,
-            life: 0.72,
-          }
-        )
-      }
-
-      let cleared = 0
-      for (let i = this.projectiles.length - 1; i >= 0; i--) {
-        const p = this.projectiles[i]
-        if (p.fromEnemy && Math.hypot(p.x - this.heroX, p.y - (this.heroY - 28)) <= clearRadius) {
-          const orbX = p.x
-          const orbY = p.y
-          const orbVx = p.vx
-          const orbVy = p.vy
-          const orbDmg = p.dmg
-          this.removeProjAt(i)
-          cleared += 1
-          // System Main Lv.2+: Reverse proxy reflect cleared enemy orbs as oversized 2.2x homing bolts
-          if (mainLv >= 2) {
-            const target = this.findNearestEnemy(orbX, orbY, 600)
-            const refAng = target
-              ? Math.atan2(target.y - 24 - orbY, target.x - orbX)
-              : Math.atan2(-orbVy, -orbVx)
-            this.spawnPlayerProj(orbX, orbY, Math.cos(refAng) * 800, Math.sin(refAng) * 800, {
-              dmg: Math.max(Math.round(38 * this.dmgMult), Math.round(orbDmg * 2.2)),
-              pierceLeft: 1,
-              homing: true,
-              strongHoming: true,
-              heavy: true,
-              subAxis: 'system',
-              scale: 0.52,
-              tint: 0xf87171,
-              isReflected: true,
-            })
-          }
-        }
-      }
-      let hitCount = 0
-      for (const e of [...this.enemies]) {
-        if (Math.hypot(e.x - this.heroX, e.y - this.heroY) <= clearRadius) {
-          hitCount += 1
-          const dist = Math.hypot(e.x - this.heroX, e.y - this.heroY) || 1
-          this.damageEnemy(e, Math.round((88 + cleared * 14) * this.dmgMult), ((e.x - this.heroX) / dist) * 190, ((e.y - this.heroY) / dist) * 190)
-        }
-      }
-      // System Main Lv.3: +1 shield + 3s orbiting 4-talisman crimson firewall ring
-      if (mainLv >= 3) {
-        if (hitCount > 0 || cleared > 0 || this.enemies.length > 0) this.heroShield = Math.min(3, this.heroShield + 1)
-        this.sysOrbitTimer = 3.0
-        this.sysOrbitTick = 0
-        for (const sp of this.sysOrbitSprites) sp.destroy()
-        this.sysOrbitSprites = []
-        for (let i = 0; i < 4; i++) {
-          const sp = this.add
-            .image(this.heroX, this.heroY - 28, 'proj-talisman')
-            .setScale(0.46)
-            .setTint(0xf87171)
-            .setDepth(33)
-          this.sysOrbitSprites.push(sp)
-        }
-      }
-      this.iFrameTimer = Math.max(this.iFrameTimer, 0.28)
-    }
+    this.combatLoadout.castMainSkill(aimX, aimY)
   }
 
   private castAwakeningBurst(aimX: number, aimY: number): void {
-    playSound('soul')
-    const color = AXIS_META[this.mainAxis].tint
-    this.cameras.main.shake(210, 0.01)
-    this.spawnRing(this.heroX, this.heroY - 26, color, 290)
-    this.spawnLightFlash(this.heroX, this.heroY - 26, color, 3.6, 340)
-
-    if (this.mainAxis === 'system') {
-      // 커널 강제종료: 360px Kernel Nova + 3.5s rotating hex fortress + +2 shield + 0.45s radial barrage
-      this.heroShield = Math.min(4, this.heroShield + 2)
-      this.sysUltTimer = 3.5
-      this.sysUltPulseTick = 0.05
-      this.iFrameTimer = Math.max(this.iFrameTimer, 3.5)
-      this.cameras.main.shake(240, 0.012)
-      this.spawnRing(this.heroX, this.heroY - 26, 0xf87171, 360)
-      for (let i = this.projectiles.length - 1; i >= 0; i--) {
-        const p = this.projectiles[i]
-        if (!p.fromEnemy) continue
-        const ox = p.x
-        const oy = p.y
-        const odmg = p.dmg
-        this.removeProjAt(i)
-        if (Math.hypot(ox - this.heroX, oy - (this.heroY - 26)) <= 380) {
-          const target = this.findNearestEnemy(ox, oy, 640)
-          const ang = target ? Math.atan2(target.y - 24 - oy, target.x - ox) : Math.atan2(oy - this.heroY, ox - this.heroX)
-          this.spawnPlayerProj(ox, oy, Math.cos(ang) * 860, Math.sin(ang) * 860, {
-            dmg: Math.max(Math.round(45 * this.dmgMult), Math.round(odmg * 2.5)),
-            pierceLeft: 2,
-            homing: true,
-            strongHoming: true,
-            heavy: true,
-            subAxis: 'system',
-            scale: 0.52,
-            tint: 0xf87171,
-            isReflected: true,
-          })
-        }
-      }
-      for (const e of [...this.enemies]) {
-        const d = Math.hypot(e.x - this.heroX, e.y - this.heroY)
-        if (d <= 360) {
-          const safeD = d || 1
-          this.damageEnemy(e, Math.round(210 * this.dmgMult), ((e.x - this.heroX) / safeD) * 260, ((e.y - this.heroY) / safeD) * 260)
-        }
-      }
-      return
-    }
-
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      if (this.projectiles[i].fromEnemy) this.removeProjAt(i)
-    }
-
-    if (this.mainAxis === 'frontend') {
-      // 하이퍼 렌더 폭풍: 4 waves x 7 piercing cyan bolts toward aim
-      const baseAng = Math.atan2(aimY, aimX)
-      const fireStorm = () => {
-        this.cameras.main.shake(65, 0.004)
-        this.spawnLightFlash(this.heroX, this.heroY - 28, 0x38bdf8, 1.9, 120)
-        for (let i = -3; i <= 3; i++) {
-          const ang = baseAng + i * 0.11
-          this.spawnPlayerProj(this.heroX + Math.cos(ang) * 18, this.heroY - 30, Math.cos(ang) * 940, Math.sin(ang) * 940, {
-            dmg: Math.round(34 * this.dmgMult),
-            pierceLeft: 2,
-            homing: false,
-            heavy: false,
-            subAxis: 'frontend',
-            scale: 0.48,
-            tint: 0x38bdf8,
-            isMainVolley: true,
-          })
-        }
-      }
-      fireStorm()
-      for (const delay of [180, 360, 540]) {
-        const tm = this.time.delayedCall(delay, () => {
-          if (!this.runEnded && !this.roomPaused) fireStorm()
-        })
-        this.feUltTimers.push(tm)
-      }
-    } else if (this.mainAxis === 'backend') {
-      // 오토스케일 클러스터: drop 4 turrets in a diamond around hero simultaneously (8s life)
-      const offsets = [
-        [115, 0],
-        [-115, 0],
-        [0, 78],
-        [0, -78],
-      ]
-      for (const [ox, oy] of offsets) {
-        const tx = Phaser.Math.Clamp(this.heroX + ox, ARENA.minX + 40, ARENA.maxX - 40)
-        const ty = Phaser.Math.Clamp(this.heroY + oy, ARENA.minY + 40, ARENA.maxY - 30)
-        const shadow = this.add.image(tx, ty - 4, 'fx-shadow').setDepth(10).setScale(0.84, 0.48).setAlpha(0.55)
-        const glow = this.add.image(tx, ty - 34, 'fx-glow').setDepth(19).setBlendMode(Phaser.BlendModes.ADD).setTint(0xf59e0b).setScale(0.82).setAlpha(0.42)
-        const sprite = this.add.image(tx, ty, 'turret-be').setOrigin(0.5, 0.94).setScale(0.32).setDepth(20 + ty * 0.01)
-        this.turrets.push({ sprite, shadow, glow, x: tx, y: ty, life: 8.0, fireCd: 0.15, shotCount: 0 })
-        this.spawnRing(tx, ty - 22, 0xf59e0b, 78)
-      }
-    } else {
-      // 테이블 드롭 대블랙홀: giant 4.5s central vortex pulling the whole arena + huge explosion
-      const gx = Phaser.Math.Clamp(WORLD_W / 2 + aimX * 90, ARENA.minX + 180, ARENA.maxX - 180)
-      const gy = Phaser.Math.Clamp(620 + aimY * 60, ARENA.minY + 140, ARENA.maxY - 120)
-      const g = this.add.graphics().setDepth(9)
-      const decal = this.add
-        .image(gx, gy, 'tex-decal-leak')
-        .setDepth(8)
-        .setDisplaySize(510, 360)
-        .setTint(0x166534)
-        .setAlpha(0.84)
-      const vortex = this.add
-        .image(gx, gy, 'fx-vortex-soft')
-        .setDepth(9)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDisplaySize(490, 355)
-        .setTint(0x4ade80)
-        .setAlpha(0.74)
-      this.zones.push({
-        g,
-        decal,
-        vortex,
-        x: gx,
-        y: gy,
-        w: 460,
-        h: 320,
-        kind: 'sinkhole',
-        life: 4.5,
-        maxLife: 4.5,
-        tickTimer: 0,
-        isUlt: true,
-        explodeDmg: 140,
-        explodeRadius: 280,
-      })
-      this.spawnRing(gx, gy, 0x4ade80, 260)
-    }
+    this.combatLoadout.castUltimate(aimX, aimY)
   }
 
-  private spawnPlayerProj(
-    x: number,
-    y: number,
-    vx: number,
-    vy: number,
-    opts: {
-      dmg: number
-      pierceLeft: number
-      homing: boolean
-      strongHoming?: boolean
-      heavy: boolean
-      subAxis: SoulAxis
-      scale: number
-      tint?: number
-      bounceLeft?: number
-      isMainVolley?: boolean
-      isReflected?: boolean
-      clearsEnemyOrbs?: boolean
-      reflectsEnemyOrbs?: boolean
-      isFirewallWave?: boolean
-      radius?: number
-      life?: number
-      pullRadius?: number
-      isPrimary?: boolean
-    }
-  ): void {
-    const sprite = this.add.image(x, y, 'proj-talisman').setScale(opts.scale).setDepth(30).setRotation(Math.atan2(vy, vx))
-    if (opts.tint) sprite.setTint(opts.tint)
-    const glow = this.add.image(x, y, 'fx-glow').setDepth(29).setBlendMode(Phaser.BlendModes.ADD).setTint(opts.tint ?? 0xffd166).setScale(opts.scale * (opts.isFirewallWave ? 1.25 : 0.9)).setAlpha(opts.isFirewallWave ? 0.45 : 0.32)
-    this.projectiles.push({
-      sprite,
-      glow,
-      x,
-      y,
-      vx,
-      vy,
-      radius: opts.radius ?? (opts.heavy ? 18 : 12),
-      dmg: opts.dmg,
-      life: opts.life ?? 2.1,
-      pierceLeft: opts.pierceLeft,
-      hitIds: new Set(),
-      homing: opts.homing,
-      strongHoming: opts.strongHoming ?? false,
-      heavy: opts.heavy,
-      subAxis: opts.subAxis,
-      fromEnemy: false,
-      bounceLeft: opts.bounceLeft ?? 0,
-      isMainVolley: opts.isMainVolley ?? false,
-      isReflected: opts.isReflected ?? false,
-      clearsEnemyOrbs: opts.clearsEnemyOrbs ?? false,
-      reflectsEnemyOrbs: opts.reflectsEnemyOrbs ?? false,
-      isFirewallWave: opts.isFirewallWave ?? false,
-      waveTrailTick: 0,
-      pullRadius: opts.pullRadius ?? 0,
-      isPrimary: opts.isPrimary ?? false,
-      mirrorBouncesLeft: this.currentRoom >= 10 ? 2 : 0,
-    })
+  private spawnPlayerProj(x: number, y: number, vx: number, vy: number, opts: PlayerProjOptions): void {
+    this.projectileSystem.spawnPlayerProj(x, y, vx, vy, opts)
   }
 
   private spawnEnemyOrb(
@@ -2772,27 +2546,7 @@ export class HellArenaScene extends Phaser.Scene {
     scale = 0.72,
     mirrorBouncesLeft = 0
   ): void {
-    const sprite = this.add
-      .image(x, y, 'fx-enemy-orb')
-      .setScale(scale)
-      .setDepth(this.activeFloor.floor === 5 ? 43 : 31)
-    this.projectiles.push({
-      sprite,
-      x,
-      y,
-      vx,
-      vy,
-      radius: 10 * scale + 3,
-      dmg,
-      life: 4.5,
-      pierceLeft: 0,
-      hitIds: new Set(),
-      homing: false,
-      heavy: false,
-      subAxis: 'system',
-      fromEnemy: true,
-      mirrorBouncesLeft,
-    })
+    this.projectileSystem.spawnEnemyOrb(x, y, vx, vy, dmg, scale, mirrorBouncesLeft)
   }
 
   private updateTurrets(dt: number): void {
@@ -3009,227 +2763,12 @@ export class HellArenaScene extends Phaser.Scene {
     }
   }
 
-  private updateProjectiles(dt: number): void {
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const p = this.projectiles[i]
-      p.life -= dt
-      if (p.homing && !p.fromEnemy && this.enemies.length > 0) {
-        const maxDist = p.strongHoming ? 360 : 220
-        const turnRate = p.strongHoming ? 4.8 : 2.2
-        const target = this.findNearestEnemy(p.x, p.y, maxDist)
-        if (target) {
-          const curAng = Math.atan2(p.vy, p.vx)
-          const wantAng = Math.atan2(target.y - 24 - p.y, target.x - p.x)
-          const spd = Math.hypot(p.vx, p.vy)
-          const diff = Phaser.Math.Angle.Wrap(wantAng - curAng)
-          if (p.strongHoming || Math.abs(diff) <= 0.88) {
-            const nextAng = curAng + Phaser.Math.Clamp(diff, -dt * turnRate, dt * turnRate)
-            p.vx = Math.cos(nextAng) * spd
-            p.vy = Math.sin(nextAng) * spd
-            p.sprite.setRotation(nextAng)
-          }
-        }
-      }
-      p.x += p.vx * dt
-      p.y += p.vy * dt
-      p.sprite.setPosition(p.x, p.y)
-      p.glow?.setPosition(p.x, p.y)
-
-      if (p.life <= 0 || p.x < ARENA.minX - 40 || p.x > ARENA.maxX + 40 || p.y < ARENA.minY - 64 || p.y > ARENA.maxY + 32) {
-        this.removeProjAt(i)
-        continue
-      }
-      if (this.activeFloor.onProjectileStep) {
-        const stepRes = this.activeFloor.onProjectileStep(p, this.host)
-        if (stepRes === 'destroyed') {
-          this.removeProjAt(i)
-          continue
-        }
-        if (stepRes === 'reflected') continue
-      }
-
-      const hitPillar = this.pillars.find(
-        (pil) => pil.blocksProjectiles && Math.abs(p.x - pil.x) < pil.rx && Math.abs(p.y - pil.y) < pil.ry + 20
-      )
-      if (hitPillar) {
-        if (this.activeFloor.onPillarHit?.(p, hitPillar, this.host)) continue
-        this.removeProjAt(i)
-        continue
-      }
-
-      if (p.fromEnemy) {
-        if (Math.hypot(p.x - this.heroX, p.y - (this.heroY - 26)) <= p.radius + 15) {
-          this.damageHero(p.dmg)
-          this.removeProjAt(i)
-        }
-      } else {
-        // System Firewall wave trailing crimson pulse & orb clearing / reflection
-        if (p.isFirewallWave) {
-          p.waveTrailTick = (p.waveTrailTick ?? 0) - dt
-          if (p.waveTrailTick <= 0) {
-            p.waveTrailTick = 0.075
-            this.spawnRing(p.x, p.y, 0xf87171, 48)
-          }
-        }
-        if (p.clearsEnemyOrbs) {
-          for (let oi = this.projectiles.length - 1; oi >= 0; oi--) {
-            if (oi === i) continue
-            const orb = this.projectiles[oi]
-            if (orb.fromEnemy && Math.hypot(orb.x - p.x, orb.y - p.y) <= p.radius + orb.radius + 10) {
-              const ox = orb.x
-              const oy = orb.y
-              const ovx = orb.vx
-              const ovy = orb.vy
-              const odmg = orb.dmg
-              this.spawnRing(ox, oy, 0xf87171, 26)
-              this.removeProjAt(oi)
-              if (oi < i) i -= 1
-              if (p.reflectsEnemyOrbs) {
-                const target = this.findNearestEnemy(ox, oy, 600)
-                const refAng = target
-                  ? Math.atan2(target.y - 24 - oy, target.x - ox)
-                  : Math.atan2(-ovy, -ovx)
-                this.spawnPlayerProj(ox, oy, Math.cos(refAng) * 800, Math.sin(refAng) * 800, {
-                  dmg: Math.max(Math.round(38 * this.dmgMult), Math.round(odmg * 2.2)),
-                  pierceLeft: 1,
-                  homing: true,
-                  strongHoming: true,
-                  heavy: true,
-                  subAxis: 'system',
-                  scale: 0.52,
-                  tint: 0xf87171,
-                  isReflected: true,
-                })
-              }
-            }
-          }
-        }
-        let destroyed = false
-        for (const e of [...this.enemies]) {
-          if (p.hitIds.has(e.id)) continue
-          const ey = e.kind === 'bat' ? e.y : e.y - e.radius * 0.85
-          if (Math.hypot(p.x - e.x, p.y - ey) <= p.radius + e.radius) {
-            p.hitIds.add(e.id)
-            const isCrit = Math.random() < this.critBonus
-            let finalDmg = isCrit ? Math.round(p.dmg * 1.65) : p.dmg
-            if (this.hasShortReadmeCloseTrait && Math.hypot(e.x - this.heroX, e.y - this.heroY) <= 210) {
-              finalDmg = Math.round(finalDmg * 1.25)
-            }
-            const kn = p.heavy ? 120 : 28
-            const spd = Math.hypot(p.vx, p.vy) || 1
-            const levels = this.getAxisLevels()
-            this.damageEnemy(e, finalDmg, (p.vx / spd) * kn, (p.vy / spd) * kn, isCrit, false, false, -p.vx / spd, -p.vy / spd)
-            // Duo FE+DATA: pull nearby enemies slightly toward the impact point
-            if (p.pullRadius && p.pullRadius > 0) {
-              this.spawnRing(e.x, ey, 0x34d399, 68)
-              for (const o of this.enemies) {
-                if (o.id === e.id || isBossKind(o.kind)) continue
-                const d = Math.hypot(o.x - e.x, o.y - e.y)
-                if (d > 8 && d <= p.pullRadius) {
-                  o.x += ((e.x - o.x) / d) * 22
-                  o.y += ((e.y - o.y) / d) * 22
-                }
-              }
-            }
-            // Frontend Main Lv.3: primary shots trigger sky-blue lightning splash on hit
-            if (p.isPrimary && this.mainAxis === 'frontend' && levels.frontend >= 3) {
-              this.spawnRing(e.x, ey, 0x38bdf8, 72)
-              for (const o of [...this.enemies]) {
-                if (o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 75) {
-                  this.damageEnemy(o, Math.max(1, Math.round(finalDmg * 0.35)), 0, 0, false, true)
-                }
-              }
-            }
-            // Frontend Passive Lv.3: crit staggers non-boss enemies
-            if (isCrit && this.cfg.profile.mode !== 'solo' && this.mainAxis !== 'frontend' && levels.frontend >= 3 && !isBossKind(e.kind)) {
-              e.staggerTimer = Math.max(e.staggerTimer, 0.35)
-            }
-            // Frontend Main Lv.3: every 3rd main volley hit triggers cyan critical flash burst
-            if (p.isMainVolley && this.mainAxis === 'frontend' && levels.frontend >= 3) {
-              this.feVolleyHitCount += 1
-              if (this.feVolleyHitCount % 3 === 0) {
-                this.spawnRing(e.x, ey, 0x38bdf8, 95)
-                this.spawnLightFlash(e.x, ey, 0x38bdf8, 1.5, 140)
-                for (const o of [...this.enemies]) {
-                  if (o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 95) {
-                    this.damageEnemy(o, Math.round(32 * this.dmgMult), 0, 0, true, true)
-                  }
-                }
-              }
-            }
-            if (p.subAxis === 'data' || this.hasCorrosionTrait) {
-              const stackAdd = p.isPrimary && this.mainAxis === 'data' ? 2 : 1
-              e.burnTimer = 3.0
-              e.burnStacks = Math.min(4, e.burnStacks + stackAdd)
-              // Data Passive Lv.3: 3-stack corrosion triggers toxic green burst
-              if (
-                this.cfg.profile.mode !== 'solo' &&
-                this.mainAxis !== 'data' &&
-                levels.data >= 3 &&
-                e.burnStacks >= 3
-              ) {
-                e.burnStacks = 1
-                this.spawnRing(e.x, ey, 0x4ade80, 105)
-                for (const o of [...this.enemies]) {
-                  if (o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 105) {
-                    this.damageEnemy(o, Math.round(28 * this.dmgMult), 0, 0, false, true)
-                  }
-                }
-              }
-            }
-            if (p.subAxis === 'frontend' && !p.heavy && !p.isMainVolley) {
-              const other = this.enemies.find((o) => o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 135)
-              if (other) {
-                const arc = this.add.graphics().setDepth(35)
-                arc.lineStyle(2.5, 0x38bdf8, 0.9)
-                arc.lineBetween(e.x, ey, other.x, other.y - 20)
-                this.tweens.add({ targets: arc, alpha: 0, duration: 120, onComplete: () => arc.destroy() })
-                this.damageEnemy(other, Math.round(finalDmg * 0.45), 0, 0)
-              }
-            }
-            if (p.subAxis === 'system') e.staggerTimer = Math.max(e.staggerTimer, 0.08)
-
-            // Frontend Main Lv.2: chain bounce to up to 2 nearby enemies
-            if ((p.bounceLeft ?? 0) > 0) {
-              const next = this.enemies.find(
-                (o) => !p.hitIds.has(o.id) && o.hp > 0 && Math.hypot(o.x - e.x, o.y - e.y) <= 155
-              )
-              if (next) {
-                p.bounceLeft = (p.bounceLeft ?? 0) - 1
-                const nEy = next.kind === 'bat' ? next.y : next.y - next.radius * 0.85
-                const arc = this.add.graphics().setDepth(35)
-                arc.lineStyle(2.5, 0x7dd3fc, 0.9)
-                arc.lineBetween(e.x, ey, next.x, nEy)
-                this.tweens.add({ targets: arc, alpha: 0, duration: 110, onComplete: () => arc.destroy() })
-                const ang = Math.atan2(nEy - ey, next.x - e.x)
-                p.x = e.x
-                p.y = ey
-                p.vx = Math.cos(ang) * spd
-                p.vy = Math.sin(ang) * spd
-                p.sprite.setRotation(ang)
-                continue
-              }
-            }
-
-            if (p.pierceLeft > 0) {
-              p.pierceLeft -= 1
-            } else {
-              this.removeProjAt(i)
-              destroyed = true
-              break
-            }
-          }
-        }
-        if (destroyed) continue
-      }
-    }
+  private updateProjectiles(dt: number, nowSec = 0): void {
+    this.projectileSystem.update(dt, nowSec)
   }
 
   private removeProjAt(idx: number): void {
-    const p = this.projectiles[idx]
-    p.sprite.destroy()
-    p.glow?.destroy()
-    this.projectiles.splice(idx, 1)
+    this.projectileSystem.removeAt(idx)
   }
 
   private restoreEnemyTint(e: EnemyEntity): void {
@@ -3512,6 +3051,9 @@ export class HellArenaScene extends Phaser.Scene {
     if ((e.groggyTimer ?? 0) > 0) {
       dmg = Math.round(dmg * 1.35)
     }
+    if (this.isAct2 && this.act2Tracker.legacyEcho === 'tx_trace') {
+      e.act2MarkTimer = 3.0
+    }
     e.hp -= dmg
     const spec = ENEMY_SPAWN_SPECS[e.kind]
     const knockScale =
@@ -3559,6 +3101,7 @@ export class HellArenaScene extends Phaser.Scene {
     if (e.hp <= 0) {
       this.kills += 1
       playSound('kill')
+      if (this.isAct2) this.act2Tracker.onEnemyKilled()
       if (this.hasHighStarOrbTrait && (e.elite || isBoss)) {
         this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 16)
       }
@@ -3602,6 +3145,13 @@ export class HellArenaScene extends Phaser.Scene {
 
   private damageHero(dmg: number): void {
     if (this.iFrameTimer > 0 || this.runEnded) return
+    if (this.isAct2 && this.dashTimer > 0 && this.act2Tracker.dashGuardAvailable) {
+      this.act2Tracker.dashGuardAvailable = false
+      this.host.spawnFloatingText(this.heroX, this.heroY - 72, '잔상 회피!', '#38bdf8', 700)
+      this.spawnRing(this.heroX, this.heroY - 26, 0x38bdf8, 86)
+      return
+    }
+    const finalHeroDmg = this.isAct2 ? Math.round(dmg * this.act2Tracker.getIncomingDmgMult()) : dmg
     if (this.heroShield > 0) {
       this.heroShield -= 1
       this.iFrameTimer = 0.7
@@ -3644,8 +3194,9 @@ export class HellArenaScene extends Phaser.Scene {
       return
     }
     playSound('hit')
-    this.heroHp = Math.max(0, this.heroHp - dmg)
-    this.iFrameTimer = 0.75
+    this.heroHp = Math.max(0, this.heroHp - finalHeroDmg)
+    if (this.isAct2) this.act2Tracker.onHeroHit()
+    this.iFrameTimer = 0.75 + (this.isAct2 ? this.act2Tracker.getExtraStaggerSec() : 0)
     this.cameras.main.shake(130, 0.006)
     this.hero.setTintFill(0xe63946)
     this.time.delayedCall(90, () => {
@@ -3713,22 +3264,55 @@ export class HellArenaScene extends Phaser.Scene {
     this.tweens.add({ targets: img, alpha: 0, duration: 170, onComplete: () => img.destroy() })
   }
 
+  private evictUnusedArenaTextures(): void {
+    const floorNum = getFloorNumberForRoom(this.currentRoom)
+    const activeTex = this.pendingArenaTex ?? getArenaTextureKeyForRoom(this.currentRoom)
+    const nextTex = this.currentRoom < TOTAL_ROOMS ? getArenaTextureKeyForRoom(this.currentRoom + 1) : null
+    const boundTex = this.arenaBg?.texture?.key ?? null
+    for (const oldKey of getEvictableArenaTextures(
+      Object.keys(ARENA_TEXTURE_URLS),
+      floorNum,
+      activeTex,
+      nextTex,
+      boundTex
+    )) {
+      if (
+        this.textures.exists(oldKey) &&
+        !this.loadingArenaKeys.has(oldKey) &&
+        oldKey !== this.arenaBg?.texture?.key
+      ) {
+        this.textures.remove(oldKey)
+      }
+    }
+  }
+
   private ensureArenaTexture(texKey: string, applyWhenReady: boolean): void {
     if (this.textures.exists(texKey)) {
-      if (applyWhenReady) {
+      if (applyWhenReady && this.arenaBg?.active) {
         this.arenaBg.setTexture(texKey).setDisplaySize(WORLD_W, WORLD_H)
+        this.evictUnusedArenaTextures()
       }
       return
     }
     const url = ARENA_TEXTURE_URLS[texKey]
     if (!url || this.loadingArenaKeys.has(texKey)) return
     this.loadingArenaKeys.add(texKey)
-    this.load.once(`filecomplete-image-${texKey}`, () => {
+    const onComplete = () => {
       this.loadingArenaKeys.delete(texKey)
+      this.load.off(Phaser.Loader.Events.FILE_LOAD_ERROR, onError)
       if (this.arenaBg?.active && this.pendingArenaTex === texKey) {
         this.arenaBg.setTexture(texKey).setDisplaySize(WORLD_W, WORLD_H)
+        this.evictUnusedArenaTextures()
       }
-    })
+    }
+    const onError = (file: Phaser.Loader.File) => {
+      if (file?.key !== texKey) return
+      this.loadingArenaKeys.delete(texKey)
+      this.load.off(`filecomplete-image-${texKey}`, onComplete)
+      this.load.off(Phaser.Loader.Events.FILE_LOAD_ERROR, onError)
+    }
+    this.load.once(`filecomplete-image-${texKey}`, onComplete)
+    this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, onError)
     this.load.image(texKey, url)
     if (!this.load.isLoading()) {
       this.load.start()
@@ -3855,16 +3439,35 @@ export class HellArenaScene extends Phaser.Scene {
   private finishRun(cleared: boolean): void {
     this.runEnded = true
     playSound(cleared ? 'clear' : 'death')
+    const act: 1 | 2 = this.isAct2 ? 2 : 1
+    const echoMeta = LEGACY_ECHO_META[this.act2Tracker.legacyEcho]
+    const coreMeta = this.act2Tracker.mutationCore ? MUTATION_CORE_META[this.act2Tracker.mutationCore] : null
     const verdict = {
       ...this.tracker.buildVerdict({
         cleared,
         reachedRoom: this.currentRoom,
-        totalRooms: TOTAL_ROOMS,
+        totalRooms: act === 1 ? ACT1_FINAL_ROOM : TOTAL_ROOMS,
         durationSec: (this.time.now - this.runStartMs) / 1000,
         kills: this.kills,
         initialMain: this.initialMain,
       }),
+      act,
       karmaHardMode: Boolean(this.cfg.karmaHardMode),
+      ...(act === 2
+        ? {
+            title: cleared ? '7층 배수구 돌파자' : '삭제된 심연의 탐사자',
+            comment: cleared
+              ? '가비지 집행관의 영구삭제 용광로를 깨뜨렸다. "나도 버려진 쪽이 됐네. …기분이, 이런 거였구나."'
+              : '휴지통 지옥의 배수구 앞에서 잠시 숨을 고른다. F 제로데이 패링으로 압축탄을 되돌려 보라.',
+            act2Summary: {
+              echoName: echoMeta.name,
+              coreName: coreMeta?.name ?? null,
+              coreLevel: this.act2Tracker.coreLevel,
+              parryCount: this.act2Tracker.parryCount,
+              patchNames: this.act2Tracker.patches.map((id) => FORBIDDEN_PATCH_META[id].name),
+            },
+          }
+        : {}),
     }
     this.bus.emit('runEnd', verdict)
   }
@@ -3973,13 +3576,7 @@ export class HellArenaScene extends Phaser.Scene {
   }
 
   private clearEnemyProjectiles(): void {
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      if (this.projectiles[i].fromEnemy) {
-        const p = this.projectiles[i]
-        this.spawnRing(p.x, p.y, 0xfde047, 22)
-        this.removeProjAt(i)
-      }
-    }
+    this.projectileSystem.clearEnemyProjectiles(true)
   }
 
   private emitHud(): void {
@@ -3991,12 +3588,16 @@ export class HellArenaScene extends Phaser.Scene {
     const bossName = bossMeta?.name ?? null
     const bossInvulnerable = bossMeta?.invulnerable ?? false
     const bossStatus = bossMeta?.status ?? null
+    const activeCoreMeta = this.act2Tracker.mutationCore ? MUTATION_CORE_META[this.act2Tracker.mutationCore] : null
+    const activeEchoMeta = LEGACY_ECHO_META[this.act2Tracker.legacyEcho]
+    const soulCdDenom = this.isAct2 ? this.act2Tracker.getCoreCdSec() : this.soulCdMax * this.soulCdMult
     this.bus.emit('hud', {
+      act: this.isAct2 ? 2 : 1,
       hp: Math.round(this.heroHp),
       maxHp: this.heroMaxHp,
       shield: this.heroShield,
       room: this.currentRoom,
-      totalRooms: TOTAL_ROOMS,
+      totalRooms: this.isAct2 ? TOTAL_ROOMS : ACT1_FINAL_ROOM,
       roomLabel,
       enemiesLeft: activeHostiles + this.pendingPortalCount + queuedCount,
       bossName,
@@ -4005,8 +3606,8 @@ export class HellArenaScene extends Phaser.Scene {
       bossMaxHp: boss ? boss.maxHp : 0,
       bossInvulnerable,
       bossStatus,
-      soulCdPct: Math.max(0, Math.min(1, 1 - this.soulCd / (this.soulCdMax * this.soulCdMult))),
-      dashCdPct: Math.max(0, Math.min(1, 1 - this.dashCd / (1.0 * this.dashCdMult))),
+      soulCdPct: Math.max(0, Math.min(1, 1 - this.soulCd / Math.max(0.1, soulCdDenom))),
+      dashCdPct: Math.max(0, Math.min(1, 1 - this.dashCd / (1.0 * this.dashCdMult + (this.isAct2 ? this.act2Tracker.getDashCdBonusSec() : 0)))),
       awakeningPct: Math.round(this.awakening),
       mainAxis: this.mainAxis,
       subAxis: this.subAxis,
@@ -4042,6 +3643,25 @@ export class HellArenaScene extends Phaser.Scene {
             dashed: this.tutorialState.dashed,
             isSolo: this.tutorialState.isSolo,
             complete: isTutorialComplete(this.tutorialState),
+          }
+        : null,
+      act2: this.isAct2
+        ? {
+            echoName: activeEchoMeta.name,
+            echoHex: activeEchoMeta.hex,
+            coreName: activeCoreMeta?.name ?? null,
+            coreLevel: this.act2Tracker.coreLevel,
+            coreHex: activeCoreMeta?.hex ?? '#38BDF8',
+            parryCdPct: Math.max(0, Math.min(1, 1 - this.activeParryCooldown / ACT2_BASE_PARRY_CD)),
+            parryReady: this.activeParryCooldown <= 0,
+            parryCount: this.act2Tracker.parryCount,
+            overclockStacks: this.act2Tracker.overclockStacks,
+            anchorPlaced: Boolean(this.txAnchor),
+            patches: this.act2Tracker.patches.map((id) => ({
+              id,
+              name: FORBIDDEN_PATCH_META[id].name,
+              hex: FORBIDDEN_PATCH_META[id].hex,
+            })),
           }
         : null,
     })

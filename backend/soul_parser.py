@@ -1,7 +1,9 @@
 import asyncio
+import json
 import math
 import os
 import re
+import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,8 +15,75 @@ import httpx
 from backend.models import AxisBreakdown, RepoSoulProfile, RepoTrait, SoulAxis
 
 _CACHE_TTL_SEC = 15 * 60
-_CACHE_MAX = 64
+_DISK_CACHE_TTL_SEC = 6 * 60 * 60
+_CACHE_MAX = 128
 _SOUL_CACHE: dict[str, tuple[float, RepoSoulProfile]] = {}
+_INFLIGHT: dict[str, asyncio.Task[RepoSoulProfile]] = {}
+_CACHE_DB_PATH = Path(__file__).resolve().parent / "data" / "cache.db"
+
+
+def _init_disk_cache(db_path: Optional[Path] = None) -> sqlite3.Connection:
+    path = db_path or _CACHE_DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=5.0)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS soul_profile_cache (
+            cache_key TEXT PRIMARY KEY,
+            payload TEXT NOT NULL,
+            fetched_at REAL NOT NULL
+        )
+        """
+    )
+    return conn
+
+
+def _read_disk_cache(cache_key: str, *, allow_stale: bool = False) -> Optional[RepoSoulProfile]:
+    try:
+        conn = _init_disk_cache()
+        try:
+            row = conn.execute(
+                "SELECT payload, fetched_at FROM soul_profile_cache WHERE cache_key = ?",
+                (cache_key,),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return None
+        payload, fetched_at = row
+        if not allow_stale and (time.time() - float(fetched_at)) >= _DISK_CACHE_TTL_SEC:
+            return None
+        return RepoSoulProfile.model_validate(json.loads(payload))
+    except Exception:
+        return None
+
+
+def _write_disk_cache(cache_key: str, profile: RepoSoulProfile, fetched_at: Optional[float] = None) -> None:
+    try:
+        ts = time.time() if fetched_at is None else float(fetched_at)
+        conn = _init_disk_cache()
+        try:
+            conn.execute(
+                """
+                INSERT INTO soul_profile_cache (cache_key, payload, fetched_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET
+                    payload = excluded.payload,
+                    fetched_at = excluded.fetched_at
+                """,
+                (cache_key, json.dumps(profile.model_dump(), ensure_ascii=False), ts),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
+def clear_soul_cache() -> None:
+    _SOUL_CACHE.clear()
+    _INFLIGHT.clear()
 
 _BIGTECH_OWNERS = {
     "facebook",
@@ -377,18 +446,7 @@ def _build_summon_summary(
     return base
 
 
-async def summon_repo_soul(github_url: Optional[str]) -> RepoSoulProfile:
-    raw = (github_url or "").strip()
-    if not raw:
-        return build_solo_profile()
-
-    owner, repo = parse_github_url(raw)
-    cache_key = f"{owner.lower()}/{repo.lower()}"
-    now = time.monotonic()
-    cached = _SOUL_CACHE.get(cache_key)
-    if cached and (now - cached[0]) < _CACHE_TTL_SEC:
-        return cached[1]
-
+async def _fetch_repo_soul_from_github(owner: str, repo: str, cache_key: str) -> RepoSoulProfile:
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "anti-hero-game-v3"}
     token = _load_github_token()
     if token:
@@ -399,9 +457,19 @@ async def summon_repo_soul(github_url: Optional[str]) -> RepoSoulProfile:
         meta_resp = await client.get(base)
         if meta_resp.status_code == 404:
             raise LookupError("비공개 금고는 저승 명부에서 안 보여. Public 주소를 넣거나 나 혼자 가자.")
-        if meta_resp.status_code == 403 and meta_resp.headers.get("x-ratelimit-remaining") == "0":
-            raise RuntimeError("GitHub 조회 한도에 잠시 걸렸어. 1분 뒤 다시 시도하거나 단독 모드로 출발해줘.")
+        if meta_resp.status_code == 429 or (
+            meta_resp.status_code == 403 and meta_resp.headers.get("x-ratelimit-remaining") == "0"
+        ):
+            stale = _read_disk_cache(cache_key, allow_stale=True)
+            if stale is not None:
+                _SOUL_CACHE[cache_key] = (time.monotonic(), stale)
+                return stale
+            raise RuntimeError("GitHub 조회 한도에 잠시 걸렸어. 1분 뒤 다시 시도하거나 아래 4직군으로 바로 출발해줘.")
         if meta_resp.status_code >= 400:
+            stale = _read_disk_cache(cache_key, allow_stale=True)
+            if stale is not None:
+                _SOUL_CACHE[cache_key] = (time.monotonic(), stale)
+                return stale
             raise RuntimeError(f"GitHub 명부 조회 실패 (HTTP {meta_resp.status_code})")
 
         meta = meta_resp.json()
@@ -496,5 +564,40 @@ async def summon_repo_soul(github_url: Optional[str]) -> RepoSoulProfile:
 
     if len(_SOUL_CACHE) >= _CACHE_MAX:
         _SOUL_CACHE.pop(next(iter(_SOUL_CACHE)), None)
-    _SOUL_CACHE[cache_key] = (now, profile)
+    _SOUL_CACHE[cache_key] = (time.monotonic(), profile)
+    _write_disk_cache(cache_key, profile)
     return profile
+
+
+async def summon_repo_soul(github_url: Optional[str]) -> RepoSoulProfile:
+    raw = (github_url or "").strip()
+    if not raw:
+        return build_solo_profile()
+
+    owner, repo = parse_github_url(raw)
+    cache_key = f"{owner.lower()}/{repo.lower()}"
+    now = time.monotonic()
+
+    # L1 in-memory cache
+    cached = _SOUL_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _CACHE_TTL_SEC:
+        return cached[1]
+
+    # L2 persistent SQLite cache (6h TTL)
+    disk_cached = _read_disk_cache(cache_key, allow_stale=False)
+    if disk_cached is not None:
+        _SOUL_CACHE[cache_key] = (now, disk_cached)
+        return disk_cached
+
+    # Singleflight: collapse concurrent identical repo lookups
+    existing_task = _INFLIGHT.get(cache_key)
+    if existing_task is not None:
+        return await existing_task
+
+    task = asyncio.create_task(_fetch_repo_soul_from_github(owner, repo, cache_key))
+    _INFLIGHT[cache_key] = task
+    try:
+        return await task
+    finally:
+        if _INFLIGHT.get(cache_key) is task:
+            _INFLIGHT.pop(cache_key, None)

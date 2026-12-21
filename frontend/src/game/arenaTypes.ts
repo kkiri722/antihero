@@ -10,6 +10,7 @@ import type {
   ParrotPhase,
   ScarecrowPhase,
   TentaclePhase,
+  TmpGhostPhase,
   WispPhase,
 } from './enemyBehavior.ts'
 import type { AnyEnemyKind, SpawnableEnemyKind } from './enemyRegistry.ts'
@@ -56,6 +57,11 @@ export interface EnemyEntity {
   echoPhase?: EchoPhase
   cheonnyeoPhase?: CheonnyeoPhase
   geumgangPhase?: GeumgangPhase
+  tmpGhostPhase?: TmpGhostPhase
+  tmpGhostTargetX?: number
+  tmpGhostTargetY?: number
+  act2MarkTimer?: number
+  armorBrokenTimer?: number
   linkedBrazierIndex?: number
   isRage?: boolean
   orbitDir: 1 | -1
@@ -102,6 +108,10 @@ export interface ProjEntity {
   pullRadius?: number
   isPrimary?: boolean
   mirrorBouncesLeft?: number
+  isParryTarget?: boolean
+  isReflectedWaste?: boolean
+  spinRate?: number
+  bouncesLeft?: number
 }
 
 export interface PillarEntity {
@@ -252,4 +262,23 @@ export interface ArenaHost {
   }): void
   spawnShockwaveRing(x: number, y: number, maxRadius: number, speed: number, dmg: number, tint: number): void
   clearEnemyProjectiles(): void
+  spawnSpecialEnemyProj?(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    opts: {
+      texture: string
+      dmg: number
+      scale: number
+      radius: number
+      life?: number
+      isParryTarget?: boolean
+      spinRate?: number
+      bouncesLeft?: number
+      tint?: number
+    }
+  ): ProjEntity
+  getAct2TelegraphDuration?(baseSec: number): number
+  readonly hasTxTraceEcho?: boolean
 }

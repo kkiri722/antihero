@@ -10,17 +10,17 @@ import {
   shouldShowTutorial,
 } from '../src/game/tutorialState.ts'
 
-test('isDevToolsEnabled allows dev builds and ?dev=1 only', () => {
+test('isDevToolsEnabled allows dev builds and matching secret key only in prod', () => {
   assert.equal(isDevToolsEnabled('', true), true)
   assert.equal(isDevToolsEnabled('?foo=bar', true), true)
-  assert.equal(isDevToolsEnabled('?dev=1', false), true)
-  assert.equal(isDevToolsEnabled('?foo=1&dev=1', false), true)
+  assert.equal(isDevToolsEnabled('?dev=1', false), false)
+  assert.equal(isDevToolsEnabled('?dev=1', false, 'my-secret'), false)
+  assert.equal(isDevToolsEnabled('?dev=my-secret', false, 'my-secret'), true)
   assert.equal(isDevToolsEnabled('', false), false)
-  assert.equal(isDevToolsEnabled('?dev=0', false), false)
-  assert.equal(isDevToolsEnabled('?foo=bar', false), false)
+  assert.equal(isDevToolsEnabled('?foo=bar', false, 'my-secret'), false)
 })
 
-test('getArenaTextureKeyForRoom maps all 17 rooms to exact floor arena keys', () => {
+test('getArenaTextureKeyForRoom maps all 19 rooms to exact floor arena keys', () => {
   assert.equal(getArenaTextureKeyForRoom(1), 'arena-f1')
   assert.equal(getArenaTextureKeyForRoom(4), 'arena-f2')
   assert.equal(getArenaTextureKeyForRoom(7), 'arena-f3')
@@ -31,17 +31,27 @@ test('getArenaTextureKeyForRoom maps all 17 rooms to exact floor arena keys', ()
   assert.equal(getArenaTextureKeyForRoom(15), 'arena-f5-r3')
   assert.equal(getArenaTextureKeyForRoom(16), 'arena-f6')
   assert.equal(getArenaTextureKeyForRoom(17), 'arena-f6')
+  assert.equal(getArenaTextureKeyForRoom(18), 'arena-f7-r1')
+  assert.equal(getArenaTextureKeyForRoom(19), 'arena-f7-r2')
 })
 
-test('getEvictableArenaTextures evicts only older floors while keeping active and prefetch keys', () => {
+test('getEvictableArenaTextures evicts other floors while keeping active, prefetch, and currently bound keys', () => {
   const loaded = ['arena-f1', 'arena-f2', 'arena-f3', 'arena-f4-r1', 'arena-f4-r2']
   assert.deepEqual(getEvictableArenaTextures(loaded, 4, 'arena-f4-r1', 'arena-f4-r2'), [
     'arena-f1',
     'arena-f2',
     'arena-f3',
   ])
-  assert.deepEqual(getEvictableArenaTextures(['arena-f1', 'arena-f2', 'arena-f3'], 2, 'arena-f2', 'arena-f1'), [])
-  assert.deepEqual(getEvictableArenaTextures(['arena-f1', 'arena-f2'], 2, 'arena-f2', 'arena-f1'), [])
+  // Jumping directly from Floor 1 to Floor 5 must NEVER evict currently bound arena-f1
+  assert.deepEqual(
+    getEvictableArenaTextures(['arena-f1', 'arena-f2', 'arena-f5-r1'], 5, 'arena-f5-r1', 'arena-f5-r2', 'arena-f1'),
+    ['arena-f2']
+  )
+  // Backward jump evicts unused higher floors too while preserving bound texture
+  assert.deepEqual(
+    getEvictableArenaTextures(['arena-f1', 'arena-f2', 'arena-f3'], 2, 'arena-f2', 'arena-f1', 'arena-f3'),
+    []
+  )
 })
 
 test('tutorialState tracks normal 4-step, solo 3-step, hold duration, and Room 2 auto-hide', () => {

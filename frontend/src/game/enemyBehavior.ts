@@ -9,6 +9,7 @@ export type JailerPhase = 'march' | 'windup' | 'slam' | 'recover'
 export type EchoPhase = 'stalk' | 'windup' | 'lunge' | 'recover'
 export type CheonnyeoPhase = 'hover' | 'telegraph' | 'recover'
 export type GeumgangPhase = 'march' | 'windup' | 'slam' | 'recover'
+export type TmpGhostPhase = 'hover' | 'vanish' | 'telegraph' | 'recover'
 
 export const ENEMY_ROLES = {
   todo: {
@@ -184,6 +185,37 @@ export const ENEMY_ROLES = {
     slamTriggerDist: 215,
     windupSec: 0.85,
     recoverSec: 1.15,
+  },
+  slime: {
+    maxHp: 165,
+    eliteMaxHp: 280,
+    speed: 78,
+    eliteSpeed: 90,
+    dmg: 12,
+    eliteDmg: 16,
+    radius: 24,
+    eliteRadius: 30,
+    knockbackScale: 0.48,
+    eliteKnockbackScale: 0.3,
+  },
+  slimeMini: {
+    maxHp: 52,
+    speed: 118,
+    dmg: 8,
+    radius: 15,
+    knockbackScale: 0.9,
+  },
+  tmpghost: {
+    maxHp: 125,
+    speed: 135,
+    dmg: 13,
+    radius: 20,
+    knockbackScale: 0.72,
+    blinkCooldownMin: 2.8,
+    blinkCooldownRand: 1.1,
+    vanishSec: 0.5,
+    telegraphSec: 0.85,
+    orbSpeed: 315,
   },
 } as const
 

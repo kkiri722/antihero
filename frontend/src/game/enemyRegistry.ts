@@ -5,6 +5,7 @@ import { FLOOR3_ROOMS } from './floor3Layout.ts'
 import { FLOOR4_ROOMS } from './floor4Layout.ts'
 import { FLOOR5_ROOMS } from './floor5Layout.ts'
 import { FLOOR6_ROOMS } from './floor6Layout.ts'
+import { FLOOR7_ROOMS } from './floor7Layout.ts'
 
 export type AnyEnemyKind =
   | 'todo'
@@ -31,6 +32,10 @@ export type AnyEnemyKind =
   | 'geumgang'
   | 'brazierCore'
   | 'boss-f6'
+  | 'slime'
+  | 'slimeMini'
+  | 'tmpghost'
+  | 'boss-f7'
 
 export type SpawnableEnemyKind =
   | 'todo'
@@ -48,6 +53,9 @@ export type SpawnableEnemyKind =
   | 'echo'
   | 'cheonnyeo'
   | 'geumgang'
+  | 'slime'
+  | 'slimeMini'
+  | 'tmpghost'
 
 export interface EnemySpawnSpec {
   readonly texture: string
@@ -74,7 +82,7 @@ export interface EnemySpawnSpec {
   readonly knockbackScale: number
   readonly eliteKnockbackScale?: number
   readonly initialAttackTimer: readonly [number, number]
-  readonly floor: 1 | 2 | 3 | 4 | 5 | 6
+  readonly floor: FloorNumber
 }
 
 export const ALL_FLOOR_ROOMS = [
@@ -84,10 +92,13 @@ export const ALL_FLOOR_ROOMS = [
   ...FLOOR4_ROOMS,
   ...FLOOR5_ROOMS,
   ...FLOOR6_ROOMS,
+  ...FLOOR7_ROOMS,
 ] as const
 export const TOTAL_ROOMS = ALL_FLOOR_ROOMS.length
+export const ACT1_FINAL_ROOM = 17
+export const ACT2_FIRST_ROOM = 18
 
-export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6
+export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7
 
 const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start: number; readonly end: number }[] = [
   { floor: 1, start: 1, end: 3 },
@@ -96,6 +107,7 @@ const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start:
   { floor: 4, start: 10, end: 12 },
   { floor: 5, start: 13, end: 15 },
   { floor: 6, start: 16, end: 17 },
+  { floor: 7, start: 18, end: 19 },
 ]
 
 export function isBossKind(kind: AnyEnemyKind): boolean {
@@ -105,7 +117,8 @@ export function isBossKind(kind: AnyEnemyKind): boolean {
     kind === 'boss-f3' ||
     kind === 'boss-f4' ||
     kind === 'boss-f5' ||
-    kind === 'boss-f6'
+    kind === 'boss-f6' ||
+    kind === 'boss-f7'
   )
 }
 
@@ -114,7 +127,7 @@ export function getFloorNumberForRoom(roomNum: number): FloorNumber {
   for (const r of FLOOR_ROOM_RANGES) {
     if (clamped >= r.start && clamped <= r.end) return r.floor
   }
-  return 6
+  return 7
 }
 
 export function getRoomIndexInFloor(roomNum: number): number {
@@ -626,5 +639,87 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     knockbackScale: 0.08,
     initialAttackTimer: [1.65, 0],
     floor: 6,
+  },
+
+  // Floor 7 (Act 2 Floor 1 — Trash Bin Hell)
+  slime: {
+    texture: 'mob-slime-f7',
+    scale: 0.34,
+    eliteScale: 0.42,
+    originY: 0.9,
+    isFloating: false,
+    maxHp: ENEMY_ROLES.slime.maxHp,
+    eliteMaxHp: ENEMY_ROLES.slime.eliteMaxHp,
+    radius: ENEMY_ROLES.slime.radius,
+    eliteRadius: ENEMY_ROLES.slime.eliteRadius,
+    speed: ENEMY_ROLES.slime.speed,
+    eliteSpeed: ENEMY_ROLES.slime.eliteSpeed,
+    dmg: ENEMY_ROLES.slime.dmg,
+    eliteDmg: ENEMY_ROLES.slime.eliteDmg,
+    shadowScale: 0.85,
+    eliteShadowScale: 1.05,
+    eyeColor: 0x93c5fd,
+    eyeOffsetY: 32,
+    eyeScale: 0.42,
+    eyeAlpha: 0.45,
+    eliteGoldTint: true,
+    knockbackScale: ENEMY_ROLES.slime.knockbackScale,
+    eliteKnockbackScale: ENEMY_ROLES.slime.eliteKnockbackScale,
+    initialAttackTimer: [99, 0],
+    floor: 7,
+  },
+  slimeMini: {
+    texture: 'mob-slime-f7',
+    scale: 0.21,
+    originY: 0.9,
+    isFloating: false,
+    maxHp: ENEMY_ROLES.slimeMini.maxHp,
+    radius: ENEMY_ROLES.slimeMini.radius,
+    speed: ENEMY_ROLES.slimeMini.speed,
+    dmg: ENEMY_ROLES.slimeMini.dmg,
+    shadowScale: 0.5,
+    eyeColor: 0x93c5fd,
+    eyeOffsetY: 18,
+    eyeScale: 0.28,
+    eyeAlpha: 0.4,
+    knockbackScale: ENEMY_ROLES.slimeMini.knockbackScale,
+    initialAttackTimer: [99, 0],
+    floor: 7,
+  },
+  tmpghost: {
+    texture: 'mob-tmpghost-f7',
+    scale: 0.34,
+    originY: 0.5,
+    isFloating: true,
+    maxHp: ENEMY_ROLES.tmpghost.maxHp,
+    radius: ENEMY_ROLES.tmpghost.radius,
+    speed: ENEMY_ROLES.tmpghost.speed,
+    dmg: ENEMY_ROLES.tmpghost.dmg,
+    shadowScale: 0.52,
+    eyeColor: 0x38bdf8,
+    eyeOffsetY: 8,
+    eyeScale: 0.4,
+    eyeAlpha: 0.55,
+    knockbackScale: ENEMY_ROLES.tmpghost.knockbackScale,
+    initialAttackTimer: [1.8, 0.9],
+    floor: 7,
+  },
+  'boss-f7': {
+    texture: 'boss-f7',
+    scale: 0.54,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: 4800,
+    radius: 64,
+    speed: 96,
+    dmg: 18,
+    shadowScale: 2.15,
+    eyeColor: 0xffa726,
+    eyeOffsetY: 108,
+    eyeScale: 0.95,
+    eyeAlpha: 0.65,
+    knockbackScale: 0.14,
+    initialAttackTimer: [1.7, 0],
+    floor: 7,
   },
 }

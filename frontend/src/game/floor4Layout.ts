@@ -125,12 +125,14 @@ export const FLOOR4_ROOMS: readonly Floor4RoomSpec[] = [
     label: '4층 거울지옥 · 3/3 투영판관 보스',
     shape: 'circle',
     arenaTex: 'arena-f4-r3',
-    pillars: [
-      { x: 740, y: 460, orbiting: true },
-      { x: 1308, y: 460, orbiting: true },
-      { x: 740, y: 780, orbiting: true },
-      { x: 1308, y: 780, orbiting: true },
-    ],
+    pillars: Array.from({ length: 6 }, (_, i) => {
+      const ang = (Math.PI * 2 * i) / 6
+      return {
+        x: Math.round(FLOOR4_CENTER.x + Math.cos(ang) * 370),
+        y: Math.round(FLOOR4_CENTER.y + Math.sin(ang) * 240),
+        orbiting: true,
+      }
+    }),
     slowZones: [],
     mirrorWalls: [],
     initialSpawns: [{ kind: 'boss-f4', x: BOSS_SPAWN.x, y: BOSS_SPAWN.y, elite: true }],

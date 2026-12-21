@@ -1,10 +1,19 @@
+import type { Act2ChoiceCard } from './Act2LoadoutTracker'
+import type { FloorNumber } from './enemyRegistry'
 import type { BrandChoice, HudSnapshot, RunVerdict } from './types'
+
+export interface Act2ChoiceModalPayload {
+  title: string
+  subtitle: string
+  choices: Act2ChoiceCard[]
+}
 
 type EventMap = {
   hud: HudSnapshot
   brandChoices: BrandChoice[]
+  act2Choices: Act2ChoiceModalPayload
   runEnd: RunVerdict
-  floorTransition: { floor: 1 | 2 | 3 | 4 | 5 | 6 }
+  floorTransition: { floor: FloorNumber }
 }
 
 type Listener<T> = (payload: T) => void

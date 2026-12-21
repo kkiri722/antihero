@@ -13,7 +13,7 @@ import {
   type AnyEnemyKind,
 } from '../src/game/enemyRegistry.ts'
 
-test('ENEMY_SPAWN_SPECS defines all 24 enemy kinds with valid stats and ENEMY_ROLES parity', () => {
+test('ENEMY_SPAWN_SPECS defines all 28 enemy kinds with valid stats and ENEMY_ROLES parity', () => {
   const expectedKinds: AnyEnemyKind[] = [
     'todo',
     'bat',
@@ -39,6 +39,10 @@ test('ENEMY_SPAWN_SPECS defines all 24 enemy kinds with valid stats and ENEMY_RO
     'geumgang',
     'brazierCore',
     'boss-f6',
+    'slime',
+    'slimeMini',
+    'tmpghost',
+    'boss-f7',
   ]
   assert.deepEqual(Object.keys(ENEMY_SPAWN_SPECS).sort(), expectedKinds.sort())
 
@@ -49,7 +53,7 @@ test('ENEMY_SPAWN_SPECS defines all 24 enemy kinds with valid stats and ENEMY_RO
     assert.ok(spec.radius > 0, `${kind} radius must be > 0`)
     assert.ok(spec.scale > 0, `${kind} scale must be > 0`)
     assert.ok(spec.dmg >= 0, `${kind} dmg must be >= 0`)
-    assert.ok(spec.floor >= 1 && spec.floor <= 6, `${kind} floor out of range`)
+    assert.ok(spec.floor >= 1 && spec.floor <= 7, `${kind} floor out of range`)
   }
 
   // Boss HP ladder matches balance pass + oversized King Yeomra finale
@@ -80,25 +84,26 @@ test('ENEMY_SPAWN_SPECS defines all 24 enemy kinds with valid stats and ENEMY_RO
   assert.equal(isBossKind('todo'), false)
 })
 
-test('Floor helpers map 17 rooms cleanly and all room spawns reference valid specs', () => {
-  assert.equal(TOTAL_ROOMS, 17)
-  assert.equal(ALL_FLOOR_ROOMS.length, 17)
+test('Floor helpers map 19 rooms cleanly and all room spawns reference valid specs', () => {
+  assert.equal(TOTAL_ROOMS, 19)
+  assert.equal(ALL_FLOOR_ROOMS.length, 19)
+  assert.equal(isBossKind('boss-f7'), true)
 
   assert.deepEqual(
-    Array.from({ length: 17 }, (_, i) => getFloorNumberForRoom(i + 1)),
-    [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6]
+    Array.from({ length: 19 }, (_, i) => getFloorNumberForRoom(i + 1)),
+    [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 7, 7]
   )
   assert.deepEqual(
-    Array.from({ length: 17 }, (_, i) => getRoomIndexInFloor(i + 1)),
-    [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1]
+    Array.from({ length: 19 }, (_, i) => getRoomIndexInFloor(i + 1)),
+    [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 0, 1]
   )
   assert.deepEqual(
-    Array.from({ length: 17 }, (_, i) => i + 1).filter((r) => isBossRoomNumber(r)),
-    [3, 6, 9, 12, 15, 17]
+    Array.from({ length: 19 }, (_, i) => i + 1).filter((r) => isBossRoomNumber(r)),
+    [3, 6, 9, 12, 15, 17, 19]
   )
   assert.deepEqual(
-    Array.from({ length: 17 }, (_, i) => i + 1).filter((r) => isFloorEntryRoom(r)),
-    [1, 4, 7, 10, 13, 16]
+    Array.from({ length: 19 }, (_, i) => i + 1).filter((r) => isFloorEntryRoom(r)),
+    [1, 4, 7, 10, 13, 16, 18]
   )
 
   for (const room of ALL_FLOOR_ROOMS) {

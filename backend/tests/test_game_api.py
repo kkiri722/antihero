@@ -3,9 +3,10 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.main import app
+from backend import soul_parser
+from backend.main import app, reset_rate_limiter
 from backend.models import AxisBreakdown, RepoSoulProfile
-from backend.soul_parser import classify_axes, parse_github_url, summon_repo_soul
+from backend.soul_parser import classify_axes, clear_soul_cache, parse_github_url, summon_repo_soul
 
 
 def test_health_get_and_head():
@@ -58,9 +59,56 @@ def test_classify_axes_fullstack_and_blank():
 
 
 def test_summon_solo_endpoint():
+    reset_rate_limiter()
     profile = asyncio.run(summon_repo_soul(""))
     assert profile.mode == "solo"
     client = TestClient(app)
     resp = client.post("/api/soul/summon", json={"github_url": ""})
     assert resp.status_code == 200
     assert resp.json()["mode"] == "solo"
+
+
+def test_sqlite_cache_hit_and_rate_limiter(tmp_path, monkeypatch):
+    reset_rate_limiter()
+    clear_soul_cache()
+    monkeypatch.setattr(soul_parser, "_CACHE_DB_PATH", tmp_path / "cache.db")
+
+    sample = RepoSoulProfile(
+        owner="kkiri722",
+        repo="cached-demo",
+        axes=AxisBreakdown(frontend=40, backend=30, data=20, system=10),
+        main_axis="frontend",
+        sub_axis="backend",
+    )
+    soul_parser._write_disk_cache("kkiri722/cached-demo", sample)
+
+    # Clear L1 so summon_repo_soul must read from SQLite L2 without calling GitHub
+    clear_soul_cache()
+    hit = asyncio.run(summon_repo_soul("kkiri722/cached-demo"))
+    assert hit.owner == "kkiri722"
+    assert hit.repo == "cached-demo"
+
+    client = TestClient(app)
+    for _ in range(10):
+        r = client.post(
+            "/api/soul/summon",
+            json={"github_url": "kkiri722/cached-demo"},
+            headers={"X-Forwarded-For": "203.0.113.9"},
+        )
+        assert r.status_code == 200
+
+    limited = client.post(
+        "/api/soul/summon",
+        json={"github_url": "kkiri722/cached-demo"},
+        headers={"X-Forwarded-For": "203.0.113.9"},
+    )
+    assert limited.status_code == 429
+
+    # Empty solo URLs bypass the IP limiter
+    solo = client.post(
+        "/api/soul/summon",
+        json={"github_url": ""},
+        headers={"X-Forwarded-For": "203.0.113.9"},
+    )
+    assert solo.status_code == 200
+    reset_rate_limiter()

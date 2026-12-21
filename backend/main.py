@@ -1,6 +1,8 @@
+import time
+from collections import defaultdict, deque
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -8,6 +10,43 @@ from backend.models import SummonRequest
 from backend.soul_parser import summon_repo_soul
 
 app = FastAPI(title="Anti-Hero Game API", version="3.0.0")
+
+
+class _IpRateLimiter:
+    def __init__(self, per_minute: int = 10, per_hour: int = 30) -> None:
+        self.per_minute = per_minute
+        self.per_hour = per_hour
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def allow(self, ip: str, now: float | None = None) -> bool:
+        ts = time.monotonic() if now is None else now
+        bucket = self._hits[ip]
+        hour_ago = ts - 3600.0
+        while bucket and bucket[0] < hour_ago:
+            bucket.popleft()
+        minute_ago = ts - 60.0
+        recent_min = sum(1 for t in bucket if t >= minute_ago)
+        if recent_min >= self.per_minute or len(bucket) >= self.per_hour:
+            return False
+        bucket.append(ts)
+        return True
+
+    def reset(self) -> None:
+        self._hits.clear()
+
+
+_SUMMON_LIMITER = _IpRateLimiter(per_minute=10, per_hour=30)
+
+
+def reset_rate_limiter() -> None:
+    _SUMMON_LIMITER.reset()
+
+
+def _client_ip(request: Request) -> str:
+    xff = (request.headers.get("x-forwarded-for") or "").strip()
+    if xff:
+        return xff.split(",", 1)[0].strip()
+    return request.client.host if request.client else "unknown"
 
 app.add_middleware(
     CORSMiddleware,
@@ -29,7 +68,13 @@ async def health():
 
 
 @app.post("/api/soul/summon")
-async def api_summon_soul(req: SummonRequest):
+async def api_summon_soul(req: SummonRequest, request: Request):
+    if (req.github_url or "").strip():
+        if not _SUMMON_LIMITER.allow(_client_ip(request)):
+            return JSONResponse(
+                {"detail": "잠시 숨을 골라줘. 1분 뒤 다시 소환하거나 아래 4직군으로 바로 출발할 수 있어."},
+                status_code=429,
+            )
     try:
         profile = await summon_repo_soul(req.github_url)
         return profile.model_dump()

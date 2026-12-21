@@ -8,8 +8,10 @@ import { SoulVerdictModal } from './components/SoulVerdictModal'
 import { SummonBriefingCard } from './components/SummonBriefingCard'
 import { SummonRitualOverlay } from './components/SummonRitualOverlay'
 import { TitleScreen } from './components/TitleScreen'
+import type { Act2ChoiceCard } from './game/Act2LoadoutTracker'
 import { isDevToolsEnabled } from './game/devMode'
-import { GameEventBus } from './game/EventBus'
+import { ACT2_FIRST_ROOM, type FloorNumber } from './game/enemyRegistry'
+import { GameEventBus, type Act2ChoiceModalPayload } from './game/EventBus'
 import {
   installAudioUnlock,
   isBgmEnabled,
@@ -28,6 +30,7 @@ type Screen = 'title' | 'briefing' | 'cutscene' | 'act2cutscene' | 'playing' | '
 
 interface ArenaSceneHandle {
   applyBrandChoice(choice: BrandChoice): void
+  applyAct2Choice(choice: Act2ChoiceCard): void
   jumpToRoom(roomNum: number): void
   resumeFromFloorTransition(): void
   dismissTutorial(): void
@@ -101,7 +104,9 @@ function App() {
   const [invertTraits, setInvertTraits] = useState(false)
   const [hud, setHud] = useState<HudSnapshot | null>(null)
   const [brandChoices, setBrandChoices] = useState<BrandChoice[] | null>(null)
-  const [crashFloor, setCrashFloor] = useState<1 | 2 | 3 | 4 | 5 | 6 | null>(null)
+  const [act2Choices, setAct2Choices] = useState<Act2ChoiceModalPayload | null>(null)
+  const [crashFloor, setCrashFloor] = useState<FloorNumber | null>(null)
+  const [chapter, setChapter] = useState<1 | 2>(1)
   const [startRoom, setStartRoom] = useState<number>(1)
   const [verdict, setVerdict] = useState<RunVerdict | null>(null)
   const [prevRepoRecord, setPrevRepoRecord] = useState<SavedRepoEntry | null>(null)
@@ -126,7 +131,8 @@ function App() {
 
   const devEnabled = isDevToolsEnabled(
     typeof window !== 'undefined' ? window.location.search : '',
-    import.meta.env.DEV
+    import.meta.env.DEV,
+    import.meta.env.VITE_DEV_KEY
   )
 
   const mountRef = useRef<HTMLDivElement | null>(null)
@@ -277,10 +283,28 @@ function App() {
     sceneRef.current?.applyBrandChoice(choice)
   }, [])
 
+  const handlePickAct2 = useCallback((choice: Act2ChoiceCard) => {
+    setAct2Choices(null)
+    sceneRef.current?.applyAct2Choice(choice)
+  }, [])
+
   const handleJumpRoom = useCallback((roomNum: number) => {
     setBrandChoices(null)
+    setAct2Choices(null)
     setCrashFloor(null)
     sceneRef.current?.jumpToRoom(roomNum)
+  }, [])
+
+  const handleEnterAct2 = useCallback(() => {
+    setChapter(2)
+    setStartRoom(ACT2_FIRST_ROOM)
+    startRoomRef.current = ACT2_FIRST_ROOM
+    setBrandChoices(null)
+    setAct2Choices(null)
+    setHud(null)
+    setVerdict(null)
+    setRunSeed((n) => n + 1)
+    setScreen('playing')
   }, [])
 
   const handleDismissTutorial = useCallback(() => {
@@ -297,17 +321,23 @@ function App() {
     const container = mountRef.current
     container.innerHTML = ''
     const bus = new GameEventBus()
+    const effectiveStartRoom = devEnabled
+      ? startRoomRef.current
+      : chapter === 2 && act2Unlocked
+        ? ACT2_FIRST_ROOM
+        : 1
     const runCfg: RunConfig = {
       profile: profileRef.current,
       mainAxis,
       subAxis,
       invertTraits,
-      startRoom: devEnabled ? startRoomRef.current : 1,
+      startRoom: effectiveStartRoom,
       karmaHardMode: (act2Unlocked || devEnabled) && karmaHardMode,
     }
 
     const offHud = bus.on('hud', (snap) => setHud(snap))
     const offBrand = bus.on('brandChoices', (choices) => setBrandChoices(choices))
+    const offAct2 = bus.on('act2Choices', (payload) => setAct2Choices(payload))
     const offFloor = bus.on('floorTransition', ({ floor }) => setCrashFloor(floor))
     const offEnd = bus.on('runEnd', (res) => {
       if (profileRef.current) {
@@ -320,9 +350,10 @@ function App() {
         setPrevRepoRecord(null)
       }
       setBrandChoices(null)
+      setAct2Choices(null)
       setCrashFloor(null)
       setVerdict(res)
-      if (res.cleared && res.totalRooms >= 17 && res.reachedRoom >= res.totalRooms) {
+      if (res.cleared && (res.act ?? 1) === 1 && res.totalRooms >= 17 && res.reachedRoom >= res.totalRooms) {
         try {
           window.localStorage.setItem(ACT2_UNLOCKED_KEY, 'true')
         } catch {
@@ -352,13 +383,14 @@ function App() {
       setGameLoading(false)
       offHud()
       offBrand()
+      offAct2()
       offFloor()
       offEnd()
       bus.clear()
       sceneRef.current = null
       game?.destroy(true)
     }
-  }, [screen, runSeed, mainAxis, subAxis, invertTraits, devEnabled, act2Unlocked, karmaHardMode])
+  }, [screen, runSeed, mainAxis, subAxis, invertTraits, devEnabled, act2Unlocked, chapter, karmaHardMode])
 
   if (screen === 'cutscene') {
     const repoLabel = profile && profile.mode !== 'solo' ? `${profile.owner}/${profile.repo}` : null
@@ -418,16 +450,19 @@ function App() {
         <GameHudOverlay
           hud={hud}
           brandChoices={brandChoices}
+          act2Choices={act2Choices}
           isSolo={profile.mode === 'solo'}
           muted={muted}
           bgmEnabled={bgmEnabled}
           onToggleMute={handleToggleMute}
           onToggleBgm={handleToggleBgm}
           onPickBrand={handlePickBrand}
+          onPickAct2={handlePickAct2}
           onJumpRoom={devEnabled ? handleJumpRoom : undefined}
           onDismissTutorial={handleDismissTutorial}
           onQuit={() => {
             setBrandChoices(null)
+            setAct2Choices(null)
             setCrashFloor(null)
             setScreen('title')
           }}
@@ -466,6 +501,7 @@ function App() {
         initialMainAxis={mainAxis}
         previousRecord={prevRepoRecord}
         onRetry={handleStartRun}
+        onEnterAct2={handleEnterAct2}
         onBackToTitle={() => {
           setVerdict(null)
           setPrevRepoRecord(null)
@@ -498,6 +534,11 @@ function App() {
         onChangeStartRoom={setStartRoom}
         showDevTools={devEnabled}
         act2Unlocked={act2Unlocked}
+        chapter={chapter}
+        onChangeChapter={(ch) => {
+          setChapter(ch)
+          setStartRoom(ch === 2 ? ACT2_FIRST_ROOM : 1)
+        }}
         karmaHardMode={karmaHardMode}
         onToggleKarmaHardMode={() => setKarmaHardMode((v) => !v)}
       />

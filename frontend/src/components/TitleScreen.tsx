@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { LEGACY_ECHO_FROM_AXIS, LEGACY_ECHO_META } from '../game/Act2LoadoutTracker'
 import { ALL_FLOOR_ROOMS, getFloorNumberForRoom, isFloorEntryRoom } from '../game/enemyRegistry'
 import { ALL_AXES, AXIS_META, type SoulAxis } from '../game/types'
 import { BuildGuideView, SoulLedgerView, type SavedRepoEntry } from './LobbyTabs'
@@ -22,6 +23,8 @@ interface TitleScreenProps {
   onChangeStartRoom: (roomNum: number) => void
   showDevTools: boolean
   act2Unlocked: boolean
+  chapter: 1 | 2
+  onChangeChapter: (ch: 1 | 2) => void
   karmaHardMode: boolean
   onToggleKarmaHardMode: () => void
 }
@@ -45,6 +48,12 @@ const CLASS_CARD_COPY: Record<SoulAxis, { role: string; summary: string }> = {
   },
 }
 
+const SAMPLE_REPOS = [
+  'kkiri722/antihero',
+  'fastapi/fastapi',
+  'facebook/react',
+] as const
+
 export function TitleScreen({
   initialUrl,
   loading,
@@ -62,11 +71,12 @@ export function TitleScreen({
   onChangeStartRoom,
   showDevTools,
   act2Unlocked,
+  chapter,
+  onChangeChapter,
   karmaHardMode,
   onToggleKarmaHardMode,
 }: TitleScreenProps) {
   const [tab, setTab] = useState<LobbyTab>('gate')
-  const [startMode, setStartMode] = useState<'style' | 'repo'>('style')
   const [url, setUrl] = useState(initialUrl)
 
   const floorEntries = ALL_FLOOR_ROOMS.map((room, idx) => ({
@@ -91,7 +101,6 @@ export function TitleScreen({
   const handleQuickSummon = (repoKey: string) => {
     const fullUrl = `https://github.com/${repoKey}`
     setUrl(fullUrl)
-    setStartMode('repo')
     setTab('gate')
     onSummon(fullUrl)
   }
@@ -231,7 +240,7 @@ export function TitleScreen({
                 저승 탄막 액션 로그라이크
               </span>
               <h1 className="font-headline text-[30px] sm:text-[44px] sm:leading-[54px] font-bold tracking-tight keep-all drop-shadow-[0_6px_24px_rgba(0,0,0,0.92)]">
-                끝내지 못한 미련, 지옥에서 구출하라
+                이승에 멈춘 인연, 저승을 깨고 꺼내라
               </h1>
               <p className="font-body text-sm sm:text-[15px] text-on-surface/92 keep-all max-w-[580px] drop-shadow-[0_3px_14px_rgba(0,0,0,0.9)]">
                 사공사자가 되어 저승을 격파하는 액션슈터
@@ -239,8 +248,8 @@ export function TitleScreen({
               {(act2Unlocked || showDevTools) && (
                 <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
                   {act2Unlocked && (
-                    <span className="px-2.5 py-1 rounded-full border border-danger/55 bg-danger/15 backdrop-blur-md font-mono text-[10px] font-bold text-[#ff8a93]">
-                      ⚡ 제2막 [7~12층 심연] 해금됨 · 준비 중
+                    <span className="px-2.5 py-1 rounded-full border border-[#38bdf8]/60 bg-[#38bdf8]/15 backdrop-blur-md font-mono text-[10px] font-bold text-[#7dd3fc]">
+                      ⚡ 제2막 [7층 휴지통 지옥] 플레이 가능
                     </span>
                   )}
                   <button
@@ -262,133 +271,182 @@ export function TitleScreen({
               )}
             </div>
 
-            <div
-              role="tablist"
-              aria-label="출발 모드 선택"
-              className="w-full max-w-[520px] grid grid-cols-2 gap-1.5 rounded-xs border border-white/12 bg-[#090b11]/78 backdrop-blur-md p-1 shadow-[0_12px_30px_rgba(0,0,0,0.52)]"
+            {(act2Unlocked || showDevTools) && (
+              <div
+                role="tablist"
+                aria-label="챕터 선택"
+                className="w-full max-w-[520px] grid grid-cols-2 gap-1.5 rounded-xs border border-[#38bdf8]/35 bg-[#070b14]/82 backdrop-blur-md p-1 shadow-[0_12px_30px_rgba(0,0,0,0.52)]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={chapter === 1}
+                  onClick={() => onChangeChapter(1)}
+                  className={`min-h-[36px] rounded-[6px] font-mono text-[11px] font-bold transition-colors cursor-pointer keep-all ${
+                    chapter === 1
+                      ? 'bg-[#e63946] text-white'
+                      : 'text-on-surface-muted hover:text-on-surface'
+                  }`}
+                >
+                  제1막 · 1~6층 심판의 회랑
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={chapter === 2}
+                  onClick={() => onChangeChapter(2)}
+                  className={`min-h-[36px] rounded-[6px] font-mono text-[11px] font-bold transition-colors cursor-pointer keep-all ${
+                    chapter === 2
+                      ? 'bg-[#38bdf8] text-[#05080f]'
+                      : 'text-on-surface-muted hover:text-on-surface'
+                  }`}
+                >
+                  ⚡ 제2막 · 7층 휴지통 지옥
+                </button>
+              </div>
+            )}
+
+            {/* Primary Hero Hook: GitHub Repo Summon */}
+            <form
+              onSubmit={handleSubmit}
+              className="w-full max-w-[700px] flex flex-col gap-3 p-4 sm:p-5 rounded-xs border border-primary/45 bg-[#090b11]/82 backdrop-blur-md shadow-[0_18px_48px_rgba(0,0,0,0.62)]"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={startMode === 'style'}
-                onClick={() => setStartMode('style')}
-                className={`min-h-[40px] rounded-[6px] font-headline text-xs sm:text-sm font-bold transition-colors cursor-pointer keep-all ${
-                  startMode === 'style'
-                    ? 'bg-primary text-on-primary'
-                    : 'text-on-surface-muted hover:text-on-surface'
-                }`}
-              >
-                전투 스타일 선택 (바로 플레이)
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={startMode === 'repo'}
-                onClick={() => setStartMode('repo')}
-                className={`min-h-[40px] rounded-[6px] font-headline text-xs sm:text-sm font-bold transition-colors cursor-pointer keep-all ${
-                  startMode === 'repo'
-                    ? 'bg-primary text-on-primary'
-                    : 'text-on-surface-muted hover:text-on-surface'
-                }`}
-              >
-                내 GitHub 프로젝트 소환
-              </button>
-            </div>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label
+                  htmlFor="gh-repo-input"
+                  className="font-headline text-sm sm:text-[15px] font-bold text-on-surface flex items-center gap-2 keep-all"
+                >
+                  <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs bg-primary text-on-primary">
+                    MAIN
+                  </span>
+                  내 GitHub 코드로 망령 파트너 소환
+                </label>
+                <span className="font-mono text-[10px] text-on-surface-dim keep-all">
+                  Public 레포 URL 또는 owner/repo
+                </span>
+              </div>
 
-            {startMode === 'repo' ? (
-              <form onSubmit={handleSubmit} className="w-full max-w-[560px] flex flex-col gap-3.5 p-4 rounded-xs border border-white/12 bg-[#090b11]/78 backdrop-blur-md shadow-[0_16px_36px_rgba(0,0,0,0.52)]">
-                <div className="flex flex-col gap-1.5">
-                  <label
-                    htmlFor="gh-repo-input"
-                    className="font-body text-xs font-medium text-on-surface-muted"
-                  >
-                    GitHub 프로젝트 주소
-                  </label>
-                  <input
-                    id="gh-repo-input"
-                    type="text"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://github.com/kkiri722/antihero"
-                    className="w-full bg-input-surface/92 border border-input-border rounded-xs px-4 py-3 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
-                  />
-                </div>
-
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  id="gh-repo-input"
+                  type="text"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="https://github.com/kkiri722/antihero"
+                  className="flex-1 bg-input-surface/92 border border-input-border rounded-xs px-4 py-3 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
+                />
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full min-h-[48px] bg-primary text-on-primary rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed keep-all"
+                  className="shrink-0 min-h-[48px] px-6 bg-primary text-on-primary rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed keep-all shadow-[0_0_24px_rgba(245,197,66,0.22)]"
                 >
                   {loading
-                    ? '저승 명부 조회 중...'
+                    ? '명부 조회 중...'
                     : trimmedUrl
-                      ? '망령 소환하기'
-                      : '사공사자 혼자 출발'}
+                      ? '망령 소환하기 →'
+                      : '혼자 출발하기 →'}
                 </button>
-              </form>
-            ) : (
-              <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-1">
-                {ALL_AXES.map((axis) => {
-                  const meta = AXIS_META[axis]
-                  const copy = CLASS_CARD_COPY[axis]
-                  return (
-                    <button
-                      key={axis}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => onStyleStart(axis)}
-                      className="group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs p-4 flex flex-col justify-between gap-3 transition-all duration-200 cursor-pointer hover:-translate-y-1 hover:bg-[#101420]/88 disabled:opacity-50 shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
-                      style={{ borderColor: `${meta.hex}55` }}
-                    >
-                      <span
-                        className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
-                        style={{ backgroundColor: meta.hex }}
-                        aria-hidden="true"
-                      />
-                      <span
-                        className="pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full blur-2xl opacity-15 group-hover:opacity-35 transition-opacity"
-                        style={{ backgroundColor: meta.hex }}
-                        aria-hidden="true"
-                      />
-                      <div className="relative z-10 flex flex-col gap-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-xs border"
-                            style={{ color: meta.hex, borderColor: `${meta.hex}77`, backgroundColor: `${meta.hex}18` }}
-                          >
-                            {meta.short}
-                          </span>
-                          <span className="font-mono text-[10px] text-on-surface-muted">{copy.role}</span>
-                        </div>
-                        <span className="font-headline text-lg font-bold text-on-surface tracking-tight">
-                          {meta.label}
-                        </span>
-                        <p className="font-body text-[12px] leading-relaxed text-on-surface/80 keep-all">
-                          {copy.summary}
-                        </p>
-                      </div>
-                      <div className="relative z-10 flex flex-col gap-2 pt-2 border-t border-white/10">
-                        <div className="flex flex-col gap-1 text-[11px] text-on-surface-muted keep-all">
-                          <span className="truncate">
-                            <strong className="text-on-surface font-semibold">주력</strong> · {meta.mainSkill}
-                          </span>
-                          <span className="truncate">
-                            <strong className="text-on-surface font-semibold">궁극</strong> · {meta.ultName}
-                          </span>
-                        </div>
-                        <span
-                          className="mt-0.5 inline-flex items-center justify-between font-mono text-[11px] font-bold"
-                          style={{ color: meta.hex }}
-                        >
-                          <span>출정하기</span>
-                          <span className="transition-transform group-hover:translate-x-1">→</span>
-                        </span>
-                      </div>
-                    </button>
-                  )
-                })}
               </div>
-            )}
+
+              <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                <span className="font-mono text-[10px] text-on-surface-dim">예시 1클릭:</span>
+                {SAMPLE_REPOS.map((repoKey) => (
+                  <button
+                    key={repoKey}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleQuickSummon(repoKey)}
+                    className="px-2.5 py-1 rounded-full border border-white/15 bg-surface/75 hover:border-primary hover:text-primary font-mono text-[11px] text-on-surface-muted transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {repoKey}
+                  </button>
+                ))}
+              </div>
+            </form>
+
+            {/* Secondary Quick Start: 4 Combat Styles / Act 2 Legacy Echoes */}
+            <div className="w-full flex items-center gap-3 pt-1">
+              <div className="flex-1 h-px bg-white/12" />
+              <span className="font-mono text-[11px] text-on-surface-muted keep-all">
+                {chapter === 2 ? '제2막 레거시 잔향 선택 (7층 바로 강하)' : '또는 GitHub 없이 전투 스타일로 바로 출발'}
+              </span>
+              <div className="flex-1 h-px bg-white/12" />
+            </div>
+
+            <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {ALL_AXES.map((axis) => {
+                const meta = AXIS_META[axis]
+                const copy = CLASS_CARD_COPY[axis]
+                return (
+                  <button
+                    key={axis}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => onStyleStart(axis)}
+                    className="group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs p-4 flex flex-col justify-between gap-3 transition-all duration-200 cursor-pointer hover:-translate-y-1 hover:bg-[#101420]/88 disabled:opacity-50 shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
+                    style={{ borderColor: `${meta.hex}55` }}
+                  >
+                    <span
+                      className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
+                      style={{ backgroundColor: meta.hex }}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full blur-2xl opacity-15 group-hover:opacity-35 transition-opacity"
+                      style={{ backgroundColor: meta.hex }}
+                      aria-hidden="true"
+                    />
+                    <div className="relative z-10 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-xs border"
+                          style={{ color: meta.hex, borderColor: `${meta.hex}77`, backgroundColor: `${meta.hex}18` }}
+                        >
+                          {meta.short}
+                        </span>
+                        <span className="font-mono text-[10px] text-on-surface-muted">{copy.role}</span>
+                      </div>
+                      <span className="font-headline text-lg font-bold text-on-surface tracking-tight">
+                        {meta.label}
+                      </span>
+                      <p className="font-body text-[12px] leading-relaxed text-on-surface/80 keep-all">
+                        {copy.summary}
+                      </p>
+                    </div>
+                    <div className="relative z-10 flex flex-col gap-2 pt-2 border-t border-white/10">
+                      <div className="flex flex-col gap-1 text-[11px] text-on-surface-muted keep-all">
+                        {chapter === 2 ? (
+                          <>
+                            <span className="truncate">
+                              <strong className="text-[#38bdf8] font-semibold">잔향</strong> · {LEGACY_ECHO_META[LEGACY_ECHO_FROM_AXIS[axis]].name}
+                            </span>
+                            <span className="text-[10px] leading-snug text-on-surface/75">
+                              {LEGACY_ECHO_META[LEGACY_ECHO_FROM_AXIS[axis]].summary}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="truncate">
+                              <strong className="text-on-surface font-semibold">주력</strong> · {meta.mainSkill}
+                            </span>
+                            <span className="truncate">
+                              <strong className="text-on-surface font-semibold">궁극</strong> · {meta.ultName}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <span
+                        className="mt-0.5 inline-flex items-center justify-between font-mono text-[11px] font-bold"
+                        style={{ color: meta.hex }}
+                      >
+                        <span>{chapter === 2 ? '7층 강하하기' : '출정하기'}</span>
+                        <span className="transition-transform group-hover:translate-x-1">→</span>
+                      </span>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
 
             {showDevTools && (
               <div className="w-full max-w-[600px] bg-[#090b11]/78 backdrop-blur-md border border-white/12 rounded-xs px-3.5 py-2.5 flex flex-col gap-2 shadow-[0_12px_28px_rgba(0,0,0,0.48)]">

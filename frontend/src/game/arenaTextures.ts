@@ -11,6 +11,8 @@ export const ARENA_TEXTURE_URLS: Record<string, string> = {
   'arena-f5-r2': '/game/arenas/floor5-room2.webp',
   'arena-f5-r3': '/game/arenas/floor5-room3.webp',
   'arena-f6': '/game/arenas/floor6-arena.webp',
+  'arena-f7-r1': '/game/arenas/floor7-room1.webp',
+  'arena-f7-r2': '/game/arenas/floor7-room2.webp',
 }
 
 export const ARENA_TEXTURE_FLOOR: Record<string, FloorNumber> = {
@@ -24,6 +26,8 @@ export const ARENA_TEXTURE_FLOOR: Record<string, FloorNumber> = {
   'arena-f5-r2': 5,
   'arena-f5-r3': 5,
   'arena-f6': 6,
+  'arena-f7-r1': 7,
+  'arena-f7-r2': 7,
 }
 
 export function getArenaTextureKeyForRoom(roomNum: number): string {
@@ -42,13 +46,14 @@ export function getEvictableArenaTextures(
   loadedKeys: Iterable<string>,
   currentFloor: FloorNumber,
   activeTex: string,
-  prefetchTex?: string | null
+  prefetchTex?: string | null,
+  currentlyBoundTex?: string | null
 ): string[] {
   const evict: string[] = []
   for (const key of loadedKeys) {
-    if (key === activeTex || key === prefetchTex) continue
+    if (key === activeTex || key === prefetchTex || key === currentlyBoundTex) continue
     const floor = ARENA_TEXTURE_FLOOR[key]
-    if (floor !== undefined && floor < currentFloor) {
+    if (floor !== undefined && floor !== currentFloor) {
       evict.push(key)
     }
   }
