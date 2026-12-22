@@ -276,19 +276,19 @@ export class Floor4Controller implements FloorController {
       host.spawnEnemy('doppelganger', pos.x, pos.y, false)
       const clone = host.enemies.find((o) => !beforeIds.has(o.id) && o.kind === 'doppelganger')
       if (clone) {
+        // Dim clones during reveal so the real boss stands out 100% unmistakably
         clone.sprite
           .setTexture(tex)
           .setScale(boss.sprite.scaleX, boss.sprite.scaleY)
-          .clearTint()
-          .setAlpha(1)
-        clone.eyeGlow.setTint(boss.eyeGlow.tintTopLeft).setScale(boss.eyeGlow.scaleX).setAlpha(0.6)
+          .setTint(0x475569)
+          .setAlpha(0.25)
+        clone.eyeGlow.setTint(boss.eyeGlow.tintTopLeft).setScale(boss.eyeGlow.scaleX).setAlpha(0.12)
         clone.hp = Math.max(80, Math.round(boss.maxHp * 0.04))
         clone.maxHp = clone.hp
         clone.attackTimer = 99
         cloneIds.push(clone.id)
         slotOrder[i] = clone.id
       }
-      host.spawnRing(pos.x, pos.y - 36, 0x22d3ee, 64)
     }
 
     // Build swap pairs guaranteeing no immediate back-to-back identical swap
@@ -309,15 +309,27 @@ export class Floor4Controller implements FloorController {
       swaps.push({ a, b })
     }
 
-    // Clean soft golden halo behind the real boss (no tacky floor sticker or raw ellipse)
+    // Steady golden halo + crisp ▼ 진짜 pointer above real boss (zero tacky floor sticker!)
     this.cloneTest.sigil?.destroy()
+    this.cloneTest.selectLabel?.destroy()
     const sigil = host.scene.add
       .image(boss.x, boss.y - 60, 'fx-glow')
       .setDepth(19)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setScale(1.85)
+      .setScale(2.15)
       .setTint(0xfde047)
-      .setAlpha(0.72)
+      .setAlpha(0.85)
+    const revealLabel = host.scene.add
+      .text(boss.x, boss.y - 134, '▼ 진짜', {
+        fontFamily: 'Space Grotesk, Noto Sans KR, sans-serif',
+        fontSize: '22px',
+        fontStyle: 'bold',
+        color: '#fde047',
+        stroke: '#09090b',
+        strokeThickness: 5,
+      })
+      .setOrigin(0.5)
+      .setDepth(45)
 
     this.cloneTest.round = round
     this.cloneTest.phase = 'reveal'
@@ -332,9 +344,10 @@ export class Floor4Controller implements FloorController {
     this.cloneTest.swapElapsed = 0
     this.cloneTest.swapDuration = cfg.swapDuration
     this.cloneTest.sigil = sigil
+    this.cloneTest.selectLabel = revealLabel
     host.clearEnemyProjectiles()
-    host.spawnFloatingText(boss.x, boss.y - 124, '진짜!', '#fde047', Math.round(cfg.revealSec * 900))
-    host.setBossBanner(`🪞 ${round}/3 진짜를 기억!`, 1.6)
+    host.spawnRing(boss.x, boss.y - 54, 0xfde047, 132)
+    host.setBossBanner(`🪞 ${round}/3 진짜를 기억!`, 1.8)
   }
 
   private destroyClonesOnly(host: ArenaHost): void {
@@ -451,17 +464,32 @@ export class Floor4Controller implements FloorController {
 
     if (st.phase === 'reveal') {
       st.phaseTimer -= dt
-      const cfg = this.getRoundConfig(st.round)
-      const ratio = Math.max(0, st.phaseTimer / cfg.revealSec)
-      const pulse = 0.85 + Math.sin(nowSec * 12) * 0.15
+      const pulse = 0.92 + Math.sin(nowSec * 14) * 0.1
       if (st.sigil) {
-        st.sigil.setPosition(boss.x, boss.y - 60).setScale(1.75 * pulse).setAlpha(ratio * 0.72)
+        st.sigil.setPosition(boss.x, boss.y - 60).setScale(2.15 * pulse).setAlpha(0.85)
       }
-      boss.eyeGlow.setTint(0xfde047).setScale(1.38).setAlpha(0.55 + ratio * 0.4)
+      if (st.selectLabel) {
+        st.selectLabel
+          .setPosition(boss.x, boss.y - 134 + Math.sin(nowSec * 10) * 6)
+          .setVisible(true)
+      }
+      boss.eyeGlow.setTint(0xfde047).setScale(1.42).setAlpha(0.95)
       if (st.phaseTimer <= 0) {
-        st.phase = 'shuffle'
+        // Snap all clones back to full identical appearance right as shuffling starts!
+        const eyeTint = boss.isRage ? 0x22d3ee : 0x38bdf8
+        const eyeScale = boss.isRage ? 1.32 : 1.0
+        boss.eyeGlow.setTint(eyeTint).setScale(eyeScale).setAlpha(0.6)
+        for (const id of st.cloneIds) {
+          const clone = host.enemies.find((o) => o.id === id && o.hp > 0)
+          if (clone) {
+            clone.sprite.clearTint().setAlpha(1)
+            clone.eyeGlow.setTint(eyeTint).setScale(eyeScale).setAlpha(0.6)
+          }
+        }
         st.sigil?.setAlpha(0)
-        boss.eyeGlow.setTint(boss.isRage ? 0x22d3ee : 0x38bdf8).setScale(boss.isRage ? 1.32 : 1.0).setAlpha(0.6)
+        st.selectLabel?.destroy()
+        st.selectLabel = null
+        st.phase = 'shuffle'
         host.setBossBanner(`🌀 ${st.round}/3 섞는 중!`, 1.2)
       }
       return
