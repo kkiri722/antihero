@@ -119,6 +119,16 @@ html {
   animation: screen-impact-shake 220ms linear 110ms 1;
 }
 
+@keyframes cutscene-mist-drift {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+.animate-cutscene-mist {
+  animation: cutscene-mist-drift 32s linear infinite;
+  will-change: transform;
+}
+
 .animate-ritual-soul-rise {
   animation: ritual-soul-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;

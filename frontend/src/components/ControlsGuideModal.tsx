@@ -6,32 +6,116 @@ interface ControlsGuideModalProps {
   onConfirm: () => void
 }
 
-interface ControlRow {
+type ControlId = 'move' | 'attack' | 'skill' | 'ult' | 'parry' | 'dash'
+
+interface LegendItem {
+  readonly id: ControlId
   readonly keyLabel: string
   readonly desc: string
-  readonly highlight?: boolean
 }
 
-const ACT1_ROWS: readonly ControlRow[] = [
-  { keyLabel: '방향키 (↑↓←→)', desc: '이동' },
-  { keyLabel: 'Q (꾹 누르기)', desc: '기본 공격 (평타 유지 · 자동 조준)' },
-  { keyLabel: 'E', desc: '특수스킬 (주력 스킬)' },
-  { keyLabel: 'R', desc: '궁극기 (필살기 · 게이지 100%)' },
-  { keyLabel: 'Space', desc: '무적 대시' },
+interface KeycapDef {
+  readonly label: string
+  readonly width?: number
+  readonly controlId?: ControlId
+  readonly small?: boolean
+}
+
+const KEYBOARD_ROWS: readonly (readonly KeycapDef[])[] = [
+  [
+    { label: '`', small: true },
+    { label: '1' },
+    { label: '2' },
+    { label: '3' },
+    { label: '4' },
+    { label: '5' },
+    { label: '6' },
+    { label: '7' },
+    { label: '8' },
+    { label: '9' },
+    { label: '0' },
+    { label: '-' },
+    { label: '=' },
+    { label: '←', width: 2, small: true },
+  ],
+  [
+    { label: 'Tab', width: 1.5, small: true },
+    { label: 'Q', controlId: 'attack' },
+    { label: 'W' },
+    { label: 'E', controlId: 'skill' },
+    { label: 'R', controlId: 'ult' },
+    { label: 'T' },
+    { label: 'Y' },
+    { label: 'U' },
+    { label: 'I' },
+    { label: 'O' },
+    { label: 'P' },
+    { label: '[' },
+    { label: ']' },
+    { label: '\\', width: 1.5, small: true },
+  ],
+  [
+    { label: 'Caps', width: 1.75, small: true },
+    { label: 'A' },
+    { label: 'S' },
+    { label: 'D' },
+    { label: 'F', controlId: 'parry' },
+    { label: 'G' },
+    { label: 'H' },
+    { label: 'J' },
+    { label: 'K' },
+    { label: 'L' },
+    { label: ';' },
+    { label: "'" },
+    { label: 'Enter', width: 2.25, small: true },
+  ],
+  [
+    { label: 'Shift', width: 2.25, small: true },
+    { label: 'Z' },
+    { label: 'X' },
+    { label: 'C' },
+    { label: 'V' },
+    { label: 'B' },
+    { label: 'N' },
+    { label: 'M' },
+    { label: ',' },
+    { label: '.' },
+    { label: '/' },
+    { label: 'Shift', width: 2.75, small: true },
+  ],
+  [
+    { label: 'Ctrl', width: 1.25, small: true },
+    { label: 'Win', width: 1.25, small: true },
+    { label: 'Alt', width: 1.25, small: true },
+    { label: 'SPACE', width: 6.25, controlId: 'dash' },
+    { label: 'Alt', width: 1.25, small: true },
+    { label: 'Fn', width: 1.25, small: true },
+    { label: 'Ctrl', width: 2.5, small: true },
+  ],
 ]
 
-const ACT2_ROWS: readonly ControlRow[] = [
-  { keyLabel: '방향키 (↑↓←→)', desc: '이동' },
-  { keyLabel: 'Q (꾹 누르기)', desc: '기본 공격 (평타 유지 · 자동 조준)' },
-  { keyLabel: 'E', desc: '특수스킬 (변이 코어 / 파편 쇄도)' },
-  { keyLabel: 'R', desc: '궁극기 (Reflog 오버드라이브 · 게이지 100%)' },
-  { keyLabel: 'F', desc: '패링 (상시 제로데이 패링 · 탄막 반사)', highlight: true },
-  { keyLabel: 'Space', desc: '무적 대시' },
+const ACT1_LEGEND: readonly LegendItem[] = [
+  { id: 'move', keyLabel: '↑↓←→', desc: '이동' },
+  { id: 'attack', keyLabel: 'Q (꾹)', desc: '기본 공격 · 자동 조준' },
+  { id: 'skill', keyLabel: 'E', desc: '특수스킬 (주력 스킬)' },
+  { id: 'ult', keyLabel: 'R', desc: '궁극기 (게이지 100%)' },
+  { id: 'parry', keyLabel: 'F', desc: '카운터 / 기믹 반사' },
+  { id: 'dash', keyLabel: 'Space', desc: '무적 대시' },
+]
+
+const ACT2_LEGEND: readonly LegendItem[] = [
+  { id: 'move', keyLabel: '↑↓←→', desc: '이동' },
+  { id: 'attack', keyLabel: 'Q (꾹)', desc: '기본 공격 · 자동 조준' },
+  { id: 'skill', keyLabel: 'E', desc: '변이 코어 / 파편 쇄도' },
+  { id: 'ult', keyLabel: 'R', desc: 'Reflog 오버드라이브' },
+  { id: 'parry', keyLabel: 'F', desc: '제로데이 패링 (탄막 반사)' },
+  { id: 'dash', keyLabel: 'Space', desc: '무적 대시' },
 ]
 
 export function ControlsGuideModal({ act, onConfirm }: ControlsGuideModalProps) {
   const dismissedRef = useRef(false)
   const [ready, setReady] = useState(false)
+  const [hovered, setHovered] = useState<ControlId | null>(null)
 
   const confirmOnce = useCallback(() => {
     if (dismissedRef.current) return
@@ -57,7 +141,47 @@ export function ControlsGuideModal({ act, onConfirm }: ControlsGuideModalProps) 
   }, [ready, confirmOnce])
 
   const isAct2 = act === 2
-  const rows = isAct2 ? ACT2_ROWS : ACT1_ROWS
+  const legend = isAct2 ? ACT2_LEGEND : ACT1_LEGEND
+  const accentHex = isAct2 ? '#38bdf8' : '#f5c542'
+  const accentRgb = isAct2 ? '56, 189, 248' : '245, 197, 66'
+  const accentTextClass = isAct2 ? 'text-[#7dd3fc]' : 'text-[#fde68a]'
+
+  const renderKeycap = (k: KeycapDef, key: string) => {
+    const active = k.controlId !== undefined
+    const isHot = active && hovered === k.controlId
+    const basisStyle = k.width ? { flexGrow: k.width, flexBasis: 0 } : { flexGrow: 1, flexBasis: 0 }
+
+    return (
+      <div
+        key={key}
+        style={{
+          ...basisStyle,
+          ...(active
+            ? {
+                borderColor: isHot ? '#ffffff' : accentHex,
+                background: isHot
+                  ? `linear-gradient(180deg, rgba(${accentRgb}, 0.34), rgba(${accentRgb}, 0.16))`
+                  : `linear-gradient(180deg, rgba(${accentRgb}, 0.22), rgba(14, 15, 22, 0.96))`,
+                boxShadow: isHot
+                  ? `0 0 18px rgba(${accentRgb}, 0.8), inset 0 0 10px rgba(${accentRgb}, 0.45), 0 3px 0 rgba(0,0,0,0.65)`
+                  : `0 0 12px rgba(${accentRgb}, 0.48), inset 0 0 7px rgba(${accentRgb}, 0.22), 0 3px 0 rgba(0,0,0,0.65)`,
+              }
+            : {
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05), 0 3px 0 rgba(0,0,0,0.55)',
+              }),
+        }}
+        onMouseEnter={active ? () => setHovered(k.controlId!) : undefined}
+        onMouseLeave={active ? () => setHovered(null) : undefined}
+        className={`h-8 sm:h-9 rounded-[3px] border flex items-center justify-center font-mono select-none transition-all duration-150 ${
+          active
+            ? `font-bold text-[11px] sm:text-xs ${accentTextClass} cursor-default`
+            : `border-white/10 bg-[#101218]/90 text-white/25 ${k.small ? 'text-[9px] sm:text-[10px]' : 'text-[10px] sm:text-[11px]'}`
+        }`}
+      >
+        {k.label}
+      </div>
+    )
+  }
 
   return (
     <div
@@ -66,78 +190,134 @@ export function ControlsGuideModal({ act, onConfirm }: ControlsGuideModalProps) 
       aria-label={isAct2 ? '2막 조작 안내' : '조작 안내'}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
-      className="pointer-events-auto fixed inset-0 z-50 bg-black/78 backdrop-blur-xs flex items-center justify-center px-4 select-none"
+      className="pointer-events-auto fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center px-3 sm:px-4 select-none"
     >
       <div
-        className={`relative overflow-hidden w-full max-w-[520px] bg-card border rounded-xs p-6 flex flex-col gap-5 shadow-[0_24px_64px_rgba(0,0,0,0.9)] ${
-          isAct2 ? 'border-[#38bdf8]/70' : 'border-primary/60'
+        className={`relative overflow-hidden w-full max-w-[780px] bg-card border rounded-xs p-5 sm:p-6 flex flex-col gap-4 shadow-[0_28px_80px_rgba(0,0,0,0.92)] ${
+          isAct2 ? 'border-[#38bdf8]/60' : 'border-primary/55'
         }`}
       >
         <div
-          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.12]"
+          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.13]"
           style={{ backgroundImage: 'url(/game/textures/card-onyx.webp)' }}
           aria-hidden="true"
         />
 
-        <header className="relative z-10 flex flex-col gap-1.5 border-b border-hairline pb-3">
-          <div className="flex items-center gap-2">
-            <span
-              className={`font-mono text-[10px] font-bold px-2 py-0.5 border rounded-xs ${
-                isAct2
-                  ? 'border-[#38bdf8] text-[#38bdf8] bg-[#38bdf8]/12'
-                  : 'border-primary text-primary bg-primary/12'
-              }`}
-            >
-              {isAct2 ? '2막 · 7층 진입' : '1막 · 1층 시작'}
-            </span>
-            <h2 className="font-headline text-lg sm:text-xl font-bold text-on-surface">
-              {isAct2 ? '2막 조작 안내' : '조작 안내'}
-            </h2>
-          </div>
-          <p className="font-body text-xs text-on-surface-muted keep-all">
-            {isAct2
-              ? '7층부터 새로운 전투 규칙이 적용됩니다. 확인을 누르면 전투가 재개됩니다.'
-              : '키보드만으로 전투할 수 있으며, 확인을 누르면 전투가 시작됩니다.'}
-          </p>
-        </header>
+        {/* Corner ticks matching Anti-Hero frame aesthetic */}
+        <span
+          className={`pointer-events-none absolute top-2 left-2 w-3 h-3 border-t border-l ${isAct2 ? 'border-[#38bdf8]/70' : 'border-primary/70'}`}
+          aria-hidden="true"
+        />
+        <span
+          className={`pointer-events-none absolute top-2 right-2 w-3 h-3 border-t border-r ${isAct2 ? 'border-[#38bdf8]/70' : 'border-primary/70'}`}
+          aria-hidden="true"
+        />
+        <span
+          className={`pointer-events-none absolute bottom-2 left-2 w-3 h-3 border-b border-l ${isAct2 ? 'border-[#38bdf8]/70' : 'border-primary/70'}`}
+          aria-hidden="true"
+        />
+        <span
+          className={`pointer-events-none absolute bottom-2 right-2 w-3 h-3 border-b border-r ${isAct2 ? 'border-[#38bdf8]/70' : 'border-primary/70'}`}
+          aria-hidden="true"
+        />
 
-        {isAct2 && (
-          <div className="relative z-10 rounded-xs border border-[#fde047]/45 bg-[#fde047]/10 px-3.5 py-2.5">
-            <p className="font-body text-xs text-[#fde047] font-semibold leading-relaxed keep-all">
-              2막 변경점: 강제 포맷으로 기존 스킬이 초기화되며, 상시 F 제로데이 패링으로 적 탄막·압축 폐기탄을 반사합니다.
+        <header className="relative z-10 flex items-start justify-between gap-3 border-b border-hairline pb-3">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <span
+                className={`font-mono text-[10px] font-bold px-2 py-0.5 border rounded-xs ${
+                  isAct2
+                    ? 'border-[#38bdf8] text-[#38bdf8] bg-[#38bdf8]/12'
+                    : 'border-primary text-primary bg-primary/12'
+                }`}
+              >
+                {isAct2 ? '2막 · 7층 진입' : '1막 · 1층 시작'}
+              </span>
+              <h2 className="font-headline text-lg sm:text-xl font-bold text-on-surface">
+                {isAct2 ? '2막 조작 안내' : '조작 안내'}
+              </h2>
+            </div>
+            <p className="font-body text-xs text-on-surface-muted keep-all">
+              {isAct2
+                ? '7층부터 강제 포맷으로 스킬이 초기화되며, 빛나는 키만으로 전투합니다.'
+                : '빛나는 키만으로 전투할 수 있습니다. 확인을 누르면 바로 시작됩니다.'}
             </p>
           </div>
-        )}
+          <span className="hidden sm:inline-block font-mono text-[10px] tracking-[0.18em] text-on-surface-dim pt-1">
+            KEYBOARD
+          </span>
+        </header>
 
-        <ul className="relative z-10 flex flex-col gap-2">
-          {rows.map((row) => (
-            <li
-              key={row.keyLabel}
-              className={`flex items-center justify-between gap-3 rounded-xs border px-3.5 py-2.5 ${
-                row.highlight
-                  ? 'bg-[#38bdf8]/12 border-[#38bdf8]/65'
-                  : 'bg-surface/90 border-hairline'
-              }`}
-            >
-              <span
-                className={`font-mono text-xs font-bold whitespace-nowrap ${
-                  row.highlight ? 'text-[#fde047]' : 'text-on-surface'
-                }`}
+        {/* Virtual keyboard deck in Anti-Hero onyx + glowing gold/cyan style */}
+        <div
+          className="relative z-10 rounded-xs border border-hairline bg-[#08090d]/92 p-2.5 sm:p-3.5 overflow-x-auto"
+          style={{
+            backgroundImage:
+              'linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px)',
+            backgroundSize: '24px 24px',
+          }}
+        >
+          <div className="flex items-end gap-2 sm:gap-3 min-w-[540px]">
+            {/* Main 5-row keyboard block (15u per row) */}
+            <div className="flex-1 flex flex-col gap-1.5">
+              {KEYBOARD_ROWS.map((row, rIdx) => (
+                <div key={rIdx} className="flex gap-1.5">
+                  {row.map((k, kIdx) => renderKeycap(k, `${rIdx}-${kIdx}`))}
+                </div>
+              ))}
+            </div>
+
+            {/* Inverted-T arrow cluster */}
+            <div className="shrink-0 w-[108px] sm:w-[120px] flex flex-col gap-1.5">
+              <div className="flex gap-1.5">
+                <div className="flex-1" />
+                {renderKeycap({ label: '↑', controlId: 'move' }, 'arrow-up')}
+                <div className="flex-1" />
+              </div>
+              <div className="flex gap-1.5">
+                {renderKeycap({ label: '←', controlId: 'move' }, 'arrow-left')}
+                {renderKeycap({ label: '↓', controlId: 'move' }, 'arrow-down')}
+                {renderKeycap({ label: '→', controlId: 'move' }, 'arrow-right')}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Clean uniform key legend (no single key singled out) */}
+        <ul className="relative z-10 grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {legend.map((item) => {
+            const isHot = hovered === item.id
+            return (
+              <li
+                key={item.id}
+                onMouseEnter={() => setHovered(item.id)}
+                onMouseLeave={() => setHovered(null)}
+                className="flex items-center gap-2.5 rounded-xs border px-3 py-2 transition-colors duration-150 bg-surface/85"
+                style={{
+                  borderColor: isHot ? accentHex : 'rgba(255,255,255,0.1)',
+                }}
               >
-                {row.keyLabel}
-              </span>
-              <span
-                className={`font-body text-xs text-right keep-all ${
-                  row.highlight ? 'text-[#e0f2fe] font-semibold' : 'text-on-surface-muted'
-                }`}
-              >
-                {row.desc}
-              </span>
-            </li>
-          ))}
+                <span
+                  className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap ${accentTextClass}`}
+                  style={{
+                    borderColor: `rgba(${accentRgb}, 0.45)`,
+                    backgroundColor: `rgba(${accentRgb}, 0.1)`,
+                  }}
+                >
+                  {item.keyLabel}
+                </span>
+                <span className="font-body text-[11px] sm:text-xs text-on-surface-muted truncate keep-all">
+                  {item.desc}
+                </span>
+              </li>
+            )
+          })}
         </ul>
 
-        <footer className="relative z-10 flex justify-end pt-1">
+        <footer className="relative z-10 flex items-center justify-between gap-3 pt-1">
+          <span className="font-mono text-[10px] text-on-surface-dim keep-all">
+            키에 마우스를 올리면 설명이 함께 표시됩니다
+          </span>
           <button
             type="button"
             onMouseDown={(e) => e.stopPropagation()}
@@ -145,7 +325,7 @@ export function ControlsGuideModal({ act, onConfirm }: ControlsGuideModalProps) 
               e.stopPropagation()
               confirmOnce()
             }}
-            className={`min-h-[40px] px-5 py-2 rounded-xs border font-headline text-sm font-bold transition-colors cursor-pointer ${
+            className={`min-h-[40px] px-5 py-2 rounded-xs border font-headline text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
               isAct2
                 ? 'bg-[#38bdf8] border-[#38bdf8] text-[#061019] hover:bg-[#7dd3fc]'
                 : 'bg-primary border-primary text-on-primary hover:brightness-110'

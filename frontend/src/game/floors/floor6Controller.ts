@@ -88,7 +88,8 @@ export class Floor6Controller implements FloorController {
   private slamRings = new Map<number, Phaser.GameObjects.Image>()
   private phase1WipeTriggered = false
   private qteTriggered = false
-  private counterCooldown = 8.5
+  private counterCooldown = 6.5
+  private formatSealParryTriggered = false
   private mobEraserTimers = new Map<number, number>()
   private beamState: PurificationBeamState = {
     phase: 'idle',
@@ -102,7 +103,7 @@ export class Floor6Controller implements FloorController {
   private formatSeal: FormatSealState = {
     active: false,
     timer: 0,
-    maxTimer: 4.2,
+    maxTimer: 4.8,
     brazierIndex: 0,
     brazierEnemyId: null,
     decal: null,
@@ -159,7 +160,8 @@ export class Floor6Controller implements FloorController {
     this.tetherGfx = host.scene.add.graphics().setDepth(17)
     this.phase1WipeTriggered = false
     this.qteTriggered = false
-    this.counterCooldown = 8.0
+    this.counterCooldown = 6.5
+    this.formatSealParryTriggered = false
 
     this.beamState = {
       phase: 'idle',
@@ -380,6 +382,54 @@ export class Floor6Controller implements FloorController {
       tg.lineBetween(boss.x, boss.y - 90, brazierCore.x, brazierCore.y - 52)
     }
 
+    // One timely red format-orb F parry per rm -rf cast (foreshadows Act 2 active F parry!)
+    if (
+      !this.formatSealParryTriggered &&
+      brazierCore &&
+      !host.raidMechanicActive &&
+      seal.timer < seal.maxTimer - 0.8 &&
+      seal.timer > 1.2
+    ) {
+      this.formatSealParryTriggered = true
+      host.startJustSpaceCounter({
+        title: '붉은 포맷탄! F 패링으로 과열 화로에 반사!',
+        boss,
+        durationSec: 0.9,
+        windowSec: 0.38,
+        onSuccess: () => {
+          host.clearEnemyProjectiles()
+          if (!this.formatSeal.active) return
+          this.formatSeal.timer = Math.min(this.formatSeal.maxTimer, this.formatSeal.timer + 1.5)
+          const core = this.formatSeal.brazierEnemyId !== null
+            ? host.enemies.find((e) => e.id === this.formatSeal.brazierEnemyId && e.hp > 0)
+            : undefined
+          if (core) {
+            const parryDmg = Math.max(1, Math.round(core.maxHp * 0.55))
+            core.hp -= parryDmg
+            host.spawnLightFlash(core.x, core.y - 44, 0xfde047, 2.8, 300)
+            host.spawnRing(core.x, core.y - 44, 0x22d3ee, 150)
+            host.spawnFloatingText(core.x, core.y - 84, `패링 반사 -${parryDmg}!`, '#22d3ee', 680)
+            if (core.hp <= 0) {
+              core.hp = 0
+              core.sprite.destroy()
+              core.shadow.destroy()
+              core.eyeGlow.destroy()
+              const idx = host.enemies.indexOf(core)
+              if (idx !== -1) host.enemies.splice(idx, 1)
+              this.onEnemyDeath(core, host)
+              return
+            }
+          }
+          host.setBossBanner('⚡ 포맷탄 반사! 과열 화로 대파 + 선고 1.5초 유예!', 2.2)
+          playSound('clear')
+        },
+        onFail: () => {
+          host.damageHero(18)
+          host.setBossBanner('포맷탄 패링 실패! 과열 화로를 직접 파괴하라!', 1.8)
+        },
+      })
+    }
+
     if (seal.timer <= 0) {
       // Detonate rm -rf seal inside FLOOR6_SEAL_RADIUS (safe outer lanes untouched!)
       host.shakeCamera(340, 0.016)
@@ -415,10 +465,11 @@ export class Floor6Controller implements FloorController {
     this.formatSeal.decal?.destroy()
     this.formatSeal.ringGfx?.destroy()
     this.counterCooldown = Math.max(this.counterCooldown, 3.2)
+    this.formatSealParryTriggered = false
     this.formatSeal = {
       active: false,
       timer: 0,
-      maxTimer: 4.2,
+      maxTimer: 4.8,
       brazierIndex: 0,
       brazierEnemyId: null,
       decal: null,
@@ -448,15 +499,16 @@ export class Floor6Controller implements FloorController {
 
     this.formatSeal = {
       active: true,
-      timer: 4.2,
-      maxTimer: 4.2,
+      timer: 4.8,
+      maxTimer: 4.8,
       brazierIndex: bIdx,
       brazierEnemyId: spawned ? spawned.id : null,
       decal,
       ringGfx,
     }
+    this.formatSealParryTriggered = false
     this.counterCooldown = Math.max(this.counterCooldown, 3.2)
-    host.setBossBanner('rm -rf 선고! 붉은 선과 연결된 과열 화로를 파괴해 차단하라!', 3.6)
+    host.setBossBanner('rm -rf 선고! 과열 화로 파괴 또는 붉은 포맷탄 F 패링으로 차단!', 3.6)
     host.setNotice('과열 화로 파괴 → 염라대왕 그로기 (피해 1.5배)!', 2.4)
     host.shakeCamera(220, 0.01)
     boss.attackTimer = 4.4
@@ -790,19 +842,21 @@ export class Floor6Controller implements FloorController {
 
       if (this.formatSeal.active || host.raidMechanicActive) return
 
-      if (e.isRage && !host.bossWipe) {
+      if (!host.bossWipe) {
         this.counterCooldown -= dt
         if (this.counterCooldown <= 0) {
-          this.counterCooldown = 9.0
+          this.counterCooldown = e.isRage ? 8.2 : 10.2
           host.startJustSpaceCounter({
             title: '심판 참격 예고! 타이밍 맞춰 F 카운터!',
             boss: e,
             durationSec: 0.9,
             windowSec: 0.36,
             onSuccess: () => {
+              host.clearEnemyProjectiles()
               e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.05))
               e.groggyTimer = 2.2
-              host.setBossBanner('⚡ 심판 참격 패링! 염라대왕 2.2초 그로기 (-5% HP)!', 2.3)
+              host.setBossBanner('⚡ 심판 참격 패링! 탄막 소거 + 2.2초 그로기 (-5% HP)!', 2.3)
+              playSound('clear')
             },
             onFail: () => {
               host.damageHero(32)
@@ -1002,10 +1056,11 @@ export class Floor6Controller implements FloorController {
     this.formatSeal.decal?.destroy()
     this.formatSeal.ringGfx?.destroy()
     this.counterCooldown = Math.max(this.counterCooldown, 3.2)
+    this.formatSealParryTriggered = false
     this.formatSeal = {
       active: false,
       timer: 0,
-      maxTimer: 4.2,
+      maxTimer: 4.8,
       brazierIndex: 0,
       brazierEnemyId: null,
       decal: null,

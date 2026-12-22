@@ -24,6 +24,7 @@ import {
 } from './Act2LoadoutTracker'
 import {
   ACT1_FINAL_ROOM,
+  ACT2_FIRST_ROOM,
   ALL_FLOOR_ROOMS,
   ENEMY_SPAWN_SPECS,
   TOTAL_ROOMS,
@@ -70,8 +71,9 @@ const FOG_H = 576
 const FOG_COLS = 32
 const FOG_ROWS = 18
 
-const HERO_SCALE = 0.34
-const SOUL_SCALE = 0.26
+const ENTITY_SCALE = 0.85
+const HERO_SCALE = 0.34 * ENTITY_SCALE
+const SOUL_SCALE = 0.26 * ENTITY_SCALE
 
 export class HellArenaScene extends Phaser.Scene {
   private readonly cfg: RunConfig
@@ -197,6 +199,9 @@ export class HellArenaScene extends Phaser.Scene {
   private activeParryGfx?: Phaser.GameObjects.Graphics
   private txAnchor: { x: number; y: number; life: number; sprite: Phaser.GameObjects.Arc } | null = null
   private pendingAct2PatchAfterCore = false
+  private claimedRewardRooms = new Set<number>()
+  private pendingJumpRewards: number[] = []
+  private currentJumpRewardRoom: number | null = null
   private pillars: PillarEntity[] = []
   private zones: HazardZone[] = []
   private turrets: TurretEntity[] = []
@@ -340,13 +345,13 @@ export class HellArenaScene extends Phaser.Scene {
       repeat: -1,
     })
 
-    this.heroShadow = this.add.image(this.heroX, this.heroY, 'fx-shadow').setDepth(10).setScale(0.78, 0.45).setAlpha(0.55)
+    this.heroShadow = this.add.image(this.heroX, this.heroY, 'fx-shadow').setDepth(10).setScale(0.78 * ENTITY_SCALE, 0.45 * ENTITY_SCALE).setAlpha(0.55)
     this.hero = this.add.sprite(this.heroX, this.heroY, 'hero-front', 0).setOrigin(0.5, 0.94).setScale(HERO_SCALE).setDepth(20)
-    this.heroEyeGlow = this.add.image(this.heroX, this.heroY - 42, 'fx-glow').setDepth(32).setBlendMode(Phaser.BlendModes.ADD).setTint(0xffac1c).setScale(0.38).setAlpha(0.28)
+    this.heroEyeGlow = this.add.image(this.heroX, this.heroY - 42, 'fx-glow').setDepth(32).setBlendMode(Phaser.BlendModes.ADD).setTint(0xffac1c).setScale(0.38 * ENTITY_SCALE).setAlpha(0.28)
 
     if (this.cfg.profile.mode !== 'solo') {
-      this.soulShadow = this.add.image(this.soulX, this.soulY + 32, 'fx-shadow').setDepth(10).setScale(0.42, 0.24).setAlpha(0.32)
-      this.soulGlow = this.add.image(this.soulX, this.soulY, 'fx-glow').setDepth(19).setBlendMode(Phaser.BlendModes.ADD).setTint(AXIS_META[this.mainAxis].tint).setScale(0.78).setAlpha(0.38)
+      this.soulShadow = this.add.image(this.soulX, this.soulY + 32, 'fx-shadow').setDepth(10).setScale(0.42 * ENTITY_SCALE, 0.24 * ENTITY_SCALE).setAlpha(0.32)
+      this.soulGlow = this.add.image(this.soulX, this.soulY, 'fx-glow').setDepth(19).setBlendMode(Phaser.BlendModes.ADD).setTint(AXIS_META[this.mainAxis].tint).setScale(0.78 * ENTITY_SCALE).setAlpha(0.38)
       this.soulSprite = this.add.image(this.soulX, this.soulY, 'soul').setScale(SOUL_SCALE).setTint(this.mixTint(AXIS_META[this.mainAxis].tint)).setDepth(21)
     }
 
@@ -647,18 +652,94 @@ export class HellArenaScene extends Phaser.Scene {
 
     this.runStartMs = this.time.now
     const initialRoom = Math.max(1, Math.min(TOTAL_ROOMS, Math.round(this.cfg.startRoom ?? 1)))
+    this.claimedRewardRooms.clear()
+    this.pendingJumpRewards = []
+    this.currentJumpRewardRoom = null
+    this.queueSkippedRewardsBefore(initialRoom)
     this.loadRoom(initialRoom)
+    if (!this.floorIntroPaused && !this.controlsGuidePaused && this.pendingJumpRewards.length > 0) {
+      this.openNextPendingJumpReward()
+    }
     this.emitHud()
+  }
+
+  private queueSkippedRewardsBefore(targetRoom: number): void {
+    if (targetRoom <= ACT1_FINAL_ROOM) {
+      const skipped = [3, 6, 9, 12, 15].filter((r) => r < targetRoom && !this.claimedRewardRooms.has(r))
+      if (this.cfg.profile.mode === 'solo') {
+        for (const r of skipped) {
+          this.claimedRewardRooms.add(r)
+          this.dmgMult += 0.25
+          this.fireRateMult += 0.12
+          this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 25)
+        }
+        return
+      }
+      this.pendingJumpRewards.push(...skipped)
+    } else if (targetRoom > ACT2_FIRST_ROOM && !this.claimedRewardRooms.has(ACT2_FIRST_ROOM)) {
+      this.pendingJumpRewards.push(ACT2_FIRST_ROOM)
+    }
+  }
+
+  private openNextPendingJumpReward(): boolean {
+    if (this.pendingJumpRewards.length === 0) {
+      if (this.currentJumpRewardRoom !== null) {
+        this.currentJumpRewardRoom = null
+        this.roomPaused = false
+        this.evolvedNotice = '건너뛴 층 각성 완료! 전투 시작!'
+        this.evolvedTimer = 2.0
+        this.inputAdapter.reset()
+        this.emitHud()
+      }
+      return false
+    }
+    const nextRoom = this.pendingJumpRewards.shift()!
+    this.currentJumpRewardRoom = nextRoom
+    this.roomPaused = true
+    this.inputAdapter.reset()
+
+    if (nextRoom === ACT2_FIRST_ROOM) {
+      this.pendingAct2PatchAfterCore = true
+      this.evolvedNotice = '건너뛴 7층 1방 강화 (변이 코어 → 패치)'
+      this.evolvedTimer = 99
+      this.bus.emit('act2Choices', {
+        title: '건너뛴 7층 · 변이 코어 1종 선택 (Lv.1)',
+        subtitle: '선택 후 금지된 패치를 1장 더 고르고 보스전에 진입합니다.',
+        choices: this.act2Tracker.rollCoreChoices(),
+      })
+      this.emitHud()
+      return true
+    }
+
+    const floorNum = getFloorNumberForRoom(nextRoom)
+    const remaining = this.pendingJumpRewards.length + 1
+    this.evolvedNotice = `건너뛴 ${floorNum}층 보스 각성 (남은 ${remaining}회)`
+    this.evolvedTimer = 99
+    this.bus.emit('brandChoices', this.tracker.rollChoices(true, this.mainAxis, nextRoom, this.hasLightHoming))
+    this.emitHud()
+    return true
   }
 
   jumpToRoom(roomNum: number): void {
     const target = Math.max(1, Math.min(TOTAL_ROOMS, Math.round(roomNum)))
+    this.roomAdvanceTimer?.remove()
+    this.roomAdvanceTimer = null
     this.cameras.main.resetFX()
     this.roomPaused = false
+    this.floorIntroPaused = false
+    this.controlsGuidePaused = false
     this.isRoomTransitioning = false
     this.runEnded = false
     this.bossRewardClaimed = false
+    this.pendingAct2PatchAfterCore = false
+    this.pendingJumpRewards = []
+    this.currentJumpRewardRoom = null
+    this.queueSkippedRewardsBefore(target)
     this.loadRoom(target)
+    if (!this.floorIntroPaused && !this.controlsGuidePaused && this.pendingJumpRewards.length > 0) {
+      this.openNextPendingJumpReward()
+      return
+    }
     this.emitHud()
   }
 
@@ -739,6 +820,13 @@ export class HellArenaScene extends Phaser.Scene {
       this.evolvedTimer = 3.0
     }
 
+    if (this.currentJumpRewardRoom !== null) {
+      this.claimedRewardRooms.add(this.currentJumpRewardRoom)
+      this.openNextPendingJumpReward()
+      return
+    }
+
+    this.claimedRewardRooms.add(this.currentRoom)
     this.roomPaused = false
     if (this.currentRoom < TOTAL_ROOMS) {
       this.transitionToRoom(this.currentRoom + 1)
@@ -763,6 +851,10 @@ export class HellArenaScene extends Phaser.Scene {
       this.bus.emit('controlsGuide', { act })
       return
     }
+    if (this.pendingJumpRewards.length > 0) {
+      this.openNextPendingJumpReward()
+      return
+    }
     this.inputAdapter.reset()
   }
 
@@ -770,6 +862,10 @@ export class HellArenaScene extends Phaser.Scene {
     if (!this.controlsGuidePaused) return
     this.runStartMs += Math.max(0, this.time.now - this.controlsGuidePauseStartMs)
     this.controlsGuidePaused = false
+    if (this.pendingJumpRewards.length > 0) {
+      this.openNextPendingJumpReward()
+      return
+    }
     this.inputAdapter.reset()
   }
 
@@ -799,6 +895,13 @@ export class HellArenaScene extends Phaser.Scene {
       }
     }
 
+    if (this.currentJumpRewardRoom !== null) {
+      this.claimedRewardRooms.add(this.currentJumpRewardRoom)
+      this.openNextPendingJumpReward()
+      return
+    }
+
+    this.claimedRewardRooms.add(this.currentRoom)
     this.roomPaused = false
     if (this.currentRoom < TOTAL_ROOMS) {
       this.transitionToRoom(this.currentRoom + 1)
@@ -1627,18 +1730,22 @@ export class HellArenaScene extends Phaser.Scene {
     orbiting = false
   ): void {
     const isBroken = !blocksProjectiles
-    const shadow = this.add.image(x, y - 4, 'fx-shadow').setDepth(10).setScale(isBroken ? 1.5 : 1.38, 0.78).setAlpha(0.58)
+    const shadow = this.add
+      .image(x, y - 4, 'fx-shadow')
+      .setDepth(10)
+      .setScale((isBroken ? 1.5 : 1.38) * ENTITY_SCALE, 0.78 * ENTITY_SCALE)
+      .setAlpha(0.58)
     const sprite = this.add
       .image(x, y, tex)
       .setOrigin(0.5, 0.93)
-      .setScale(isBroken ? 0.52 : isMirror ? 0.68 : 0.56)
+      .setScale((isBroken ? 0.52 : isMirror ? 0.68 : 0.56) * ENTITY_SCALE)
       .setDepth(20 + y * 0.01)
     const glow = this.add
-      .image(x, y - 78, 'fx-glow')
+      .image(x, y - Math.round(78 * ENTITY_SCALE), 'fx-glow')
       .setDepth(25)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setTint(isMirror ? 0x2dd4bf : tex === 'pillar-f2' ? 0xe63946 : 0xf59e0b)
-      .setScale(isBroken ? 0.01 : isMirror ? 0.95 : 0.72)
+      .setScale((isBroken ? 0.01 : isMirror ? 0.95 : 0.72) * ENTITY_SCALE)
       .setAlpha(isBroken ? 0 : isMirror ? 0.34 : 0.18)
     const orbitAngle = orbiting ? Math.atan2((y - FLOOR4_CENTER.y) / 240, (x - FLOOR4_CENTER.x) / 370) : undefined
     this.pillars.push({
@@ -1647,8 +1754,8 @@ export class HellArenaScene extends Phaser.Scene {
       glow,
       x,
       y: y + PILLAR_COLLIDER.yOffset,
-      rx: isMirror ? Math.round(PILLAR_COLLIDER.rx * 1.45) : PILLAR_COLLIDER.rx,
-      ry: isMirror ? Math.round(PILLAR_COLLIDER.ry * 1.38) : PILLAR_COLLIDER.ry,
+      rx: Math.round((isMirror ? PILLAR_COLLIDER.rx * 1.45 : PILLAR_COLLIDER.rx) * ENTITY_SCALE),
+      ry: Math.round((isMirror ? PILLAR_COLLIDER.ry * 1.38 : PILLAR_COLLIDER.ry) * ENTITY_SCALE),
       blocksProjectiles,
       isMirror,
       orbiting,
@@ -1670,15 +1777,15 @@ export class HellArenaScene extends Phaser.Scene {
   private spawnEnemy(kind: AnyEnemyKind, x: number, y: number, elite: boolean): void {
     const id = this.nextEnemyId++
     const spec = ENEMY_SPAWN_SPECS[kind]
-    const baseScale = elite && spec.eliteScale !== undefined ? spec.eliteScale : spec.scale
+    const baseScale = (elite && spec.eliteScale !== undefined ? spec.eliteScale : spec.scale) * ENTITY_SCALE
     const karmaHpMult = this.cfg.karmaHardMode ? 1.3 : 1.0
     const karmaDmgMult = this.cfg.karmaHardMode ? 1.25 : 1.0
     const maxHp = Math.round((elite && spec.eliteMaxHp !== undefined ? spec.eliteMaxHp : spec.maxHp) * karmaHpMult)
-    const radius = elite && spec.eliteRadius !== undefined ? spec.eliteRadius : spec.radius
+    const radius = Math.round((elite && spec.eliteRadius !== undefined ? spec.eliteRadius : spec.radius) * ENTITY_SCALE)
     const speed = elite && spec.eliteSpeed !== undefined ? spec.eliteSpeed : spec.speed
     const rawDmg = elite && spec.eliteDmg !== undefined ? spec.eliteDmg : spec.dmg
     const dmg = rawDmg > 0 ? Math.round(rawDmg * karmaDmgMult) : 0
-    const shadowScale = elite && spec.eliteShadowScale !== undefined ? spec.eliteShadowScale : spec.shadowScale
+    const shadowScale = (elite && spec.eliteShadowScale !== undefined ? spec.eliteShadowScale : spec.shadowScale) * ENTITY_SCALE
 
     const shadow = this.add
       .image(x, y, 'fx-shadow')
@@ -1694,11 +1801,11 @@ export class HellArenaScene extends Phaser.Scene {
     else if (spec.baseTint !== undefined) sprite.setTint(spec.baseTint)
 
     const eyeGlow = this.add
-      .image(x, y - spec.eyeOffsetY, 'fx-glow')
+      .image(x, y - Math.round(spec.eyeOffsetY * ENTITY_SCALE), 'fx-glow')
       .setDepth(43)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setTint(spec.eyeColor)
-      .setScale(spec.eyeScale)
+      .setScale(spec.eyeScale * ENTITY_SCALE)
       .setAlpha(spec.eyeAlpha)
 
     const [timerBase, timerSpan] = spec.initialAttackTimer
@@ -2117,7 +2224,7 @@ export class HellArenaScene extends Phaser.Scene {
       this.dustTimer = 0
     }
 
-    this.clampAndPushPillars(this.heroX, this.heroY, 20, (nx, ny) => {
+    this.clampAndPushPillars(this.heroX, this.heroY, Math.round(20 * ENTITY_SCALE), (nx, ny) => {
       this.heroX = nx
       this.heroY = ny
     })
@@ -2468,6 +2575,7 @@ export class HellArenaScene extends Phaser.Scene {
         })
       } else if (this.cfg.profile.mode === 'solo') {
         this.roomPaused = true
+        this.claimedRewardRooms.add(this.currentRoom)
         this.dmgMult += 0.25
         this.fireRateMult += 0.12
         this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 25)
@@ -2821,7 +2929,7 @@ export class HellArenaScene extends Phaser.Scene {
       kind === 'f2_404_pulse'
         ? '⚠️ 404 단절 대파동! 기둥 뒤 초록 안전지대로 숨어라!'
         : kind === 'f4_mirror_flash'
-          ? '⚠️ 천면 섬광 파동! 공전하는 거울 기둥 뒤로 숨어라!'
+          ? '⚠️ 천면 섬광 파동! 거울 기둥 뒤로 숨어라!'
           : '⚠️ 백지 소멸 광선(無)! 온전한 붓꽂이 석주 뒤로 숨어라! (부서진 석주 불가)'
     this.bossBannerTimer = maxTimer
     playSound('gong')
@@ -3027,7 +3135,7 @@ export class HellArenaScene extends Phaser.Scene {
         e.eyeGlow.setScale(spec.eyeScale).setAlpha(this.isExplored(e.x, e.y) ? 0.12 : pulse)
       }
 
-      if (dist <= e.radius + 16) {
+      if (dist <= e.radius + Math.round(16 * ENTITY_SCALE)) {
         this.damageHero(e.dmg)
         if (e.kind === 'bat' && e.batPhase === 'lunge') {
           e.batPhase = 'recover'

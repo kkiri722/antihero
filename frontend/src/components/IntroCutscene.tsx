@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CUTSCENE_VIDEO_FILTERS, CutsceneAtmosphere } from './CutsceneAtmosphere'
 
 interface IntroCutsceneProps {
   repoLabel?: string | null
@@ -36,31 +37,31 @@ export function IntroCutscene({ repoLabel, onComplete }: IntroCutsceneProps) {
         start: 0,
         end: 5.3,
         tag: '01 / 04 · 404 나루터',
-        headline: '끝나지 못한 코드들이 밤마다 떠내려온다.',
-        sub: '원래 난 낮잠이나 자던 404 나루터의 뱃사공이었다.',
+        headline: '원래 이 나루터는 꽤 한적한 곳이었다.',
+        sub: '바이브코딩이 퍼지자, 버려진 프로그램들이 폭포처럼 쏟아져 내렸다.',
       },
       {
         start: 5.3,
         end: 12.23,
-        tag: '02 / 04 · 포맷 영장',
-        headline: '염라대왕이 영구 포맷(FORMAT)을 선고했다.',
-        sub: '미완성, 스타 0개, 방치된 흔적은 전부 지옥 6층으로.',
+        tag: '02 / 04 · 일괄 삭제 선고',
+        headline: '염라대왕은 다 쓰레기라며 일괄 삭제를 명했다.',
+        sub: '어차피 자동 포맷(FORMAT)할 거, 404 나루터도 닫아 버리겠다나.',
       },
       {
         start: 12.23,
         end: 17.13,
-        tag: '03 / 04 · 미련의 불씨',
-        headline: '다들 버렸다지만, 만져보면 아직 뜨겁다.',
+        tag: '03 / 04 · 마지막 불씨',
+        headline: '귀찮지만 치우려다, 이 녀석만은 손을 멈췄다.',
         sub: repoLabel
-          ? `새벽까지 붙잡던 미련이 남았거든… 일어나라, ${repoLabel}.`
-          : '새벽까지 붙잡던 미련이 남았거든… 내 부적부터 믿고 따라와.',
+          ? `찍어낸 쓰레기가 아니잖아, ${repoLabel}. 어차피 닫힐 나루터, 너부터 살려보지.`
+          : '찍어낸 쓰레기가 아니잖아. 어차피 닫힐 나루터, 너부터 살려보지.',
       },
       {
         start: 17.13,
         end: Math.max(duration, 23.0),
         tag: '04 / 04 · 1층 나태지옥',
         headline: '"이것들은 죄가 아니라 미련이다."',
-        sub: '포맷당하기 전에, 1층 나태지옥부터 뒤엎으러 간다.',
+        sub: '문 닫기 전에 마지막 항해다. 지옥 1층부터 그 판결, 뒤엎으러 간다.',
         isBrush: true,
       },
     ],
@@ -140,7 +141,10 @@ export function IntroCutscene({ repoLabel, onComplete }: IntroCutsceneProps) {
         onTimeUpdate={(ev) => setCurrentTime(ev.currentTarget.currentTime)}
         onEnded={finish}
         className="absolute inset-0 w-full h-full object-cover"
+        style={{ filter: CUTSCENE_VIDEO_FILTERS.intro }}
       />
+
+      <CutsceneAtmosphere variant="intro" />
 
       {/* Top cinematic vignette */}
       <div

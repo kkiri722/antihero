@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { CUTSCENE_VIDEO_FILTERS, CutsceneAtmosphere } from './CutsceneAtmosphere'
 
 interface Act2TransitionCutsceneProps {
   onComplete: () => void
@@ -110,7 +111,10 @@ export function Act2TransitionCutscene({ onComplete }: Act2TransitionCutscenePro
         onTimeUpdate={(ev) => setCurrentTime(ev.currentTarget.currentTime)}
         onEnded={finish}
         className="absolute inset-0 w-full h-full object-cover"
+        style={{ filter: CUTSCENE_VIDEO_FILTERS.act2 }}
       />
+
+      <CutsceneAtmosphere variant="act2" />
 
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-28 z-20"

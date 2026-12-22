@@ -29,6 +29,7 @@ interface WallLanternEntity {
 interface IronGateEntity {
   spec: IronGateSpec
   sprite: Phaser.GameObjects.Image
+  warnGlow: Phaser.GameObjects.Image
   state: 'open' | 'warning' | 'closed'
   timer: number
   hitThisClose: boolean
@@ -39,6 +40,7 @@ interface CompressionState {
   timer: number
   factor: number
   barSprites: Phaser.GameObjects.Image[]
+  barGlows: Phaser.GameObjects.Image[]
 }
 
 const HERO_BASE_LANTERN = 310
@@ -169,8 +171,17 @@ export class Floor5Controller implements FloorController {
   private cageSpots: readonly { readonly x: number; readonly y: number }[] = []
   private room14CageTriggered = false
   private roomElapsed = 0
-  private pendingCage: { x: number; y: number; timer: number } | null = null
+  private pendingCage: {
+    x: number
+    y: number
+    timer: number
+    maxTimer: number
+    ring: Phaser.GameObjects.Image | null
+    glow: Phaser.GameObjects.Image | null
+  } | null = null
   private soulIsolated = false
+  private cageRing?: Phaser.GameObjects.Image
+  private rageAura?: Phaser.GameObjects.Image
   private lanternBoostTimer = 0
   private lanternDimTimer = 0
   private blackoutTimer = 0
@@ -179,15 +190,10 @@ export class Floor5Controller implements FloorController {
   private searchlightExposure = 0
   private searchlightAlarmCd = 0
   private crushHitCd = 0
-  private lanternSealTriggered = false
-  private lanternSeal: { active: boolean; timer: number; targetIds: string[] } = {
-    active: false,
-    timer: 0,
-    targetIds: [],
-  }
+  private counterCooldown = 7.5
   private overlayGfx?: Phaser.GameObjects.Graphics
   private overlayDrawn = false
-  private compression: CompressionState = { phase: 'idle', timer: 0, factor: 0, barSprites: [] }
+  private compression: CompressionState = { phase: 'idle', timer: 0, factor: 0, barSprites: [], barGlows: [] }
 
   preload(scene: Phaser.Scene): void {
     scene.load.image('mob-shadow-f5', '/game/sprites/mob-shadow-f5.webp')
@@ -217,7 +223,7 @@ export class Floor5Controller implements FloorController {
     this.lanternBoostTimer = 0
     this.lanternDimTimer = 0
     this.blackoutTimer = 0
-    this.compression = { phase: 'idle', timer: 0, factor: 0, barSprites: [] }
+    this.compression = { phase: 'idle', timer: 0, factor: 0, barSprites: [], barGlows: [] }
 
     for (const p of layout.pillars) {
       host.spawnPillar(p.x, p.y, 'pillar-f5', true, false, false)
@@ -233,12 +239,19 @@ export class Floor5Controller implements FloorController {
     }
 
     if (roomIndexInFloor === 2) {
-      this.lanternSealTriggered = false
+      this.counterCooldown = 7.0
       const barCoords = [
         [635, 495], [1024, 345], [1413, 495], [1545, 615],
         [1413, 735], [1024, 885], [635, 735], [503, 615],
       ]
       for (const [bx, by] of barCoords) {
+        const glow = host.scene.add
+          .image(bx, by - 12, 'fx-glow')
+          .setDepth(43)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setTint(0xff2a3c)
+          .setScale(1.15)
+          .setAlpha(0)
         const sp = host.scene.add
           .image(bx, by, 'gate-f5')
           .setOrigin(0.5, 0.85)
@@ -246,6 +259,7 @@ export class Floor5Controller implements FloorController {
           .setAlpha(0)
           .setDepth(20 + by * 0.01)
         this.compression.barSprites.push(sp)
+        this.compression.barGlows.push(glow)
       }
       host.setBossBanner("고독판관 '독방지기 무명' — \"아무도 안 보는 곳에서 누가 널 기억하겠느냐.\"", 2.2)
       playSound('gong')
@@ -272,24 +286,74 @@ export class Floor5Controller implements FloorController {
       castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
     }
 
-    // Update pending cage warning telegraph
+    // Update pending cage warning telegraph (textured brush ring + glow, no raw circle)
     if (this.pendingCage) {
       this.pendingCage.timer -= dt
-      if (this.overlayGfx) {
-        const pulse = 0.55 + Math.sin(nowSec * 16) * 0.35
-        this.overlayGfx.lineStyle(4, 0xff4d5a, pulse)
-        this.overlayGfx.strokeCircle(this.pendingCage.x, this.pendingCage.y - 12, 46)
-        this.overlayDrawn = true
+      const prog = 1 - Math.max(0, this.pendingCage.timer / this.pendingCage.maxTimer)
+      if (this.pendingCage.ring) {
+        const s = 0.85 - prog * 0.42
+        this.pendingCage.ring.setScale(s, s * 0.72).setRotation(nowSec * 3.2).setAlpha(0.55 + prog * 0.4)
+      }
+      if (this.pendingCage.glow) {
+        this.pendingCage.glow.setScale(0.9 + prog * 0.45).setAlpha(0.24 + prog * 0.28)
       }
       if (this.pendingCage.timer <= 0) {
-        const { x, y } = this.pendingCage
+        const { x, y, ring, glow } = this.pendingCage
+        ring?.destroy()
+        glow?.destroy()
         this.pendingCage = null
         host.spawnEnemy('cage', x, y, false)
         this.soulIsolated = true
         host.setSoulIsolated(true, x, y - 34)
+        this.cageRing?.destroy()
+        this.cageRing = host.scene.add
+          .image(x, y - 6, 'fx-ring-brush')
+          .setDepth(12)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setTint(0xff4d5a)
+          .setScale(0.68, 0.48)
+          .setAlpha(0.8)
         host.spawnRing(x, y - 16, 0xff4d5a, 96)
-        host.setBossBanner('🔒 망령 격리! 케이지 자물쇠를 부숴 구출해!', 2.2)
+        host.setBossBanner('🔒 동료 영혼 봉인! 보스가 영혼의 힘으로 무적 — 붉은 사슬 끝 케이지를 부숴 해방하라!', 3.0)
         playSound('hit')
+      }
+    }
+
+    // Visual soul-seal tether connecting active cage to boss so the invulnerability reason is unmistakable
+    const activeCage = host.enemies.find((o) => o.kind === 'cage' && o.hp > 0)
+    const activeBoss = host.enemies.find((o) => o.kind === 'boss-f5' && o.hp > 0)
+    if (activeCage) {
+      if (this.cageRing) {
+        const pulse = 0.6 + Math.sin(nowSec * 8) * 0.25
+        this.cageRing
+          .setPosition(activeCage.x, activeCage.y - 6)
+          .setRotation(nowSec * 1.4)
+          .setScale(0.66 + Math.sin(nowSec * 6) * 0.05, (0.66 + Math.sin(nowSec * 6) * 0.05) * 0.72)
+          .setAlpha(pulse)
+      }
+      if (activeBoss && this.overlayGfx) {
+        const pulse = 0.45 + Math.sin(nowSec * 12) * 0.28
+        this.overlayGfx.lineStyle(11, 0xff2a3c, pulse * 0.26)
+        this.overlayGfx.lineBetween(activeCage.x, activeCage.y - 32, activeBoss.x, activeBoss.y - 54)
+        this.overlayGfx.lineStyle(3.5, 0xfde047, pulse * 0.85)
+        this.overlayGfx.lineBetween(activeCage.x, activeCage.y - 32, activeBoss.x, activeBoss.y - 54)
+        this.overlayDrawn = true
+      }
+    } else if (this.cageRing) {
+      this.cageRing.destroy()
+      this.cageRing = undefined
+    }
+
+    // Soft feathered Rage aura behind boss (replaces misleading raw red circle)
+    if (this.rageAura) {
+      if (activeBoss && activeBoss.isRage) {
+        const s = 2.4 + Math.sin(nowSec * 5.2) * 0.22
+        this.rageAura
+          .setPosition(activeBoss.x, activeBoss.y - 58)
+          .setScale(s)
+          .setAlpha(0.24 + Math.sin(nowSec * 6.5) * 0.07)
+      } else {
+        this.rageAura.setAlpha(0)
       }
     }
 
@@ -313,9 +377,6 @@ export class Floor5Controller implements FloorController {
 
     // Compression walls (Room 15)
     this.updateCompressionWalls(dt, nowSec, host)
-
-    // Lantern Triangle Resonance Seal (Room 15 HP 50% MMO Link Mechanic)
-    this.updateLanternSeal(dt, nowSec, host)
 
     // Dynamic lantern darkness redraw
     const heroLightRadius =
@@ -438,14 +499,19 @@ export class Floor5Controller implements FloorController {
       if (prevP !== e.jailerPhase) host.restoreEnemyTint(e)
       if (e.jailerPhase === 'windup' && this.overlayGfx) {
         const ang = Math.atan2(e.aimY, e.aimX)
-        this.overlayGfx.fillStyle(0xffac1c, 0.22)
+        // Soft borderless amber wash (no sharp vector outline box)
+        this.overlayGfx.fillStyle(0xf59e0b, 0.16)
         this.overlayGfx.beginPath()
-        this.overlayGfx.moveTo(e.x, e.y - 16)
-        this.overlayGfx.arc(e.x, e.y - 16, 175, ang - 0.65, ang + 0.65)
+        this.overlayGfx.moveTo(e.x, e.y - 12)
+        this.overlayGfx.arc(e.x, e.y - 12, 168, ang - 0.6, ang + 0.6)
         this.overlayGfx.closePath()
         this.overlayGfx.fillPath()
-        this.overlayGfx.lineStyle(3, 0xff4d5a, 0.85)
-        this.overlayGfx.strokePath()
+        this.overlayGfx.fillStyle(0xff4d5a, 0.18)
+        this.overlayGfx.beginPath()
+        this.overlayGfx.moveTo(e.x, e.y - 12)
+        this.overlayGfx.arc(e.x, e.y - 12, 92, ang - 0.52, ang + 0.52)
+        this.overlayGfx.closePath()
+        this.overlayGfx.fillPath()
         this.overlayDrawn = true
       }
       if (res.enteredSlam) {
@@ -509,11 +575,14 @@ export class Floor5Controller implements FloorController {
       return
     }
     const isRage = Boolean(e.isRage)
-    if (isRage && this.overlayGfx) {
-      const aura = 0.22 + Math.sin(host.nowMs * 0.014) * 0.1
-      this.overlayGfx.lineStyle(4, 0xff2a3c, aura)
-      this.overlayGfx.strokeCircle(e.x, e.y - 54, 78 + Math.sin(host.nowMs * 0.018) * 6)
-      this.overlayDrawn = true
+    if (isRage && !this.rageAura) {
+      this.rageAura = host.scene.add
+        .image(e.x, e.y - 58, 'fx-glow')
+        .setDepth(18)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(0xff2a3c)
+        .setScale(2.4)
+        .setAlpha(0.24)
     }
 
     const speedMult = isRage ? 0.86 : 0.66
@@ -531,16 +600,6 @@ export class Floor5Controller implements FloorController {
       }
       host.setBossBanner('독방지기 무명 — "벽이 좁아진다… 혼자 견뎌보아라!"', 2.2)
       playSound('gong')
-    } else if (!this.lanternSealTriggered && !this.lanternSeal.active && e.hp <= e.maxHp * 0.5 && this.wallLanterns.length >= 3) {
-      this.lanternSealTriggered = true
-      const targets = this.wallLanterns.slice(0, 3)
-      for (const wl of targets) {
-        wl.lit = false
-        wl.sprite.setTint(0x52525b)
-      }
-      this.lanternSeal = { active: true, timer: 8.5, targetIds: targets.map((w) => w.id) }
-      host.setBossBanner('🏮 등불 공명 결계! 빛나는 3개 벽 등불에 다가가거나 쏴서 전부 점화하라!', 3.6)
-      playSound('gong')
     } else if (stage === 1 && e.hp <= e.maxHp * 0.33) {
       e.phaseStage = 2
       e.isRage = true
@@ -554,6 +613,47 @@ export class Floor5Controller implements FloorController {
       castBossF5SummonShadows(e, host)
       host.setBossBanner('🔥 독방지기 무명 [광폭] — "투구가 깨졌다! 어둠 속에서 이름을 불러봐라!!"', 2.6)
       playSound('gong')
+    }
+
+    if (!host.raidMechanicActive && !host.bossWipe && !this.soulIsolated && this.compression.phase !== 'warning') {
+      this.counterCooldown -= dt
+      if (this.counterCooldown <= 0) {
+        this.counterCooldown = isRage ? 8.5 : 10.5
+        host.startJustSpaceCounter({
+          title: '철퇴 소등 강타! 타이밍 맞춰 F 패링!',
+          boss: e,
+          durationSec: 0.95,
+          windowSec: 0.38,
+          onSuccess: () => {
+            this.blackoutTimer = 0
+            this.lanternDimTimer = 0
+            this.lanternBoostTimer = Math.max(this.lanternBoostTimer, 4.5)
+            for (const wl of this.wallLanterns) {
+              if (!wl.lit) this.igniteLantern(wl, host)
+            }
+            for (const o of host.enemies) {
+              if (o.kind === 'shadow' && o.hp > 0) {
+                o.staggerTimer = Math.max(o.staggerTimer, 2.2)
+              }
+            }
+            host.clearEnemyProjectiles()
+            e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.05))
+            e.groggyTimer = 2.5
+            e.attackTimer = 2.8
+            host.spawnLightFlash(e.x, e.y - 54, 0xffb347, 3.4, 340)
+            host.spawnRing(e.x, e.y - 54, 0xfde047, 250)
+            host.setBossBanner('⚡ 철퇴 패링! 등불 전체 점화 + 그림자 경직 + 2.5초 그로기 (-5% HP)!', 2.5)
+            playSound('clear')
+          },
+          onFail: () => {
+            this.lanternDimTimer = Math.max(this.lanternDimTimer, 3.8)
+            host.damageHero(isRage ? 24 : 20)
+            host.spawnShockwaveRing(e.x, e.y - 12, 540, 340, isRage ? 24 : 20, 0xff2a3c)
+            host.setBossBanner('패링 실패! 철퇴 충격파 + 등불 어두워짐!', 2.0)
+          },
+        })
+        return
+      }
     }
 
     if (e.attackTimer <= 0) {
@@ -639,16 +739,32 @@ export class Floor5Controller implements FloorController {
     if (e.kind === 'cage') {
       this.soulIsolated = false
       host.setSoulIsolated(false)
-      host.healHero(10)
-      this.lanternBoostTimer = Math.max(this.lanternBoostTimer, 4.0)
+      this.cageRing?.destroy()
+      this.cageRing = undefined
+      host.healHero(12)
+      host.clearEnemyProjectiles()
+      this.blackoutTimer = 0
+      this.lanternDimTimer = 0
+      this.lanternBoostTimer = Math.max(this.lanternBoostTimer, 4.5)
+      for (const wl of this.wallLanterns) {
+        if (!wl.lit) this.igniteLantern(wl, host)
+      }
+      for (const o of host.enemies) {
+        if (o.kind === 'shadow' && o.hp > 0) {
+          o.staggerTimer = Math.max(o.staggerTimer, 2.2)
+        }
+      }
       const boss = host.enemies.find((o) => o.kind === 'boss-f5' && o.hp > 0)
       if (boss) {
-        boss.groggyTimer = 2.5
-        boss.attackTimer = 2.8
+        boss.hp = Math.max(1, boss.hp - Math.round(boss.maxHp * 0.06))
+        boss.groggyTimer = 3.0
+        boss.attackTimer = 3.2
       }
-      host.spawnRing(e.x, e.y - 24, 0xf5c542, 155)
-      host.spawnLightFlash(e.x, e.y - 24, 0xf5c542, 2.8, 300)
-      host.setBossBanner('🔓 망령 구출! 독방지기 무명 2.5초 그로기 (피해 1.35배)!', 2.2)
+      host.triggerHitstop(0.12)
+      host.shakeCamera(200, 0.011)
+      host.spawnRing(e.x, e.y - 24, 0xf5c542, 185)
+      host.spawnLightFlash(e.x, e.y - 24, 0xf5c542, 3.2, 340)
+      host.setBossBanner('🔓 영혼 해방! 보스 봉인 파쇄(-6% HP · 3초 그로기) + 등불 전체 점화 + HP +12!', 2.6)
       playSound('clear')
       return
     }
@@ -656,11 +772,18 @@ export class Floor5Controller implements FloorController {
       // Free any remaining cage, relight all lanterns, retract walls
       this.soulIsolated = false
       host.setSoulIsolated(false)
+      this.cageRing?.destroy()
+      this.cageRing = undefined
+      this.rageAura?.destroy()
+      this.rageAura = undefined
+      this.pendingCage?.ring?.destroy()
+      this.pendingCage?.glow?.destroy()
       this.pendingCage = null
       this.blackoutTimer = 0
       this.compression.phase = 'idle'
       this.compression.factor = 0
       for (const sp of this.compression.barSprites) sp.setAlpha(0)
+      for (const gl of this.compression.barGlows) gl.setAlpha(0)
       for (const wl of this.wallLanterns) wl.lit = true
       for (let i = host.enemies.length - 1; i >= 0; i--) {
         const o = host.enemies[i]
@@ -681,8 +804,11 @@ export class Floor5Controller implements FloorController {
     if (this.soulIsolated) {
       return { name, invulnerable: true, status: '🔒 망령 격리 중 (보스 무적) — 케이지 자물쇠를 부숴 구출!' }
     }
+    if ((boss.groggyTimer ?? 0) > 0) {
+      return { name, invulnerable: false, status: '⚡ 철퇴 패링/구출 · 그로기! (피해 1.35배)' }
+    }
     if (this.blackoutTimer > 0) {
-      return { name, invulnerable: false, status: '🌑 소등! 벽 등불을 다시 켜서 시야 확보!' }
+      return { name, invulnerable: false, status: '🌑 소등! 벽 등불을 켜거나 F 철퇴 패링으로 점화!' }
     }
     if (this.compression.phase === 'warning' || this.compression.phase === 'active') {
       return { name, invulnerable: false, status: '⛓️ 철창 압축 중 — 중앙 안전 레인 유지!' }
@@ -699,17 +825,27 @@ export class Floor5Controller implements FloorController {
       wl.glow.destroy()
     }
     this.wallLanterns = []
-    for (const ig of this.ironGates) ig.sprite.destroy()
+    for (const ig of this.ironGates) {
+      ig.sprite.destroy()
+      ig.warnGlow.destroy()
+    }
     this.ironGates = []
     for (const sp of this.compression.barSprites) sp.destroy()
-    this.compression = { phase: 'idle', timer: 0, factor: 0, barSprites: [] }
+    for (const gl of this.compression.barGlows) gl.destroy()
+    this.compression = { phase: 'idle', timer: 0, factor: 0, barSprites: [], barGlows: [] }
+    this.pendingCage?.ring?.destroy()
+    this.pendingCage?.glow?.destroy()
     this.pendingCage = null
+    this.cageRing?.destroy()
+    this.cageRing = undefined
+    this.rageAura?.destroy()
+    this.rageAura = undefined
     this.soulIsolated = false
     this.activeLights = []
     this.searchlightExposure = 0
     this.searchlightAlarmCd = 0
     this.crushHitCd = 0
-    this.lanternSeal = { active: false, timer: 0, targetIds: [] }
+    this.counterCooldown = 7.0
     if (this.overlayDrawn) {
       this.overlayGfx?.clear()
       this.overlayDrawn = false
@@ -812,6 +948,13 @@ export class Floor5Controller implements FloorController {
   }
 
   private spawnIronGate(spec: IronGateSpec, host: ArenaHost): void {
+    const warnGlow = host.scene.add
+      .image(spec.x, spec.y - 8, 'fx-glow')
+      .setDepth(43)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xff4d5a)
+      .setScale(1.15, 0.72)
+      .setAlpha(0)
     const sprite = host.scene.add
       .image(spec.x, spec.y, 'gate-f5')
       .setOrigin(0.5, 0.85)
@@ -821,6 +964,7 @@ export class Floor5Controller implements FloorController {
     this.ironGates.push({
       spec,
       sprite,
+      warnGlow,
       state: 'open',
       timer: spec.phaseOffset,
       hitThisClose: false,
@@ -836,7 +980,8 @@ export class Floor5Controller implements FloorController {
       if (cycle >= closeStart) {
         if (ig.state !== 'closed') {
           ig.state = 'closed'
-          ig.sprite.setAlpha(0.95)
+          ig.sprite.clearTint().setAlpha(0.95)
+          ig.warnGlow.setAlpha(0)
           ig.hitThisClose = false
           host.spawnRing(ig.spec.x, ig.spec.y, 0x94a3b8, 56)
         }
@@ -852,79 +997,14 @@ export class Floor5Controller implements FloorController {
         }
       } else if (cycle >= warnStart) {
         ig.state = 'warning'
-        ig.sprite.setAlpha(0.28 + Math.sin(nowSec * 18) * 0.14)
-        if (this.overlayGfx) {
-          this.overlayGfx.lineStyle(3, 0xff4d5a, 0.72)
-          this.overlayGfx.strokeRect(
-            ig.spec.x - ig.spec.halfW,
-            ig.spec.y - ig.spec.halfH,
-            ig.spec.halfW * 2,
-            ig.spec.halfH * 2
-          )
-          this.overlayDrawn = true
-        }
+        const pulse = 0.28 + Math.sin(nowSec * 18) * 0.16
+        ig.sprite.setTint(0xff4d5a).setAlpha(pulse + 0.08)
+        ig.warnGlow.setAlpha(pulse)
       } else {
         ig.state = 'open'
-        ig.sprite.setAlpha(0)
+        ig.sprite.clearTint().setAlpha(0)
+        ig.warnGlow.setAlpha(0)
       }
-    }
-  }
-
-  private updateLanternSeal(dt: number, nowSec: number, host: ArenaHost): void {
-    if (!this.lanternSeal.active) return
-    const boss = host.enemies.find((o) => o.kind === 'boss-f5' && o.hp > 0)
-    if (!boss) {
-      this.lanternSeal.active = false
-      return
-    }
-    this.lanternSeal.timer -= dt
-    const targets = this.wallLanterns.filter((wl) => this.lanternSeal.targetIds.includes(wl.id))
-    let litCount = 0
-    if (this.overlayGfx && targets.length >= 3) {
-      const pulse = 0.55 + Math.sin(nowSec * 14) * 0.3
-      this.overlayGfx.lineStyle(3, 0xfde047, pulse * 0.72)
-      for (let i = 0; i < targets.length; i++) {
-        const a = targets[i]
-        const b = targets[(i + 1) % targets.length]
-        this.overlayGfx.lineBetween(a.x, a.y - 18, b.x, b.y - 18)
-      }
-      for (const wl of targets) {
-        if (wl.lit) litCount += 1
-        this.overlayGfx.lineStyle(4, wl.lit ? 0x4ade80 : 0xfde047, pulse)
-        this.overlayGfx.strokeCircle(wl.x, wl.y - 18, wl.lit ? 36 : 46 + Math.sin(nowSec * 16) * 5)
-      }
-      this.overlayDrawn = true
-    } else {
-      litCount = targets.filter((w) => w.lit).length
-    }
-
-    if (litCount >= targets.length) {
-      this.lanternSeal.active = false
-      for (const wl of this.wallLanterns) {
-        wl.lit = true
-        wl.sprite.clearTint()
-      }
-      boss.hp = Math.max(1, boss.hp - Math.round(boss.maxHp * 0.1))
-      boss.groggyTimer = 3.2
-      boss.attackTimer = 3.4
-      host.clearEnemyProjectiles()
-      host.triggerHitstop(0.14)
-      host.shakeCamera(240, 0.013)
-      host.spawnLightFlash(boss.x, boss.y - 54, 0xfde047, 3.6, 380)
-      host.spawnRing(boss.x, boss.y - 54, 0xfde047, 260)
-      host.setBossBanner('⚡ 등불 공명 결계 완성! 독방지기 무명 3.2초 그로기 (-10% HP)!', 2.6)
-      playSound('clear')
-      playSound('gong')
-      return
-    }
-    if (this.lanternSeal.timer <= 0) {
-      this.lanternSeal.active = false
-      this.triggerBlackout(host)
-      for (let k = 0; k < 16; k++) {
-        const ang = (Math.PI * 2 * k) / 16
-        host.spawnEnemyOrb(boss.x, boss.y - 52, Math.cos(ang) * 335, Math.sin(ang) * 335, 16, 0.86)
-      }
-      host.setBossBanner('등불 공명 실패! 암전 + 철창 탄막 폭주!', 2.2)
     }
   }
 
@@ -943,20 +1023,6 @@ export class Floor5Controller implements FloorController {
     comp.timer -= dt
 
     if (comp.phase === 'warning') {
-      if (this.overlayGfx) {
-        const pulse = 0.48 + Math.sin(nowSec * 20) * 0.3
-        this.overlayGfx.lineStyle(4, 0xff4d5a, pulse)
-        const rx = DIAMOND_BOUNDS.rx * 0.8
-        const ry = DIAMOND_BOUNDS.ry * 0.8
-        this.overlayGfx.beginPath()
-        this.overlayGfx.moveTo(DIAMOND_BOUNDS.cx, DIAMOND_BOUNDS.cy - ry)
-        this.overlayGfx.lineTo(DIAMOND_BOUNDS.cx + rx, DIAMOND_BOUNDS.cy)
-        this.overlayGfx.lineTo(DIAMOND_BOUNDS.cx, DIAMOND_BOUNDS.cy + ry)
-        this.overlayGfx.lineTo(DIAMOND_BOUNDS.cx - rx, DIAMOND_BOUNDS.cy)
-        this.overlayGfx.closePath()
-        this.overlayGfx.strokePath()
-        this.overlayDrawn = true
-      }
       if (comp.timer <= 0) {
         comp.phase = 'active'
         comp.timer = 4.5
@@ -968,20 +1034,6 @@ export class Floor5Controller implements FloorController {
       const rx = DIAMOND_BOUNDS.rx * (1 - comp.factor)
       const ry = DIAMOND_BOUNDS.ry * (1 - comp.factor)
       const heroNorm = Math.abs(host.heroX - DIAMOND_BOUNDS.cx) / rx + Math.abs(host.heroY - DIAMOND_BOUNDS.cy) / ry
-      if (this.overlayGfx) {
-        const pulse = 0.65 + Math.sin(nowSec * 16) * 0.25
-        this.overlayGfx.lineStyle(8, 0xff2a3c, pulse * 0.35)
-        this.overlayGfx.beginPath()
-        this.overlayGfx.moveTo(DIAMOND_BOUNDS.cx, DIAMOND_BOUNDS.cy - ry)
-        this.overlayGfx.lineTo(DIAMOND_BOUNDS.cx + rx, DIAMOND_BOUNDS.cy)
-        this.overlayGfx.lineTo(DIAMOND_BOUNDS.cx, DIAMOND_BOUNDS.cy + ry)
-        this.overlayGfx.lineTo(DIAMOND_BOUNDS.cx - rx, DIAMOND_BOUNDS.cy)
-        this.overlayGfx.closePath()
-        this.overlayGfx.strokePath()
-        this.overlayGfx.lineStyle(3, 0xfde047, pulse * 0.72)
-        this.overlayGfx.strokePath()
-        this.overlayDrawn = true
-      }
       // Physically traps player inside shrinking diamond & burns anyone hugging the closing bars!
       if (heroNorm >= 0.88 && this.crushHitCd <= 0 && host.dashTimer <= 0) {
         this.crushHitCd = 0.8
@@ -1002,7 +1054,7 @@ export class Floor5Controller implements FloorController {
       }
     }
 
-    // Move all 8 perimeter iron gate bars inward along the shrinking diamond walls!
+    // Move all 8 perimeter iron gate bars & crimson heat glows inward (no wireframe box!)
     const rx = DIAMOND_BOUNDS.rx * (1 - comp.factor) * 0.9
     const ry = DIAMOND_BOUNDS.ry * (1 - comp.factor) * 0.9
     const offsets = [
@@ -1015,16 +1067,39 @@ export class Floor5Controller implements FloorController {
       [-rx * 0.5, ry * 0.5],
       [-rx, 0],
     ]
-    const alpha = comp.phase === 'warning' ? 0.42 : comp.factor > 0 ? 0.95 : 0
+    const pulse = comp.phase === 'warning' ? 0.34 + Math.sin(nowSec * 18) * 0.16 : 0
+    const alpha = comp.phase === 'warning' ? pulse + 0.16 : comp.factor > 0 ? 0.95 : 0
+    const glowAlpha = comp.phase === 'warning' ? pulse * 1.15 : comp.phase === 'active' ? 0.36 + Math.sin(nowSec * 14) * 0.12 : comp.factor > 0 ? 0.18 : 0
     for (let i = 0; i < comp.barSprites.length && i < offsets.length; i++) {
+      const bx = DIAMOND_BOUNDS.cx + offsets[i][0]
+      const by = DIAMOND_BOUNDS.cy + offsets[i][1]
       const sp = comp.barSprites[i]
-      sp.setPosition(DIAMOND_BOUNDS.cx + offsets[i][0], DIAMOND_BOUNDS.cy + offsets[i][1])
-      sp.setAlpha(alpha)
+      sp.setPosition(bx, by).setAlpha(alpha)
+      if (comp.phase === 'warning') sp.setTint(0xff4d5a)
+      else sp.clearTint()
+      const gl = comp.barGlows[i]
+      if (gl) gl.setPosition(bx, by - 12).setAlpha(glowAlpha)
     }
   }
 
   private queueCage(x: number, y: number, host: ArenaHost): void {
-    this.pendingCage = { x, y, timer: 0.85 }
+    this.pendingCage?.ring?.destroy()
+    this.pendingCage?.glow?.destroy()
+    const glow = host.scene.add
+      .image(x, y - 14, 'fx-glow')
+      .setDepth(42)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xff4d5a)
+      .setScale(0.9)
+      .setAlpha(0.28)
+    const ring = host.scene.add
+      .image(x, y - 14, 'fx-ring-brush')
+      .setDepth(43)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xff4d5a)
+      .setScale(0.85, 0.85 * 0.72)
+      .setAlpha(0.68)
+    this.pendingCage = { x, y, timer: 0.85, maxTimer: 0.85, ring, glow }
     host.spawnRing(x, y - 14, 0xffac1c, 74)
   }
 

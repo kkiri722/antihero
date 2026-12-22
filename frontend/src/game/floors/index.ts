@@ -18,7 +18,6 @@ import {
 } from './floor3Controller.ts'
 import {
   Floor4Controller,
-  castBossF4ActivateMirrorShield,
   castBossF4IllusionOrbs,
   castBossF4ReflectVolley,
   castBossF4SummonDoppelganger,
@@ -58,7 +57,6 @@ export const BOSS_PATTERN_LIBRARY = {
   floor4: {
     reflectVolley: castBossF4ReflectVolley,
     summonDoppelganger: castBossF4SummonDoppelganger,
-    activateMirrorShield: castBossF4ActivateMirrorShield,
     illusionOrbs: castBossF4IllusionOrbs,
   },
   floor5: {

@@ -40,24 +40,7 @@ interface ArenaSceneHandle {
 
 const LAST_URL_KEY = 'ah_v3_last_repo'
 const META_SAVE_KEY = 'ah_v3_awakened_repos'
-const INTRO_SEEN_KEY = 'ah_v3_intro_seen'
 const ACT2_UNLOCKED_KEY = 'antihero_act2_unlocked'
-
-function hasSeenIntro(): boolean {
-  try {
-    return window.localStorage.getItem(INTRO_SEEN_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function markIntroSeen(): void {
-  try {
-    window.localStorage.setItem(INTRO_SEEN_KEY, '1')
-  } catch {
-    // Ignore storage restrictions
-  }
-}
 
 function readSavedRepos(): Record<string, SavedRepoEntry> {
   try {
@@ -227,18 +210,8 @@ function App() {
     setRitual(null)
     setLoading(false)
     if (next.mode === 'solo') {
-      if (!hasSeenIntro()) {
-        markIntroSeen()
-        setCutsceneNextScreen('playing')
-        setScreen('cutscene')
-      } else {
-        setBrandChoices(null)
-        setHud(null)
-        setVerdict(null)
-        setPrevRepoRecord(null)
-        setRunSeed((n) => n + 1)
-        setScreen('playing')
-      }
+      setCutsceneNextScreen('playing')
+      setScreen('cutscene')
     } else {
       setScreen('briefing')
     }
@@ -255,13 +228,8 @@ function App() {
   }
 
   const handleStartRun = () => {
-    if (!hasSeenIntro()) {
-      markIntroSeen()
-      setCutsceneNextScreen('playing')
-      setScreen('cutscene')
-      return
-    }
-    launchGameRun()
+    setCutsceneNextScreen('playing')
+    setScreen('cutscene')
   }
 
   const handleStyleStart = (axis: SoulAxis) => {
@@ -273,13 +241,8 @@ function App() {
     setSubAxis(next.sub_axis)
     setInvertTraits(false)
     setErrorMsg(null)
-    if (!hasSeenIntro()) {
-      markIntroSeen()
-      setCutsceneNextScreen('playing')
-      setScreen('cutscene')
-      return
-    }
-    launchGameRun()
+    setCutsceneNextScreen('playing')
+    setScreen('cutscene')
   }
 
   const handlePickBrand = useCallback((choice: BrandChoice) => {
@@ -433,7 +396,6 @@ function App() {
         onToggleInvertTraits={() => setInvertTraits((v) => !v)}
         onStart={handleStartRun}
         onWatchIntroAndStart={() => {
-          markIntroSeen()
           setCutsceneNextScreen('playing')
           setScreen('cutscene')
         }}

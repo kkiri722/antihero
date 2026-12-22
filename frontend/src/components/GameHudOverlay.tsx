@@ -410,10 +410,12 @@ export function GameHudOverlay({
             <div className="relative z-10 flex items-center justify-between gap-2 border-b border-hairline pb-3">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <span className="font-mono text-[11px] font-bold border px-2 py-0.5 text-danger border-danger">
-                  스테이지 보스 각성
+                  {hud?.evolvedNotice?.startsWith('건너뛴 ') ? hud.evolvedNotice : '스테이지 보스 각성'}
                 </span>
                 <h2 className="font-headline text-lg sm:text-xl font-bold text-on-surface">
-                  보스 격파! 대형 각성 1개 선택 (키보드 1·2·3)
+                  {hud?.evolvedNotice?.startsWith('건너뛴 ')
+                    ? '건너뛴 층 특성 선택 (키보드 1·2·3)'
+                    : '보스 격파! 대형 각성 1개 선택 (키보드 1·2·3)'}
                 </h2>
               </div>
             </div>

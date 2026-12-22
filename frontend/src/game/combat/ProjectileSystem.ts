@@ -61,6 +61,8 @@ export interface ProjectileHost {
   incrementFeVolleyHitCount(): number
 }
 
+const PROJ_ENTITY_SCALE = 0.85
+
 export class ProjectileSystem {
   readonly list: ProjEntity[] = []
   private readonly host: ProjectileHost
@@ -87,9 +89,10 @@ export class ProjectileSystem {
 
   spawnPlayerProj(x: number, y: number, vx: number, vy: number, opts: PlayerProjOptions): ProjEntity {
     const h = this.host
+    const effScale = opts.scale * PROJ_ENTITY_SCALE
     const sprite = h.scene.add
       .image(x, y, 'proj-talisman')
-      .setScale(opts.scale)
+      .setScale(effScale)
       .setDepth(30)
       .setRotation(Math.atan2(vy, vx))
     if (opts.tint) sprite.setTint(opts.tint)
@@ -98,7 +101,7 @@ export class ProjectileSystem {
       .setDepth(29)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setTint(opts.tint ?? 0xffd166)
-      .setScale(opts.scale * (opts.isFirewallWave ? 1.25 : 0.9))
+      .setScale(effScale * (opts.isFirewallWave ? 1.25 : 0.9))
       .setAlpha(opts.isFirewallWave ? 0.45 : 0.32)
     const proj: ProjEntity = {
       sprite,
@@ -107,7 +110,7 @@ export class ProjectileSystem {
       y,
       vx,
       vy,
-      radius: opts.radius ?? (opts.heavy ? 18 : 12),
+      radius: Math.round((opts.radius ?? (opts.heavy ? 18 : 12)) * PROJ_ENTITY_SCALE),
       dmg: opts.dmg,
       life: opts.life ?? 2.1,
       pierceLeft: opts.pierceLeft,
@@ -142,9 +145,10 @@ export class ProjectileSystem {
     mirrorBouncesLeft = 0
   ): ProjEntity {
     const h = this.host
+    const effScale = scale * PROJ_ENTITY_SCALE
     const sprite = h.scene.add
       .image(x, y, 'fx-enemy-orb')
-      .setScale(scale)
+      .setScale(effScale)
       .setDepth(h.activeFloor.floor === 5 ? 43 : 31)
     const proj: ProjEntity = {
       sprite,
@@ -152,7 +156,7 @@ export class ProjectileSystem {
       y,
       vx,
       vy,
-      radius: 10 * scale + 3,
+      radius: 10 * effScale + 2.5,
       dmg,
       life: 4.5,
       pierceLeft: 0,
@@ -185,9 +189,10 @@ export class ProjectileSystem {
     }
   ): ProjEntity {
     const h = this.host
+    const effScale = opts.scale * PROJ_ENTITY_SCALE
     const sprite = h.scene.add
       .image(x, y, opts.texture)
-      .setScale(opts.scale)
+      .setScale(effScale)
       .setDepth(opts.isParryTarget ? 36 : h.activeFloor.floor === 5 ? 43 : 32)
     if (opts.tint) sprite.setTint(opts.tint)
     const glow = opts.isParryTarget
@@ -196,7 +201,7 @@ export class ProjectileSystem {
           .setDepth(35)
           .setBlendMode(Phaser.BlendModes.ADD)
           .setTint(0xff2a2a)
-          .setScale(opts.scale * 2.1)
+          .setScale(effScale * 2.1)
           .setAlpha(0.55)
       : undefined
     const proj: ProjEntity = {
@@ -206,7 +211,7 @@ export class ProjectileSystem {
       y,
       vx,
       vy,
-      radius: opts.radius,
+      radius: Math.round(opts.radius * PROJ_ENTITY_SCALE),
       dmg: opts.dmg,
       life: opts.life ?? 4.5,
       pierceLeft: 0,
