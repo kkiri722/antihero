@@ -235,6 +235,13 @@ export class HellArenaScene extends Phaser.Scene {
   private bossRewardClaimed = false
   private feVolleyHitCount = 0
   private beDroneTimer = 0
+  private beDroneShotCount = 0
+  private beDroneAngle = 0
+  private beDroneSprite?: Phaser.GameObjects.Image
+  private sysShieldAngle = Math.PI
+  private sysShieldRespawn = 0
+  private sysShieldSprite?: Phaser.GameObjects.Image
+  private feDashHasteTimer = 0
   private turretLinkTick = 0
   private sysShieldRegenTimer = 0
   private roomAdvanceTimer: Phaser.Time.TimerEvent | null = null
@@ -321,6 +328,8 @@ export class HellArenaScene extends Phaser.Scene {
     this.load.image('soul', '/game/sprites/soul-companion.webp')
     this.load.image('proj-talisman', '/game/fx/talisman-proj.webp')
     this.load.image('turret-be', '/game/props/turret-be.webp')
+    this.load.image('prop-drone-be', '/game/props/prop-drone-be.webp')
+    this.load.image('prop-shield-sys', '/game/props/prop-shield-sys.webp')
     this.load.image('tex-fog-wisps', '/game/textures/fog-wisps.webp')
     this.load.image('tex-decal-leak', '/game/textures/decal-leak.webp')
     this.load.image('tex-card-hanji', '/game/textures/card-hanji.webp')
@@ -1434,6 +1443,12 @@ export class HellArenaScene extends Phaser.Scene {
     this.sysUltOuter?.setVisible(false)
     this.sysUltInner?.setVisible(false)
     this.sysUltCore?.setVisible(false)
+    this.beDroneSprite?.destroy()
+    this.beDroneSprite = undefined
+    this.sysShieldSprite?.destroy()
+    this.sysShieldSprite = undefined
+    this.feDashHasteTimer = 0
+    this.sysShieldRespawn = 0
     for (const ho of this.healOrbs) {
       ho.sprite.destroy()
       ho.glow.destroy()
@@ -2000,6 +2015,7 @@ export class HellArenaScene extends Phaser.Scene {
     this.fireCd = Math.max(0, this.fireCd - dt)
     this.roomBurstTimer = Math.max(0, this.roomBurstTimer - dt)
     this.dustHasteTimer = Math.max(0, this.dustHasteTimer - dt)
+    this.feDashHasteTimer = Math.max(0, this.feDashHasteTimer - dt)
     const issueCdBoost = this.hasOpenIssueCdTrait ? 1 + (1 - this.heroHp / this.heroMaxHp) * 0.8 : 1
     const burstBoost = this.roomBurstTimer > 0 ? 2.0 : 1.0
     this.soulCd = Math.max(0, this.soulCd - dt * issueCdBoost * burstBoost)
@@ -2201,21 +2217,54 @@ export class HellArenaScene extends Phaser.Scene {
           if (Math.hypot(e.x - this.heroX, e.y - this.heroY) <= 115) this.damageEnemy(e, 34, 0, 0)
         }
       }
-      // Frontend Passive Lv.2: dash fires 2 homing sky-blue talismans
-      if (this.cfg.profile.mode !== 'solo' && this.mainAxis !== 'frontend' && this.getAxisLevels().frontend >= 2) {
-        const baseAng = Math.atan2(this.dashDirY, this.dashDirX) + Math.PI
-        for (const offset of [-0.45, 0.45]) {
-          const ang = baseAng + offset
-          this.spawnPlayerProj(this.heroX, this.heroY - 28, Math.cos(ang) * 560, Math.sin(ang) * 560, {
-            dmg: Math.round(22 * this.dmgMult),
-            pierceLeft: 0,
-            homing: true,
-            strongHoming: true,
-            heavy: false,
-            subAxis: 'frontend',
-            scale: 0.34,
-            tint: 0x38bdf8,
-          })
+      // Frontend Passive (잔상 번개): Lv.1 haste + glow / Lv.2 chain lightning / Lv.3 3-shot homing volley
+      if (this.cfg.profile.mode !== 'solo' && this.mainAxis !== 'frontend') {
+        const feLv = this.getAxisLevels().frontend
+        if (feLv >= 1) {
+          this.feDashHasteTimer = 1.2
+          this.spawnRing(this.heroX, this.heroY - 26, 0x38bdf8, 86)
+        }
+        if (feLv >= 2 && this.enemies.length > 0) {
+          const targets = [...this.enemies]
+            .filter((e) => e.hp > 0)
+            .sort((a, b) => Math.hypot(a.x - this.heroX, a.y - this.heroY) - Math.hypot(b.x - this.heroX, b.y - this.heroY))
+            .slice(0, 3)
+          let prevX = this.heroX
+          let prevY = this.heroY - 26
+          const bolt = this.add.graphics().setDepth(35)
+          bolt.lineStyle(5, 0x38bdf8, 0.9)
+          for (const target of targets) {
+            bolt.lineBetween(prevX, prevY, target.x, target.y - 26)
+            this.spawnRing(target.x, target.y - 26, 0x7dd3fc, 44)
+            this.damageEnemy(target, Math.round(34 * this.dmgMult), 0, 0, false, true)
+            prevX = target.x
+            prevY = target.y - 26
+          }
+          bolt.lineStyle(2, 0xe0f2fe, 0.95)
+          prevX = this.heroX
+          prevY = this.heroY - 26
+          for (const target of targets) {
+            bolt.lineBetween(prevX, prevY, target.x, target.y - 26)
+            prevX = target.x
+            prevY = target.y - 26
+          }
+          this.tweens.add({ targets: bolt, alpha: 0, duration: 220, onComplete: () => bolt.destroy() })
+        }
+        if (feLv >= 3) {
+          const baseAng = Math.atan2(this.dashDirY, this.dashDirX) + Math.PI
+          for (const offset of [-0.5, 0, 0.5]) {
+            const ang = baseAng + offset
+            this.spawnPlayerProj(this.heroX, this.heroY - 28, Math.cos(ang) * 590, Math.sin(ang) * 590, {
+              dmg: Math.round(24 * this.dmgMult),
+              pierceLeft: 0,
+              homing: true,
+              strongHoming: true,
+              heavy: false,
+              subAxis: 'frontend',
+              scale: 0.34,
+              tint: 0x38bdf8,
+            })
+          }
         }
       }
       // Duo FE+BE: dash drops a 3s mini worker turret at origin (cap 2 mini turrets)
@@ -2361,33 +2410,82 @@ export class HellArenaScene extends Phaser.Scene {
       this.soulShadow.setPosition(this.soulX, this.soulIsolated ? this.soulCageY + 26 : this.heroY - 4)
     }
 
-    // Passive timers (Backend Drone Lv.2 & System Shield Regen Lv.3)
+    // Finalized Auxiliary Passives: BE orbiting drone (r=78), SYS orbiting hex shield (r=52), SYS Lv.3 regen
     const levels = this.getAxisLevels()
     if (this.cfg.profile.mode !== 'solo') {
-      if (this.mainAxis !== 'backend' && levels.backend >= 2 && this.enemies.length > 0) {
-        this.beDroneTimer += dt
-        if (this.beDroneTimer >= 4.0) {
-          this.beDroneTimer = 0
-          const nearest = this.findNearestEnemy(this.heroX, this.heroY, 560)
-          if (nearest) {
-            const ang = Math.atan2(nearest.y - 24 - (this.heroY - 34), nearest.x - this.heroX)
-            const droneBonus = levels.backend >= 3 ? 1.3 : 1.0
-            this.spawnPlayerProj(this.heroX, this.heroY - 34, Math.cos(ang) * 700, Math.sin(ang) * 700, {
-              dmg: Math.round(28 * this.dmgMult * droneBonus),
-              pierceLeft: 1,
-              homing: false,
-              heavy: true,
-              subAxis: 'backend',
-              scale: 0.42,
-              tint: 0xf59e0b,
-            })
-            this.spawnRing(this.heroX, this.heroY - 34, 0xf59e0b, 46)
+      // BE Auxiliary: single compact orbiting lantern drone
+      if (this.mainAxis !== 'backend' && levels.backend >= 1) {
+        this.beDroneAngle += dt * 1.9
+        const dx = this.heroX + Math.cos(this.beDroneAngle) * 78
+        const dy = this.heroY - 36 + Math.sin(this.beDroneAngle) * 44
+        if (!this.beDroneSprite) {
+          this.beDroneSprite = this.add.image(dx, dy, 'prop-drone-be').setScale(0.28).setDepth(26).setAlpha(0.92)
+        }
+        this.beDroneSprite.setPosition(dx, dy + Math.sin(nowSec * 5) * 3).setVisible(true)
+        if (this.enemies.length > 0) {
+          const cd = levels.backend >= 2 ? 1.4 : 2.0
+          this.beDroneTimer += dt
+          if (this.beDroneTimer >= cd) {
+            this.beDroneTimer = 0
+            const nearest = this.findNearestEnemy(dx, dy, 580)
+            if (nearest) {
+              this.beDroneShotCount += 1
+              const isBeam = levels.backend >= 3 && this.beDroneShotCount % 3 === 0
+              const bonus = levels.backend >= 3 ? 1.2 : 1.0
+              const ang = Math.atan2(nearest.y - 24 - dy, nearest.x - dx)
+              this.spawnPlayerProj(dx, dy, Math.cos(ang) * (isBeam ? 860 : 680), Math.sin(ang) * (isBeam ? 860 : 680), {
+                dmg: Math.round((isBeam ? 32 : 20) * this.dmgMult * bonus),
+                pierceLeft: isBeam ? 3 : 1,
+                homing: false,
+                heavy: isBeam,
+                subAxis: 'backend',
+                scale: isBeam ? 0.44 : 0.34,
+                tint: isBeam ? 0xfde047 : 0xf59e0b,
+              })
+              this.spawnRing(dx, dy, isBeam ? 0xfde047 : 0xf59e0b, isBeam ? 44 : 28)
+            }
           }
         }
+      } else {
+        this.beDroneSprite?.setVisible(false)
       }
+
+      // SYS Auxiliary: single orbiting hex shield that deletes 1 enemy orb (6.5s respawn)
+      if (this.mainAxis !== 'system' && levels.system >= 1) {
+        this.sysShieldAngle -= dt * 2.5
+        this.sysShieldRespawn = Math.max(0, this.sysShieldRespawn - dt)
+        const sx = this.heroX + Math.cos(this.sysShieldAngle) * 52
+        const sy = this.heroY - 30 + Math.sin(this.sysShieldAngle) * 30
+        if (!this.sysShieldSprite) {
+          this.sysShieldSprite = this.add.image(sx, sy, 'prop-shield-sys').setScale(0.24).setDepth(27).setAlpha(0.9)
+        }
+        if (this.sysShieldRespawn <= 0) {
+          this.sysShieldSprite.setPosition(sx, sy).setVisible(true)
+          for (let pi = this.projectiles.length - 1; pi >= 0; pi--) {
+            const p = this.projectiles[pi]
+            if (p.fromEnemy && Math.hypot(p.x - sx, p.y - sy) <= 28 + p.radius) {
+              this.removeProjAt(pi)
+              this.sysShieldRespawn = 6.5
+              this.sysShieldSprite.setVisible(false)
+              playSound('hit')
+              this.spawnRing(sx, sy, 0xf87171, 64)
+              this.host.spawnFloatingText(sx, sy - 34, '방패 막음!', '#fda4af', 620)
+              if (levels.system >= 2) {
+                this.triggerSysShockwave()
+              }
+              break
+            }
+          }
+        } else {
+          this.sysShieldSprite.setVisible(false)
+        }
+      } else {
+        this.sysShieldSprite?.setVisible(false)
+      }
+
       if (this.mainAxis !== 'system' && levels.system >= 3 && this.heroShield < 2) {
         this.sysShieldRegenTimer += dt
-        if (this.sysShieldRegenTimer >= 12.0) {
+        if (this.sysShieldRegenTimer >= 10.0) {
           this.sysShieldRegenTimer = 0
           this.heroShield += 1
           this.shieldFileBubble = '자동 복구 방벽 +1'
@@ -2400,7 +2498,7 @@ export class HellArenaScene extends Phaser.Scene {
     }
 
     // Primary fire
-    const hasteBonus = this.dustHasteTimer > 0 ? 1.35 : 1.0
+    const hasteBonus = (this.dustHasteTimer > 0 ? 1.35 : 1.0) * (this.feDashHasteTimer > 0 ? 1.25 : 1.0)
     if (inp.firing && this.fireCd <= 0) {
       this.fireCd = this.isAct2
         ? 0.18 / (this.act2Tracker.getFireRateMult() * hasteBonus)
@@ -2409,6 +2507,21 @@ export class HellArenaScene extends Phaser.Scene {
       this.actionPoseTimer = Math.max(this.actionPoseTimer, 0.14)
       this.actionFrame = 0
       this.firePrimaryTalisman(inp.aimX, inp.aimY)
+      // DATA Auxiliary Lv.3: every 5th primary shot triggers a green pull wave around the hero
+      if (this.cfg.profile.mode !== 'solo' && this.mainAxis !== 'data' && levels.data >= 3 && this.shotCount % 5 === 0) {
+        this.spawnRing(this.heroX, this.heroY - 22, 0x4ade80, 115)
+        for (const e of [...this.enemies]) {
+          if (e.hp <= 0) continue
+          const d = Math.hypot(e.x - this.heroX, e.y - this.heroY)
+          if (d > 24 && d <= 145) {
+            const pull = 0.28
+            e.x += (this.heroX - e.x) * pull
+            e.y += (this.heroY - e.y) * pull
+            e.burnTimer = Math.max(e.burnTimer, 2.5)
+            this.damageEnemy(e, Math.round(20 * this.dmgMult), 0, 0, false, true)
+          }
+        }
+      }
     }
 
     // E / Right-click Main Soul skill (or Act 2 Mutation Core)
@@ -2791,7 +2904,7 @@ export class HellArenaScene extends Phaser.Scene {
   private updateTurrets(dt: number): void {
     const levels = this.getAxisLevels()
     const beMainLv = this.mainAxis === 'backend' ? levels.backend : 0
-    const bePassiveDmgMult = this.mainAxis !== 'backend' && levels.backend >= 3 ? 1.3 : 1.0
+    const bePassiveDmgMult = this.mainAxis !== 'backend' && levels.backend >= 3 ? 1.2 : 1.0
     const hasBeData = this.hasDuo('be_data')
     const hasBeSys = this.hasDuo('be_sys')
 
@@ -2839,12 +2952,12 @@ export class HellArenaScene extends Phaser.Scene {
           const inSinkhole =
             hasBeData &&
             this.zones.some((z) => z.kind === 'sinkhole' && Math.hypot(nearest.x - z.x, nearest.y - z.y) <= z.w * 0.72)
-          t.fireCd = inSinkhole ? 0.21 : 0.42
+          t.fireCd = inSinkhole ? 0.36 : 0.62
           t.shotCount += 1
           const isPiercingBeam = beMainLv >= 2 && t.shotCount % 3 === 0
           const ang = Math.atan2(nearest.y - 24 - (t.y - 38), nearest.x - t.x)
           this.spawnPlayerProj(t.x, t.y - 38, Math.cos(ang) * (isPiercingBeam ? 860 : 680), Math.sin(ang) * (isPiercingBeam ? 860 : 680), {
-            dmg: Math.round((t.isMini ? 16 : isPiercingBeam ? 36 : 24) * this.dmgMult * bePassiveDmgMult),
+            dmg: Math.round((t.isMini ? 12 : isPiercingBeam ? 28 : 18) * this.dmgMult * bePassiveDmgMult),
             pierceLeft: isPiercingBeam ? 3 : 1,
             homing: false,
             heavy: isPiercingBeam,
@@ -2861,7 +2974,7 @@ export class HellArenaScene extends Phaser.Scene {
       const pulse = 0.65 + Math.sin(this.time.now * 0.025) * 0.25
       this.turretLinkTick -= dt
       const dealTick = this.turretLinkTick <= 0
-      if (dealTick) this.turretLinkTick = 0.28
+      if (dealTick) this.turretLinkTick = 0.35
       const hitSet = new Set<number>()
       for (let i = 0; i < this.turrets.length; i++) {
         for (let j = i + 1; j < this.turrets.length; j++) {
@@ -2882,7 +2995,7 @@ export class HellArenaScene extends Phaser.Scene {
               const py = a.y + aby * t
               if (Math.hypot(e.x - px, e.y - py) <= e.radius + 24) {
                 hitSet.add(e.id)
-                this.damageEnemy(e, Math.round(22 * this.dmgMult * bePassiveDmgMult), 0, 0, false, true)
+                this.damageEnemy(e, Math.round(16 * this.dmgMult * bePassiveDmgMult), 0, 0, false, true)
               }
             }
           }
@@ -3349,14 +3462,21 @@ export class HellArenaScene extends Phaser.Scene {
       if (e.elite && !isBoss && this.currentRoom >= 4) {
         this.spawnHealOrb(e.x, e.y, 10, 16)
       }
-      // Data Passive Lv.2: killing corroded enemy heals +3 HP
+      // Data Auxiliary Lv.2: killing corroded enemy triggers green mini blast (90px) + HP +5 floating text
       if (
         e.burnTimer > 0 &&
         this.cfg.profile.mode !== 'solo' &&
         this.mainAxis !== 'data' &&
         this.getAxisLevels().data >= 2
       ) {
-        this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 3)
+        this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 5)
+        this.spawnRing(e.x, e.y - 22, 0x4ade80, 90)
+        this.host.spawnFloatingText(e.x, e.y - 52, '+5 HP', '#4ade80', 680)
+        for (const other of [...this.enemies]) {
+          if (other.id !== e.id && other.hp > 0 && Math.hypot(other.x - e.x, other.y - e.y) <= 90) {
+            this.damageEnemy(other, Math.round(30 * this.dmgMult), 0, 0, false, true, true)
+          }
+        }
       }
       // Data Main Lv.3: corroded enemies detonate on death for green AoE chain blast
       if (
@@ -3446,6 +3566,23 @@ export class HellArenaScene extends Phaser.Scene {
     }
   }
 
+  private triggerSysShockwave(): void {
+    this.spawnRing(this.heroX, this.heroY - 26, 0xf87171, 165)
+    this.spawnLightFlash(this.heroX, this.heroY - 26, 0xf87171, 2.0, 220)
+    for (let pi = this.projectiles.length - 1; pi >= 0; pi--) {
+      const p = this.projectiles[pi]
+      if (p.fromEnemy && Math.hypot(p.x - this.heroX, p.y - (this.heroY - 26)) <= 165) {
+        this.removeProjAt(pi)
+      }
+    }
+    for (const e of [...this.enemies]) {
+      const d = Math.hypot(e.x - this.heroX, e.y - this.heroY) || 1
+      if (d <= 165) {
+        this.damageEnemy(e, Math.round(55 * this.dmgMult), ((e.x - this.heroX) / d) * 260, ((e.y - this.heroY) / d) * 260)
+      }
+    }
+  }
+
   private damageHero(dmg: number): void {
     if (this.iFrameTimer > 0 || this.runEnded) return
     if (this.isAct2 && this.dashTimer > 0 && this.act2Tracker.dashGuardAvailable) {
@@ -3463,16 +3600,9 @@ export class HellArenaScene extends Phaser.Scene {
       this.shieldFileBubble = files.length > 0 ? `[${files[Math.floor(Math.random() * files.length)]}] 방어` : '철벽 방어'
       this.shieldFileTimer = 1.6
       this.spawnRing(this.heroX, this.heroY - 26, 0xf87171, 88)
-      // System Passive Lv.2: shield break shockwave
+      // System Auxiliary Lv.2: shield break clears nearby enemy orbs (165px) + shockwave (55 dmg)
       if (this.cfg.profile.mode !== 'solo' && this.mainAxis !== 'system' && this.getAxisLevels().system >= 2) {
-        this.spawnRing(this.heroX, this.heroY - 26, 0xf87171, 165)
-        this.spawnLightFlash(this.heroX, this.heroY - 26, 0xf87171, 2.0, 200)
-        for (const e of [...this.enemies]) {
-          const d = Math.hypot(e.x - this.heroX, e.y - this.heroY) || 1
-          if (d <= 165) {
-            this.damageEnemy(e, Math.round(32 * this.dmgMult), ((e.x - this.heroX) / d) * 240, ((e.y - this.heroY) / d) * 240)
-          }
-        }
+        this.triggerSysShockwave()
       }
       // Duo DATA+SYS: shield break spawns a 2s mini black hole + heals 10 HP
       if (this.hasDuo('data_sys')) {

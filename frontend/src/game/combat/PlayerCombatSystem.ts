@@ -316,7 +316,7 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
         })
       }
     } else if (h.mainAxis === 'backend') {
-      const maxRegular = mainLv >= 3 ? 3 : mainLv >= 2 ? 2 : 1
+      const maxRegular = mainLv >= 2 ? 2 : 1
       while (h.turrets.filter((t) => !t.isMini).length >= maxRegular) {
         const oldIdx = h.turrets.findIndex((t) => !t.isMini)
         if (oldIdx === -1) break
@@ -337,7 +337,7 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
         .setScale(0.75)
         .setAlpha(0.35)
       const sprite = h.scene.add.image(tx, ty, 'turret-be').setOrigin(0.5, 0.94).setScale(0.31).setDepth(20 + ty * 0.01)
-      const life = mainLv >= 3 ? 13.0 : mainLv >= 2 ? 12.0 : 8.5
+      const life = mainLv >= 3 ? 8.5 : mainLv >= 2 ? 7.5 : 6.0
       h.turrets.push({ sprite, shadow, glow, x: tx, y: ty, life, fireCd: 0.25, shotCount: 0 })
       h.spawnRing(tx, ty - 22, color, 82)
     } else if (h.mainAxis === 'data') {
@@ -586,7 +586,7 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
           .setScale(0.82)
           .setAlpha(0.42)
         const sprite = h.scene.add.image(tx, ty, 'turret-be').setOrigin(0.5, 0.94).setScale(0.32).setDepth(20 + ty * 0.01)
-        h.turrets.push({ sprite, shadow, glow, x: tx, y: ty, life: 8.0, fireCd: 0.15, shotCount: 0 })
+        h.turrets.push({ sprite, shadow, glow, x: tx, y: ty, life: 5.5, fireCd: 0.15, shotCount: 0 })
         h.spawnRing(tx, ty - 22, 0xf59e0b, 78)
       }
     } else {

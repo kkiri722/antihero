@@ -430,19 +430,12 @@ export class ProjectileSystem {
                 }
               }
             }
-            if (p.subAxis === 'data' || h.hasCorrosionTrait) {
+            if (p.subAxis === 'data' || h.hasCorrosionTrait || (!h.isSolo && h.mainAxis !== 'data' && levels.data >= 1)) {
               const stackAdd = p.isPrimary && h.mainAxis === 'data' ? 2 : 1
               e.burnTimer = 3.0
               e.burnStacks = Math.min(4, e.burnStacks + stackAdd)
-              // Data Passive Lv.3: 3-stack corrosion triggers toxic green burst
-              if (!h.isSolo && h.mainAxis !== 'data' && levels.data >= 3 && e.burnStacks >= 3) {
-                e.burnStacks = 1
-                h.spawnRing(e.x, ey, 0x4ade80, 105)
-                for (const o of [...h.enemies]) {
-                  if (o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 105) {
-                    h.damageEnemy(o, Math.round(28 * h.dmgMult), 0, 0, false, true)
-                  }
-                }
+              if (!h.isSolo && h.mainAxis !== 'data' && levels.data >= 1) {
+                h.spawnRing(e.x, ey, 0x4ade80, 32)
               }
             }
             if (p.subAxis === 'frontend' && !p.heavy && !p.isMainVolley) {

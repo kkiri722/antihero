@@ -11,16 +11,16 @@ import {
 
 const MAIN_TITLES: Record<SoulAxis, readonly [string, string, string]> = {
   frontend: ['화면 폭격', '이벤트 전파 (Lv.2)', '초고속 폭풍 난사 (Lv.3)'],
-  backend: ['자동 워커 포탑', '오토스케일링 (Lv.2)', '로드밸런싱 삼각진 (Lv.3)'],
+  backend: ['자동 워커 포탑', '오토스케일링 (Lv.2)', '로드밸런싱 전기장벽 (Lv.3)'],
   data: ['데이터 블랙홀', 'JOIN 피해 공유 (Lv.2)', '인덱스 대폭발 (Lv.3)'],
   system: ['방화벽 파쇄파', '리버스 프록시 파쇄 (Lv.2)', '무중단 커널 강타 (Lv.3)'],
 }
 
 const PASSIVE_TITLES: Record<SoulAxis, readonly [string, string, string]> = {
-  frontend: ['연사 최적화 (보조 Lv.1)', '대시 잔상 사격 (보조 Lv.2)', '치명타 경직 (보조 Lv.3)'],
-  backend: ['관통 출력 강화 (보조 Lv.1)', '백그라운드 드론 (보조 Lv.2)', '워커 오버클럭 (보조 Lv.3)'],
-  data: ['부식 강화탄 (보조 Lv.1)', '데이터 흡수 (보조 Lv.2)', '독파동 폭발 (보조 Lv.3)'],
-  system: ['방어막 증설 (보조 Lv.1)', '충격 방벽 (보조 Lv.2)', '자동 복구 방벽 (보조 Lv.3)'],
+  frontend: ['잔상 가속 (보조 Lv.1)', '연쇄 번개 (보조 Lv.2)', '잔상 사격 (보조 Lv.3)'],
+  backend: ['공전 드론 (보조 Lv.1)', '드론 오버클럭 (보조 Lv.2)', '관통 지원빔 (보조 Lv.3)'],
+  data: ['부식 부여 (보조 Lv.1)', '부식 수확 (보조 Lv.2)', '미니 흡인파 (보조 Lv.3)'],
+  system: ['공전 철벽 (보조 Lv.1)', '충격 방벽 (보조 Lv.2)', '자동 복구 (보조 Lv.3)'],
 }
 
 const OVERDRIVE_BOOST: Record<
