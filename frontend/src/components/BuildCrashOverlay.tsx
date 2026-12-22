@@ -154,6 +154,23 @@ function getFloorSpec(floor: FloorNumber, owner: string, repo: string, commit: s
       ]),
     }
   }
+  if (floor === 8) {
+    return {
+      accent: '#2dd4bf',
+      brushTitle: '제8층 고아 메모리 지옥',
+      brushQuote: '기억의 주소는 남아 있다',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'SIGSEGV: DANGLING_POINTER', body: `free(${owner}/${repo}) still referenced!`, variant: 'fatal' },
+        { tag: 'WARN', title: 'MEMORY_LEAK_DETECTED', body: 'coolant sludge pooling beneath heap island', variant: 'warn' },
+        { tag: '$ stderr', title: 'zombie_process.defunct', body: 'press [F] near corpse core to GC-throw!', variant: 'terminal' },
+        { tag: 'FATAL', title: 'POINTER_CHAIN_LOCKED', body: 'press [SPACE] to dash-slice red tethers!', variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제8조]', body: '죄목: "참조가 끊겨 누수된다."', variant: 'court' },
+        { tag: 'WARN', title: 'GC_CORE_ARMED', body: 'throw core at boss to purge leaks & deal 4% HP', variant: 'warn' },
+        { tag: '$ stderr', title: 'free(): double free detected', body: 'reconnecting broken heap islands...', variant: 'terminal' },
+        { tag: 'FATAL', title: 'DanglingPointer.bind()', body: '제8층 고아 메모리 지옥 · 사슬 절단 개시', variant: 'fatal' },
+      ]),
+    }
+  }
   return {
     accent: '#e63946',
     brushTitle: '제1층 나태지옥',

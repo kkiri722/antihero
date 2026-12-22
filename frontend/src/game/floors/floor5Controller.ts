@@ -43,10 +43,10 @@ interface CompressionState {
   barGlows: Phaser.GameObjects.Image[]
 }
 
-const HERO_BASE_LANTERN = 310
-const HERO_BOOST_LANTERN = 355
-const HERO_DIM_LANTERN = 205
-const HERO_BLACKOUT_LANTERN = 175
+const HERO_BASE_LANTERN = 230
+const HERO_BOOST_LANTERN = 290
+const HERO_DIM_LANTERN = 175
+const HERO_BLACKOUT_LANTERN = 145
 
 // Standalone reusable Floor 5 Boss patterns (kept importable for future 염라대왕 pattern reuse)
 export function castBossF5KeyBarrage(e: EnemyEntity, dx: number, dy: number, host: ArenaHost): void {
@@ -180,6 +180,10 @@ export class Floor5Controller implements FloorController {
     glow: Phaser.GameObjects.Image | null
   } | null = null
   private soulIsolated = false
+  private firstCageShown = false
+  private firstCompressionShown = false
+  private compressionTriggered = false
+  private safeZoneGlow?: Phaser.GameObjects.Image
   private cageRing?: Phaser.GameObjects.Image
   private rageAura?: Phaser.GameObjects.Image
   private lanternBoostTimer = 0
@@ -220,6 +224,11 @@ export class Floor5Controller implements FloorController {
     this.roomElapsed = 0
     this.pendingCage = null
     this.soulIsolated = false
+    this.firstCageShown = false
+    this.firstCompressionShown = false
+    this.compressionTriggered = false
+    this.safeZoneGlow?.destroy()
+    this.safeZoneGlow = undefined
     this.lanternBoostTimer = 0
     this.lanternDimTimer = 0
     this.blackoutTimer = 0
@@ -264,7 +273,7 @@ export class Floor5Controller implements FloorController {
       host.setBossBanner("고독판관 '독방지기 무명' — \"아무도 안 보는 곳에서 누가 널 기억하겠느냐.\"", 2.2)
       playSound('gong')
     } else if (roomIndexInFloor === 0) {
-      host.setBossBanner('5층 독방지옥 — 등불 빛으로 그림자를 끌어들이고, 벽 등불을 밝혀라!', 2.3)
+      host.setBossBanner('5층 독방지옥 — 등불을 밝혀라!', 2.0)
       playSound('gong')
     }
   }
@@ -314,7 +323,14 @@ export class Floor5Controller implements FloorController {
           .setScale(0.68, 0.48)
           .setAlpha(0.8)
         host.spawnRing(x, y - 16, 0xff4d5a, 96)
-        host.setBossBanner('🔒 동료 영혼 봉인! 보스가 영혼의 힘으로 무적 — 붉은 사슬 끝 케이지를 부숴 해방하라!', 3.0)
+        if (!this.firstCageShown) {
+          this.firstCageShown = true
+          host.spawnFloatingText(x, y - 92, '케이지 파괴!', '#fde047', 1600)
+          host.spawnRing(x, y - 24, 0xfde047, 155)
+          host.setBossBanner('🔒 케이지 파괴로 동료 구출!', 2.4)
+        } else {
+          host.setBossBanner('🔒 동료 영혼 봉인! 케이지를 부숴 해방!', 2.4)
+        }
         playSound('hit')
       }
     }
@@ -594,24 +610,28 @@ export class Floor5Controller implements FloorController {
     if (stage === 0 && e.hp <= e.maxHp * 0.66) {
       e.phaseStage = 1
       castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
-      castBossF5CompressWalls((h) => this.triggerCompression(h), host)
       for (const sp of FLOOR5_ROOMS[2].bossPhase2Summons ?? []) {
         host.spawnPortalEnemy(sp.kind, sp.x, sp.y, sp.elite)
       }
-      host.setBossBanner('독방지기 무명 — "벽이 좁아진다… 혼자 견뎌보아라!"', 2.2)
+      host.setBossBanner('독방지기 무명 — "동료를 가두마! 케이지를 부숴보아라!"', 2.4)
+      playSound('gong')
+    } else if (!this.compressionTriggered && e.hp <= e.maxHp * 0.5 && !this.soulIsolated) {
+      this.compressionTriggered = true
+      castBossF5CompressWalls((h) => this.triggerCompression(h), host)
+      host.setBossBanner('독방지기 무명 — "철창이 좁아진다! 중앙으로 모여라!"', 2.4)
       playSound('gong')
     } else if (stage === 1 && e.hp <= e.maxHp * 0.33) {
       e.phaseStage = 2
       e.isRage = true
       e.sprite.setTexture('boss-f5-rage')
       e.eyeGlow.setTint(0xff2a3c).setScale(1.35).setAlpha(0.95)
-      host.triggerHitstop(0.22)
-      host.shakeCamera(260, 0.012)
+      host.triggerHitstop(0.06)
+      host.shakeCamera(220, 0.01)
       host.spawnLightFlash(e.x, e.y - 68, 0xff2a3c, 3.8, 320)
       host.spawnRing(e.x, e.y - 54, 0xff2a3c, 220)
       castBossF5Blackout((h) => this.triggerBlackout(h), host)
       castBossF5SummonShadows(e, host)
-      host.setBossBanner('🔥 독방지기 무명 [광폭] — "투구가 깨졌다! 어둠 속에서 이름을 불러봐라!!"', 2.6)
+      host.setBossBanner('🔥 독방지기 무명 [광폭] — "투구가 깨졌다!"', 2.6)
       playSound('gong')
     }
 
@@ -642,7 +662,7 @@ export class Floor5Controller implements FloorController {
             e.attackTimer = 2.8
             host.spawnLightFlash(e.x, e.y - 54, 0xffb347, 3.4, 340)
             host.spawnRing(e.x, e.y - 54, 0xfde047, 250)
-            host.setBossBanner('⚡ 철퇴 패링! 등불 전체 점화 + 그림자 경직 + 2.5초 그로기 (-5% HP)!', 2.5)
+            host.setBossBanner('⚡ 철퇴 패링! 전체 점화 + 그로기!', 2.0)
             playSound('clear')
           },
           onFail: () => {
@@ -658,6 +678,12 @@ export class Floor5Controller implements FloorController {
 
     if (e.attackTimer <= 0) {
       const cdMult = isRage ? 0.78 : 1.0
+      if (this.soulIsolated) {
+        // Keep boss calmer while player is destroying the cage
+        e.attackTimer = 2.6 * cdMult
+        castBossF5KeyBarrage(e, dx, dy, host)
+        return
+      }
       e.patternStep = (e.patternStep + 1) % 6
       if (e.patternStep === 0) {
         e.attackTimer = 2.4 * cdMult
@@ -718,6 +744,9 @@ export class Floor5Controller implements FloorController {
         }
         return { blocked: true, dmg: 0 }
       }
+      if (e.staggerTimer > 0) {
+        return { blocked: false, dmg: Math.round(dmg * 1.5) }
+      }
     }
     // Boss invulnerable while soul companion is caged!
     if (e.kind === 'boss-f5' && this.soulIsolated) {
@@ -764,7 +793,7 @@ export class Floor5Controller implements FloorController {
       host.shakeCamera(200, 0.011)
       host.spawnRing(e.x, e.y - 24, 0xf5c542, 185)
       host.spawnLightFlash(e.x, e.y - 24, 0xf5c542, 3.2, 340)
-      host.setBossBanner('🔓 영혼 해방! 보스 봉인 파쇄(-6% HP · 3초 그로기) + 등불 전체 점화 + HP +12!', 2.6)
+      host.setBossBanner('🔓 영혼 해방! 그로기 + HP +12!', 2.2)
       playSound('clear')
       return
     }
@@ -838,6 +867,8 @@ export class Floor5Controller implements FloorController {
     this.pendingCage = null
     this.cageRing?.destroy()
     this.cageRing = undefined
+    this.safeZoneGlow?.destroy()
+    this.safeZoneGlow = undefined
     this.rageAura?.destroy()
     this.rageAura = undefined
     this.soulIsolated = false
@@ -1013,7 +1044,19 @@ export class Floor5Controller implements FloorController {
     this.compression.phase = 'warning'
     this.compression.timer = 2.0
     this.crushHitCd = 0
-    host.setNotice('⚠️ 철창 압살 예고! 중앙 다이아몬드 안쪽으로 대피!', 2.2)
+    if (!this.firstCompressionShown) {
+      this.firstCompressionShown = true
+      this.safeZoneGlow?.destroy()
+      this.safeZoneGlow = host.scene.add
+        .image(DIAMOND_BOUNDS.cx, DIAMOND_BOUNDS.cy, 'fx-glow')
+        .setDepth(8)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(0x4ade80)
+        .setScale(2.8, 1.8)
+        .setAlpha(0.32)
+      host.spawnFloatingText(DIAMOND_BOUNDS.cx, DIAMOND_BOUNDS.cy - 20, '안전 구역', '#4ade80', 2200)
+    }
+    host.setNotice('⚠️ 철창 압살 예고! 중앙 녹색 구역으로 대피!', 2.2)
     playSound('gong')
   }
 
@@ -1023,9 +1066,14 @@ export class Floor5Controller implements FloorController {
     comp.timer -= dt
 
     if (comp.phase === 'warning') {
+      if (this.safeZoneGlow) {
+        this.safeZoneGlow.setAlpha(0.24 + Math.sin(nowSec * 8) * 0.1)
+      }
       if (comp.timer <= 0) {
         comp.phase = 'active'
         comp.timer = 4.5
+        this.safeZoneGlow?.destroy()
+        this.safeZoneGlow = undefined
         host.shakeCamera(140, 0.006)
       }
     } else if (comp.phase === 'active') {
@@ -1109,7 +1157,7 @@ export class Floor5Controller implements FloorController {
       wl.lit = false
       wl.sprite.setTint(0x52525b)
     }
-    host.setNotice('🌑 소등! 벽 등불에 다가가거나 부적을 쏴 다시 밝혀라!', 2.2)
+    host.setNotice('🌑 소등! 벽 등불 재점화!', 2.0)
     playSound('hit')
   }
 }

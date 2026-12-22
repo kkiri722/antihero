@@ -153,7 +153,7 @@ export class Floor3Controller implements FloorController {
       this.spawnFogCloud(fc, host)
     }
     if (roomIndexInFloor === 0) {
-      host.setBossBanner('3층 무명지옥 — 부적을 쏴 백지 안개를 걷고, 부서진 석주 엄폐를 조심해!', 2.2)
+      host.setBossBanner('3층 무명지옥 — 부적으로 안개를 걷어라!', 2.0)
       playSound('gong')
     } else if (roomIndexInFloor === 2) {
       host.setBossBanner("묵언판관 '백지두루마리' — \"이름 없는 자의 뜻 따윈… 아무도 모른다.\"", 1.9)
@@ -256,7 +256,7 @@ export class Floor3Controller implements FloorController {
       host.shakeCamera(120, 0.006)
       host.spawnRing(e.x, e.y - 45, 0xf5c542, 210)
       host.spawnLightFlash(e.x, e.y - 45, 0xf5c542, 2.8, 280)
-      host.setBossBanner('⚡ 결계 붕괴! 보스 그로기 — 지금 극딜! (피해 1.35배)', 1.9)
+      host.setBossBanner('⚡ 결계 붕괴! 그로기 극딜!', 1.8)
     }
     e.wasInvulnerable = nowInvuln
     if (nowInvuln && this.tetherGfx) {
@@ -307,11 +307,11 @@ export class Floor3Controller implements FloorController {
       e.isRage = true
       e.sprite.setTexture('boss-f3-rage')
       e.eyeGlow.setTint(0xff9f43).setScale(1.3).setAlpha(0.95)
-      host.triggerHitstop(0.2)
+      host.triggerHitstop(0.06)
       host.shakeCamera(240, 0.011)
       host.spawnLightFlash(e.x, e.y - 68, 0xffac1c, 3.4, 280)
       host.spawnRing(e.x, e.y - 52, 0xe5e0d5, 220)
-      host.setNotice('🔥 백지두루마리 [균열·광폭] — 백지 가면이 찢어졌다!', 2.6)
+      host.setNotice('🔥 백지두루마리 [광폭]!', 2.0)
       host.startBossMapWipe(e, 'f3_blank_erase', () => {
         for (const sp of FLOOR3_ROOMS[2].bossPhase2Summons ?? []) {
           host.spawnPortalEnemy(sp.kind, sp.x, sp.y, sp.elite)
@@ -327,7 +327,7 @@ export class Floor3Controller implements FloorController {
           e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.1))
           e.groggyTimer = 3.0
           host.spawnRing(e.x, e.y - 54, 0x4ade80, 220)
-          host.setBossBanner('⚡ 이름 각인 성공! 백지두루마리 3초 그로기 (-10% HP)!', 2.4)
+          host.setBossBanner('⚡ 각인 성공! 3초 그로기!', 2.0)
         },
         onFail: () => {
           host.damageHero(30)

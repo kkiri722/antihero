@@ -15,7 +15,7 @@ interface CutCue {
   readonly isBrush?: boolean
 }
 
-const DEFAULT_DURATION = 23.1
+const DEFAULT_DURATION = 20.67
 
 export function IntroCutscene({ repoLabel, onComplete }: IntroCutsceneProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -35,21 +35,21 @@ export function IntroCutscene({ repoLabel, onComplete }: IntroCutsceneProps) {
     () => [
       {
         start: 0,
-        end: 5.3,
+        end: 4.48,
         tag: '01 / 04 · 404 나루터',
         headline: '원래 이 나루터는 꽤 한적한 곳이었다.',
         sub: '바이브코딩이 퍼지자, 버려진 프로그램들이 폭포처럼 쏟아져 내렸다.',
       },
       {
-        start: 5.3,
-        end: 12.23,
+        start: 4.48,
+        end: 10.22,
         tag: '02 / 04 · 일괄 삭제 선고',
         headline: '염라대왕은 다 쓰레기라며 일괄 삭제를 명했다.',
         sub: '어차피 자동 포맷(FORMAT)할 거, 404 나루터도 닫아 버리겠다나.',
       },
       {
-        start: 12.23,
-        end: 17.13,
+        start: 10.22,
+        end: 14.67,
         tag: '03 / 04 · 마지막 불씨',
         headline: '귀찮지만 치우려다, 이 녀석만은 손을 멈췄다.',
         sub: repoLabel
@@ -57,8 +57,8 @@ export function IntroCutscene({ repoLabel, onComplete }: IntroCutsceneProps) {
           : '찍어낸 쓰레기가 아니잖아. 어차피 닫힐 나루터, 너부터 살려보지.',
       },
       {
-        start: 17.13,
-        end: Math.max(duration, 23.0),
+        start: 14.67,
+        end: Math.max(duration, 20.6),
         tag: '04 / 04 · 1층 나태지옥',
         headline: '"이것들은 죄가 아니라 미련이다."',
         sub: '문 닫기 전에 마지막 항해다. 지옥 1층부터 그 판결, 뒤엎으러 간다.',

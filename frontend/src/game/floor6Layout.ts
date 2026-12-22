@@ -5,7 +5,7 @@ export type Floor6EnemyKind = 'cheonnyeo' | 'geumgang' | 'boss-f6'
 export interface Floor6WaveSpec {
   readonly triggerEnemies: number
   readonly triggerTime: number
-  readonly spawns: readonly (Omit<WaveSpawnSpec, 'kind'> & { readonly kind: Exclude<Floor6EnemyKind, 'boss-f6'> })[]
+  readonly spawns: readonly (Omit<WaveSpawnSpec, 'kind'> & { readonly kind: Exclude<Floor6EnemyKind, 'boss-f6'> | 'todo' | 'bat' })[]
 }
 
 export interface Floor6RoomSpec {
@@ -58,17 +58,36 @@ export const FLOOR6_ROOMS: readonly Floor6RoomSpec[] = [
     initialSpawns: [
       { kind: 'cheonnyeo', x: 700, y: 440, elite: false },
       { kind: 'cheonnyeo', x: 1348, y: 440, elite: false },
+      { kind: 'cheonnyeo', x: 640, y: 690, elite: false },
+      { kind: 'cheonnyeo', x: 1408, y: 690, elite: false },
       { kind: 'geumgang', x: 1024, y: 500, elite: true },
     ],
     waves: [
       {
-        triggerEnemies: 1,
-        triggerTime: 11,
+        triggerEnemies: 2,
+        triggerTime: 8.5,
         spawns: [
           { kind: 'cheonnyeo', x: 640, y: 660, elite: false },
           { kind: 'cheonnyeo', x: 1408, y: 660, elite: false },
           { kind: 'geumgang', x: 820, y: 460, elite: false },
           { kind: 'geumgang', x: 1228, y: 460, elite: false },
+          { kind: 'todo', x: 960, y: 430, elite: false },
+          { kind: 'todo', x: 1088, y: 430, elite: false },
+          { kind: 'bat', x: 680, y: 560, elite: false },
+        ],
+      },
+      {
+        triggerEnemies: 2,
+        triggerTime: 14.0,
+        spawns: [
+          { kind: 'cheonnyeo', x: 700, y: 430, elite: false },
+          { kind: 'cheonnyeo', x: 1024, y: 410, elite: false },
+          { kind: 'cheonnyeo', x: 1348, y: 430, elite: false },
+          { kind: 'geumgang', x: 720, y: 740, elite: false },
+          { kind: 'geumgang', x: 1328, y: 740, elite: false },
+          { kind: 'todo', x: 640, y: 620, elite: false },
+          { kind: 'todo', x: 1408, y: 620, elite: false },
+          { kind: 'bat', x: 1368, y: 560, elite: false },
         ],
       },
     ],

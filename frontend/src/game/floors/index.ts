@@ -33,6 +33,7 @@ import {
 } from './floor5Controller.ts'
 import { Floor6Controller } from './floor6Controller.ts'
 import { Floor7Controller } from './floor7Controller.ts'
+import { Floor8Controller } from './floor8Controller.ts'
 import type { FloorController } from './FloorController.ts'
 
 export { type FloorController } from './FloorController.ts'
@@ -78,5 +79,6 @@ export function createFloorControllers(): FloorController[] {
     new Floor5Controller(),
     new Floor6Controller(),
     new Floor7Controller(),
+    new Floor8Controller(),
   ]
 }

@@ -145,7 +145,7 @@ export class Floor2Controller implements FloorController {
       this.spawnWarpPair(wp, host)
     }
     if (roomIndexInFloor === 0) {
-      host.setBossBanner('2층 404 무간지옥 — 무너지는 발판과 302 워프 발판을 확인해!', 2.0)
+      host.setBossBanner('2층 404 — 발판 붕괴 · 302 워프 주의!', 2.0)
       playSound('gong')
     } else if (roomIndexInFloor === 2) {
       host.setBossBanner("단절판관 '허공나루' — \"링크가 끊긴 곳에서 어디로 가려는 게냐...\"", 1.8)
@@ -280,7 +280,7 @@ export class Floor2Controller implements FloorController {
       host.shakeCamera(120, 0.006)
       host.spawnRing(e.x, e.y - 45, 0xf5c542, 210)
       host.spawnLightFlash(e.x, e.y - 45, 0xf5c542, 2.8, 280)
-      host.setBossBanner('⚡ 결계 붕괴! 보스 그로기 — 지금 극딜! (피해 1.35배)', 1.9)
+      host.setBossBanner('⚡ 결계 붕괴! 그로기 극딜!', 1.8)
     }
     e.wasInvulnerable = nowInvuln
     if (nowInvuln && this.tetherGfx) {
@@ -330,11 +330,11 @@ export class Floor2Controller implements FloorController {
       e.isRage = true
       e.sprite.setTexture('boss-f2-rage')
       e.eyeGlow.setTint(0xff4d2a).setScale(1.32).setAlpha(0.95)
-      host.triggerHitstop(0.2)
+      host.triggerHitstop(0.06)
       host.shakeCamera(240, 0.011)
       host.spawnLightFlash(e.x, e.y - 68, 0xff4d2a, 3.5, 280)
       host.spawnRing(e.x, e.y - 52, 0xf43f5e, 220)
-      host.setNotice('🔥 허공나루 [과열·광폭] — 404 사슬이 폭주한다!', 2.5)
+      host.setNotice('🔥 허공나루 [광폭]!', 2.0)
       host.startBossMapWipe(e, 'f2_404_pulse', () => {
         castBossF2PlantStake(host)
         for (const sp of FLOOR2_ROOMS[2].bossPhase2Summons ?? []) {

@@ -13,8 +13,8 @@ export type TmpGhostPhase = 'hover' | 'vanish' | 'telegraph' | 'recover'
 
 export const ENEMY_ROLES = {
   todo: {
-    maxHp: 84,
-    eliteMaxHp: 205,
+    maxHp: 62,
+    eliteMaxHp: 150,
     speed: 62,
     eliteSpeed: 74,
     dmg: 6,
@@ -31,7 +31,7 @@ export const ENEMY_ROLES = {
     flankSpread: 0.22,
   },
   bat: {
-    maxHp: 48,
+    maxHp: 36,
     speed: 215,
     lungeSpeed: 560,
     dmg: 12,
@@ -48,8 +48,8 @@ export const ENEMY_ROLES = {
     recoverSec: 0.36,
   },
   chain: {
-    maxHp: 135,
-    eliteMaxHp: 300,
+    maxHp: 98,
+    eliteMaxHp: 220,
     speed: 92,
     eliteSpeed: 106,
     dmg: 10,
@@ -63,7 +63,7 @@ export const ENEMY_ROLES = {
     cooldownSec: 2.6,
   },
   wisp: {
-    maxHp: 88,
+    maxHp: 66,
     speed: 145,
     dmg: 12,
     radius: 19,
@@ -74,8 +74,8 @@ export const ENEMY_ROLES = {
     orbSpeed: 310,
   },
   scarecrow: {
-    maxHp: 135,
-    eliteMaxHp: 290,
+    maxHp: 98,
+    eliteMaxHp: 215,
     speed: 84,
     ambushSpeed: 295,
     dmg: 12,
@@ -88,7 +88,7 @@ export const ENEMY_ROLES = {
     recoverSec: 1.05,
   },
   tentacle: {
-    maxHp: 120,
+    maxHp: 90,
     dmg: 14,
     radius: 24,
     strikeTriggerDist: 215,
@@ -96,8 +96,8 @@ export const ENEMY_ROLES = {
     cooldownSec: 2.3,
   },
   jiangshi: {
-    maxHp: 142,
-    eliteMaxHp: 310,
+    maxHp: 105,
+    eliteMaxHp: 230,
     speed: 96,
     eliteSpeed: 112,
     dmg: 12,
@@ -107,7 +107,7 @@ export const ENEMY_ROLES = {
     mirrorStrafeWeight: 0.55,
   },
   butterfly: {
-    maxHp: 100,
+    maxHp: 74,
     speed: 150,
     dmg: 12,
     radius: 20,
@@ -115,8 +115,8 @@ export const ENEMY_ROLES = {
     dropCooldownSec: 4.8,
   },
   parrot: {
-    maxHp: 140,
-    eliteMaxHp: 285,
+    maxHp: 105,
+    eliteMaxHp: 210,
     speed: 105,
     dmg: 14,
     radius: 22,
@@ -124,21 +124,21 @@ export const ENEMY_ROLES = {
     cooldownSec: 3.1,
   },
   doppelganger: {
-    maxHp: 155,
+    maxHp: 115,
     speed: 165,
     dmg: 13,
     radius: 20,
   },
   shadow: {
-    maxHp: 125,
+    maxHp: 120,
     speed: 118,
     dmg: 14,
     radius: 22,
     knockbackScale: 0.7,
   },
   jailer: {
-    maxHp: 245,
-    eliteMaxHp: 420,
+    maxHp: 180,
+    eliteMaxHp: 310,
     speed: 88,
     eliteSpeed: 98,
     dmg: 22,
@@ -150,7 +150,7 @@ export const ENEMY_ROLES = {
     recoverSec: 1.05,
   },
   echo: {
-    maxHp: 115,
+    maxHp: 84,
     speed: 168,
     dmg: 16,
     radius: 20,
@@ -161,7 +161,7 @@ export const ENEMY_ROLES = {
     recoverSec: 0.85,
   },
   cheonnyeo: {
-    maxHp: 295,
+    maxHp: 220,
     speed: 110,
     dmg: 16,
     radius: 20,
@@ -173,8 +173,8 @@ export const ENEMY_ROLES = {
     healRadius: 260,
   },
   geumgang: {
-    maxHp: 440,
-    eliteMaxHp: 640,
+    maxHp: 320,
+    eliteMaxHp: 470,
     speed: 76,
     eliteSpeed: 86,
     dmg: 22,
@@ -187,8 +187,8 @@ export const ENEMY_ROLES = {
     recoverSec: 1.15,
   },
   slime: {
-    maxHp: 165,
-    eliteMaxHp: 280,
+    maxHp: 120,
+    eliteMaxHp: 205,
     speed: 78,
     eliteSpeed: 90,
     dmg: 12,
@@ -199,14 +199,14 @@ export const ENEMY_ROLES = {
     eliteKnockbackScale: 0.3,
   },
   slimeMini: {
-    maxHp: 52,
+    maxHp: 36,
     speed: 118,
     dmg: 8,
     radius: 15,
     knockbackScale: 0.9,
   },
   tmpghost: {
-    maxHp: 125,
+    maxHp: 92,
     speed: 135,
     dmg: 13,
     radius: 20,
@@ -216,6 +216,26 @@ export const ENEMY_ROLES = {
     vanishSec: 0.5,
     telegraphSec: 0.85,
     orbSpeed: 315,
+  },
+  zombie8: {
+    maxHp: 110,
+    eliteMaxHp: 215,
+    speed: 88,
+    eliteSpeed: 102,
+    dmg: 14,
+    eliteDmg: 18,
+    radius: 22,
+    eliteRadius: 27,
+    knockbackScale: 0.55,
+    eliteKnockbackScale: 0.35,
+  },
+  leak8: {
+    maxHp: 135,
+    speed: 74,
+    dmg: 12,
+    radius: 22,
+    knockbackScale: 0.48,
+    dropCooldownSec: 2.2,
   },
 } as const
 

@@ -123,6 +123,8 @@ export class Floor6Controller implements FloorController {
     scene.load.image('brazier-f6', '/game/props/brazier-f6.webp')
     scene.load.image('decal-seal-ring-f6', '/game/fx/decal-seal-ring-f6.webp')
     scene.load.image('decal-gold-ring-f6', '/game/fx/decal-gold-ring-f6.webp')
+    scene.load.image('decal-eraser-f6', '/game/fx/decal-eraser-f6.webp')
+    scene.load.image('decal-slam-f6', '/game/fx/decal-slam-f6.webp')
   }
 
   onRoomLoad(roomIndexInFloor: number, _roomNum: number, host: ArenaHost): void {
@@ -239,6 +241,9 @@ export class Floor6Controller implements FloorController {
         st.arms = this.roomIndex === 0 ? 2 : boss?.isRage ? 3 : 2
         st.speedRad = this.roomIndex === 0 ? 0.5 : boss?.isRage ? 0.56 : 0.44
         host.spawnRing(ox, oy, 0xf5c542, 90)
+        if (this.roomIndex === 0) {
+          host.setBossBanner('정화 광선! 기둥 뒤로!', 1.8)
+        }
       }
       return
     }
@@ -420,12 +425,12 @@ export class Floor6Controller implements FloorController {
               return
             }
           }
-          host.setBossBanner('⚡ 포맷탄 반사! 과열 화로 대파 + 선고 1.5초 유예!', 2.2)
+          host.setBossBanner('포맷탄 반사! 화로 대파!', 1.8)
           playSound('clear')
         },
         onFail: () => {
           host.damageHero(18)
-          host.setBossBanner('포맷탄 패링 실패! 과열 화로를 직접 파괴하라!', 1.8)
+          host.setBossBanner('패링 실패! 화로 파괴!', 1.5)
         },
       })
     }
@@ -438,7 +443,7 @@ export class Floor6Controller implements FloorController {
       const distHero = Math.hypot(host.heroX - FLOOR6_CENTER.x, host.heroY - FLOOR6_CENTER.y)
       if (distHero <= FLOOR6_SEAL_RADIUS && host.dashTimer <= 0) {
         host.damageHero(55)
-        host.setNotice('rm -rf 선고 집행! 외곽 기둥 쪽 안전지대로 피하세요!', 1.8)
+        host.setNotice('rm -rf 집행!', 1.4)
       } else {
         host.setNotice('rm -rf 선고 회피!', 1.2)
       }
@@ -508,8 +513,8 @@ export class Floor6Controller implements FloorController {
     }
     this.formatSealParryTriggered = false
     this.counterCooldown = Math.max(this.counterCooldown, 3.2)
-    host.setBossBanner('rm -rf 선고! 과열 화로 파괴 또는 붉은 포맷탄 F 패링으로 차단!', 3.6)
-    host.setNotice('과열 화로 파괴 → 염라대왕 그로기 (피해 1.5배)!', 2.4)
+    host.setBossBanner('rm -rf! 화로 파괴 / F 패링', 2.4)
+    host.setNotice('화로 파괴 → 그로기!', 1.8)
     host.shakeCamera(220, 0.01)
     boss.attackTimer = 4.4
   }
@@ -532,7 +537,7 @@ export class Floor6Controller implements FloorController {
         halfWidth: 34,
       })
     }
-    host.setBossBanner('심판의 붓 — 붉은 붓선을 벗어나라!', 1.8)
+    host.setBossBanner('심판의 붓! 회피!', 1.4)
   }
 
   private castLotusStorm(boss: EnemyEntity, host: ArenaHost): void {
@@ -562,7 +567,7 @@ export class Floor6Controller implements FloorController {
         host.spawnShockwaveRing(boss.x, boss.y - 16, 720, 385, 26, 0xff2a2a)
       }
     })
-    host.setBossBanner('업화 대지진! SPACE로 충격파를 뛰어넘어라!', 2.0)
+    host.setBossBanner('업화 대지진! SPACE!', 1.5)
   }
 
   private castBrazierEruption(boss: EnemyEntity, host: ArenaHost): void {
@@ -632,16 +637,16 @@ export class Floor6Controller implements FloorController {
         const tx = host.heroX
         const ty = host.heroY - 6
         const sigil = host.scene.add
-          .image(tx, ty, 'decal-gold-ring-f6')
+          .image(tx, ty, 'decal-eraser-f6')
           .setDepth(8)
-          .setScale(0.16, 0.16 * 0.74)
-          .setTint(0xfef08a)
-          .setAlpha(0.75)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setScale(0.36, 0.36 * 0.74)
+          .setAlpha(0.92)
         host.scene.tweens.add({
           targets: sigil,
-          scaleX: 0.36,
-          scaleY: 0.36 * 0.74,
-          rotation: 1.8,
+          scaleX: 0.86,
+          scaleY: 0.86 * 0.74,
+          rotation: 1.6,
           duration: 1050,
           onComplete: () => {
             sigil.destroy()
@@ -717,14 +722,17 @@ export class Floor6Controller implements FloorController {
         let sr = this.slamRings.get(e.id)
         if (!sr) {
           sr = host.scene.add
-            .image(e.x, e.y - 8, 'decal-gold-ring-f6')
+            .image(e.x, e.y - 8, 'decal-slam-f6')
             .setDepth(12)
-            .setAlpha(0.75)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setAlpha(0.88)
           this.slamRings.set(e.id, sr)
         }
         const prog = 1 - Math.max(0, e.attackTimer / cfg.windupSec)
-        const s = 0.28 + prog * 0.28
-        sr.setPosition(e.x, e.y - 8).setScale(s, s * 0.74).setRotation(prog * 1.4).setTint(prog > 0.7 ? 0xff6b4a : 0xffffff).setAlpha(0.45 + prog * 0.45)
+        const s = 0.62 + prog * 0.56
+        sr.setPosition(e.x, e.y - 8).setScale(s, s * 0.74).setRotation(prog * 0.8).setAlpha(0.5 + prog * 0.45)
+        if (prog > 0.75) sr.setTint(0xff6b6b)
+        else sr.clearTint()
         if (e.attackTimer <= 0) {
           sr.destroy()
           this.slamRings.delete(e.id)
@@ -776,7 +784,7 @@ export class Floor6Controller implements FloorController {
         e.phaseStage = 1
         host.shakeCamera(240, 0.011)
         host.spawnRing(e.x, e.y - 72, 0xf5c542, 260)
-        host.setBossBanner('2페이즈 · 심판의 붓과 업화 화로가 깨어난다!', 2.6)
+        host.setBossBanner('2페이즈 · 심판의 붓!', 2.0)
         const room = FLOOR6_ROOMS[this.roomIndex]
         if (room?.bossPhase2Summons) {
           for (const s of room.bossPhase2Summons) {
@@ -796,12 +804,12 @@ export class Floor6Controller implements FloorController {
           onSuccess: () => {
             e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.08))
             e.groggyTimer = 3.0
-            host.setBossBanner('⚡ 심판서 파기 성공! 염라대왕 3초 그로기 (-8% HP)!', 2.6)
+            host.setBossBanner('심판서 파기! 그로기!', 2.0)
           },
           onFail: () => {
             host.damageHero(34)
             this.castLotusStorm(e, host)
-            host.setBossBanner('심판서 파기 실패! 연꽃 탄막 폭풍!', 2.1)
+            host.setBossBanner('파기 실패! 연꽃 폭풍!', 1.8)
           },
         })
         return
@@ -817,7 +825,7 @@ export class Floor6Controller implements FloorController {
         host.shakeCamera(340, 0.016)
         host.spawnLightFlash(e.x, e.y - 80, 0xff2a2a, 3.6, 460)
         host.spawnRing(e.x, e.y - 80, 0xff2a2a, 310)
-        host.setBossBanner('염라대왕 각성 · 포맷 선고자 (FORCE FORMAT)!', 3.2)
+        host.setBossBanner('각성 · FORCE FORMAT!', 2.4)
         playSound('gong')
         if (!this.rageAura) {
           this.rageAura = host.scene.add
@@ -855,13 +863,13 @@ export class Floor6Controller implements FloorController {
               host.clearEnemyProjectiles()
               e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.05))
               e.groggyTimer = 2.2
-              host.setBossBanner('⚡ 심판 참격 패링! 탄막 소거 + 2.2초 그로기 (-5% HP)!', 2.3)
+              host.setBossBanner('참격 패링! 그로기!', 1.8)
               playSound('clear')
             },
             onFail: () => {
               host.damageHero(32)
               host.spawnShockwaveRing(e.x, e.y - 16, 650, 390, 22, 0xff2a2a)
-              host.setBossBanner('카운터 실패! 참격 충격파 발생!', 1.9)
+              host.setBossBanner('카운터 실패!', 1.5)
             },
           })
           return
@@ -883,25 +891,25 @@ export class Floor6Controller implements FloorController {
         // Phase 1: Eopgyeongdae Mirror Summon — 2-Part Judge Combos!
         switch (step % 4) {
           case 0:
-            host.setBossBanner('업경대 합동 · 1층 만년초안 + 3층 먹물 파동!', 1.9)
+            host.setBossBanner('합동 · 초안 + 먹물!', 1.6)
             castBossF1RadialBarrage(e, dx, dy, host)
             castBossF3InkWave(e, host)
             e.attackTimer = 2.1
             break
           case 1:
-            host.setBossBanner('업경대 합동 · 2층 허공나루 견인 + 4층 반사 탄막!', 1.9)
+            host.setBossBanner('합동 · 견인 + 반사탄!', 1.6)
             castBossF2ChainVolley(e, dx, dy, host)
             castBossF4ReflectVolley(e, dx, dy, host)
             e.attackTimer = 2.2
             break
           case 2:
-            host.setBossBanner('업경대 합동 · 5층 독방지기 철퇴 강타 + 심판의 붓!', 1.9)
+            host.setBossBanner('합동 · 철퇴 + 붓!', 1.6)
             castBossF5MaceSlam(e, dx, dy, () => host.shakeCamera(160, 0.008), host)
             this.castBrushStrokes(e, host)
             e.attackTimer = 2.3
             break
           default:
-            host.setBossBanner('업경대 소환 · 업화 화로 분출 + 3층 먹물 파동!', 1.9)
+            host.setBossBanner('합동 · 화로 + 먹물!', 1.6)
             this.castBrazierEruption(e, host)
             castBossF3InkWave(e, host)
             e.attackTimer = 2.3
@@ -988,8 +996,8 @@ export class Floor6Controller implements FloorController {
         host.shakeCamera(240, 0.012)
         host.spawnLightFlash(boss.x, boss.y - 80, 0xfde047, 3.2, 420)
         host.spawnRing(boss.x, boss.y - 72, 0xfde047, 240)
-        host.setBossBanner('선고 차단 성공! 염라대왕 3.5초 그로기 (피해 1.5배)!', 3.0)
-        host.setNotice('과열 화로 파괴! 폭딜 찬스!', 2.0)
+        host.setBossBanner('선고 차단! 그로기!', 2.2)
+        host.setNotice('폭딜 찬스!', 1.5)
         playSound('gong')
       }
       this.formatSealCooldown = 12.0

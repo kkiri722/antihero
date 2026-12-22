@@ -26,7 +26,7 @@ export interface IronGateSpec {
 export interface Floor5WaveSpec {
   readonly triggerEnemies: number
   readonly triggerTime: number
-  readonly spawns: readonly (Omit<WaveSpawnSpec, 'kind'> & { readonly kind: Exclude<Floor5EnemyKind, 'boss-f5'> })[]
+  readonly spawns: readonly (Omit<WaveSpawnSpec, 'kind'> & { readonly kind: Exclude<Floor5EnemyKind, 'boss-f5'> | 'todo' | 'bat' })[]
 }
 
 export interface Floor5RoomSpec {
@@ -76,10 +76,10 @@ export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
     ],
     slowZones: [],
     wallLanterns: [
-      { id: 'f5r1-bl', x: 540, y: 745, radius: 225, initialLit: true },
-      { id: 'f5r1-br', x: 1508, y: 745, radius: 225, initialLit: true },
-      { id: 'f5r1-tl', x: 540, y: 430, radius: 225, initialLit: false },
-      { id: 'f5r1-tr', x: 1508, y: 430, radius: 225, initialLit: false },
+      { id: 'f5r1-bl', x: 540, y: 745, radius: 210, initialLit: true },
+      { id: 'f5r1-br', x: 1508, y: 745, radius: 210, initialLit: false },
+      { id: 'f5r1-tl', x: 540, y: 430, radius: 210, initialLit: false },
+      { id: 'f5r1-tr', x: 1508, y: 430, radius: 210, initialLit: false },
     ],
     ironGates: [
       { id: 'f5r1-gl', x: 645, y: 455, halfW: 54, halfH: 38, periodSec: 7.5, closedSec: 2.6, phaseOffset: 0, dealsDamage: false },
@@ -90,15 +90,51 @@ export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
       { kind: 'shadow', x: 620, y: 495, elite: false },
       { kind: 'shadow', x: 1428, y: 495, elite: false },
       { kind: 'shadow', x: 1024, y: 470, elite: false },
+      { kind: 'shadow', x: 780, y: 690, elite: false },
+      { kind: 'shadow', x: 1268, y: 690, elite: false },
+      { kind: 'shadow', x: 1024, y: 580, elite: false },
     ],
     waves: [
       {
-        triggerEnemies: 1,
-        triggerTime: 10,
+        triggerEnemies: 3,
+        triggerTime: 7.5,
         spawns: [
+          { kind: 'jailer', x: 1024, y: 520, elite: false },
           { kind: 'shadow', x: 580, y: 690, elite: false },
           { kind: 'shadow', x: 1468, y: 690, elite: false },
           { kind: 'echo', x: 1024, y: 420, elite: false },
+          { kind: 'shadow', x: 820, y: 455, elite: false },
+          { kind: 'shadow', x: 1228, y: 455, elite: false },
+          { kind: 'todo', x: 960, y: 440, elite: false },
+          { kind: 'todo', x: 1088, y: 440, elite: false },
+          { kind: 'bat', x: 1024, y: 720, elite: false },
+        ],
+      },
+      {
+        triggerEnemies: 4,
+        triggerTime: 13.0,
+        spawns: [
+          { kind: 'jailer', x: 680, y: 520, elite: true },
+          { kind: 'shadow', x: 600, y: 500, elite: false },
+          { kind: 'shadow', x: 1448, y: 500, elite: false },
+          { kind: 'shadow', x: 600, y: 740, elite: false },
+          { kind: 'shadow', x: 1448, y: 740, elite: false },
+          { kind: 'echo', x: 780, y: 430, elite: false },
+          { kind: 'echo', x: 1268, y: 430, elite: false },
+          { kind: 'todo', x: 1024, y: 460, elite: false },
+          { kind: 'bat', x: 720, y: 690, elite: false },
+        ],
+      },
+      {
+        triggerEnemies: 4,
+        triggerTime: 19.5,
+        spawns: [
+          { kind: 'jailer', x: 1368, y: 540, elite: false },
+          { kind: 'shadow', x: 640, y: 495, elite: false },
+          { kind: 'shadow', x: 1408, y: 495, elite: false },
+          { kind: 'shadow', x: 780, y: 720, elite: false },
+          { kind: 'shadow', x: 1268, y: 720, elite: false },
+          { kind: 'echo', x: 1024, y: 440, elite: false },
         ],
       },
     ],
@@ -111,10 +147,10 @@ export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
     pillars: [],
     slowZones: [],
     wallLanterns: [
-      { id: 'f5r2-w', x: 525, y: 615, radius: 220, initialLit: true },
-      { id: 'f5r2-e', x: 1523, y: 615, radius: 220, initialLit: false },
-      { id: 'f5r2-nw', x: 730, y: 390, radius: 205, initialLit: false },
-      { id: 'f5r2-ne', x: 1318, y: 390, radius: 205, initialLit: true },
+      { id: 'f5r2-w', x: 525, y: 615, radius: 210, initialLit: true },
+      { id: 'f5r2-e', x: 1523, y: 615, radius: 210, initialLit: false },
+      { id: 'f5r2-nw', x: 730, y: 390, radius: 195, initialLit: false },
+      { id: 'f5r2-ne', x: 1318, y: 390, radius: 195, initialLit: false },
     ],
     ironGates: [
       { id: 'f5r2-gl', x: 590, y: 585, halfW: 52, halfH: 36, periodSec: 7.0, closedSec: 2.8, phaseOffset: 0, dealsDamage: true },
@@ -128,15 +164,48 @@ export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
       { kind: 'shadow', x: 640, y: 470, elite: false },
       { kind: 'shadow', x: 1408, y: 470, elite: false },
       { kind: 'jailer', x: 1350, y: 675, elite: true },
+      { kind: 'shadow', x: 700, y: 675, elite: false },
+      { kind: 'shadow', x: 1024, y: 790, elite: false },
     ],
     waves: [
       {
         triggerEnemies: 2,
-        triggerTime: 11,
+        triggerTime: 8.0,
         spawns: [
           { kind: 'echo', x: 630, y: 680, elite: false },
           { kind: 'echo', x: 1418, y: 680, elite: false },
           { kind: 'shadow', x: 1024, y: 790, elite: false },
+          { kind: 'shadow', x: 650, y: 480, elite: false },
+          { kind: 'shadow', x: 1398, y: 480, elite: false },
+          { kind: 'todo', x: 760, y: 760, elite: false },
+          { kind: 'todo', x: 1288, y: 760, elite: false },
+          { kind: 'bat', x: 700, y: 440, elite: false },
+        ],
+      },
+      {
+        triggerEnemies: 4,
+        triggerTime: 13.5,
+        spawns: [
+          { kind: 'shadow', x: 640, y: 520, elite: false },
+          { kind: 'shadow', x: 1408, y: 520, elite: false },
+          { kind: 'shadow', x: 720, y: 740, elite: false },
+          { kind: 'shadow', x: 1328, y: 740, elite: false },
+          { kind: 'echo', x: 840, y: 430, elite: false },
+          { kind: 'echo', x: 1208, y: 430, elite: false },
+          { kind: 'todo', x: 1024, y: 780, elite: false },
+          { kind: 'bat', x: 1348, y: 440, elite: false },
+        ],
+      },
+      {
+        triggerEnemies: 4,
+        triggerTime: 20.0,
+        spawns: [
+          { kind: 'jailer', x: 700, y: 675, elite: true },
+          { kind: 'shadow', x: 660, y: 480, elite: false },
+          { kind: 'shadow', x: 1388, y: 480, elite: false },
+          { kind: 'shadow', x: 1024, y: 780, elite: false },
+          { kind: 'echo', x: 1348, y: 690, elite: false },
+          { kind: 'echo', x: 720, y: 540, elite: false },
         ],
       },
     ],
@@ -161,10 +230,10 @@ export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
     ],
     ironGates: [],
     cageSpots: [
-      { x: 620, y: 615 },
-      { x: 1428, y: 615 },
-      { x: 1024, y: 430 },
-      { x: 1024, y: 770 },
+      { x: 820, y: 530 },
+      { x: 1228, y: 530 },
+      { x: 820, y: 700 },
+      { x: 1228, y: 700 },
     ],
     initialSpawns: [
       { kind: 'boss-f5', x: BOSS_SPAWN.x, y: 520, elite: true },

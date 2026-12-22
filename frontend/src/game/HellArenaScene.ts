@@ -676,9 +676,11 @@ export class HellArenaScene extends Phaser.Scene {
         return
       }
       this.pendingJumpRewards.push(...skipped)
-    } else if (targetRoom > ACT2_FIRST_ROOM && !this.claimedRewardRooms.has(ACT2_FIRST_ROOM)) {
-      this.pendingJumpRewards.push(ACT2_FIRST_ROOM)
-    }
+      } else if (targetRoom > ACT2_FIRST_ROOM) {
+        if (!this.claimedRewardRooms.has(18)) this.pendingJumpRewards.push(18)
+        if (targetRoom >= 20 && !this.claimedRewardRooms.has(19)) this.pendingJumpRewards.push(19)
+        if (targetRoom >= 21 && !this.claimedRewardRooms.has(20)) this.pendingJumpRewards.push(20)
+      }
   }
 
   private openNextPendingJumpReward(): boolean {
@@ -704,11 +706,43 @@ export class HellArenaScene extends Phaser.Scene {
       this.evolvedTimer = 99
       this.bus.emit('act2Choices', {
         title: '건너뛴 7층 · 변이 코어 1종 선택 (Lv.1)',
-        subtitle: '선택 후 금지된 패치를 1장 더 고르고 보스전에 진입합니다.',
+        subtitle: '선택 후 금지된 패치를 1장 더 고르고 진행합니다.',
         choices: this.act2Tracker.rollCoreChoices(),
       })
       this.emitHud()
       return true
+    }
+
+    if (nextRoom === 19 || nextRoom === 20) {
+      const patches = this.act2Tracker.rollPatchChoices(3)
+      const isEvo = nextRoom === 19 && this.act2Tracker.mutationCore && this.act2Tracker.coreLevel < 3
+      const choices: Act2ChoiceCard[] = isEvo
+        ? [
+            {
+              kind: 'core_evolution',
+              id: this.act2Tracker.mutationCore!,
+              title: `${MUTATION_CORE_META[this.act2Tracker.mutationCore!].name} Lv.${this.act2Tracker.coreLevel + 1}`,
+              subtitle: '7층 보스 돌파 진화',
+              pro: MUTATION_CORE_META[this.act2Tracker.mutationCore!].levels[Math.min(2, this.act2Tracker.coreLevel)],
+              hex: MUTATION_CORE_META[this.act2Tracker.mutationCore!].hex,
+              badge: '변이 코어 진화',
+            },
+            ...patches.slice(0, 2),
+          ]
+        : patches
+      if (choices.length > 0) {
+        this.evolvedNotice = nextRoom === 19 ? '건너뛴 7층 보스 강화' : '건너뛴 8층 1방 패치 선택'
+        this.evolvedTimer = 99
+        this.bus.emit('act2Choices', {
+          title: nextRoom === 19 ? '건너뛴 7층 보스 · 코어 진화 / 패치 선택' : '건너뛴 8층 · 금지된 패치 1장 선택',
+          subtitle: '선택을 마치고 다음 방으로 진입합니다.',
+          choices,
+        })
+        this.emitHud()
+        return true
+      }
+      this.claimedRewardRooms.add(nextRoom)
+      return this.openNextPendingJumpReward()
     }
 
     const floorNum = getFloorNumberForRoom(nextRoom)
@@ -1044,6 +1078,24 @@ export class HellArenaScene extends Phaser.Scene {
         self.tweens.add({ targets: txt, y: txt.y - 26, alpha: 0, duration: durationMs, onComplete: () => txt.destroy() })
       },
       damageHero: (dmg) => self.damageHero(dmg),
+      penalizeHero: (fraction, fatal) => {
+        if (self.runEnded) return
+        playSound('hit')
+        self.cameras.main.shake(220, 0.012)
+        self.hero.setTintFill(0xe63946)
+        self.time.delayedCall(140, () => {
+          if (self.hero.active) self.hero.clearTint()
+        })
+        if (fatal) {
+          self.heroHp = 0
+          self.finishRun(false)
+          return
+        }
+        const loss = Math.max(1, Math.floor(self.heroHp * fraction))
+        self.heroHp = Math.max(1, self.heroHp - loss)
+        self.iFrameTimer = Math.max(self.iFrameTimer, 0.85)
+        self.host.spawnFloatingText(self.heroX, self.heroY - 72, `HP -${loss}!`, '#ff4d5a', 820)
+      },
       restoreEnemyTint: (e) => self.restoreEnemyTint(e),
       clampHero: () => {
         self.clampAndPushPillars(self.heroX, self.heroY, 20, (nx, ny) => {
@@ -1099,6 +1151,7 @@ export class HellArenaScene extends Phaser.Scene {
       spawnSpecialEnemyProj: (x, y, vx, vy, opts) => self.projectileSystem.spawnSpecialEnemyProj(x, y, vx, vy, opts),
       getAct2TelegraphDuration: (baseSec) => self.act2Tracker.getTelegraphDuration(baseSec),
       get hasTxTraceEcho() { return self.isAct2 && self.act2Tracker.legacyEcho === 'tx_trace' },
+      get activeParryWindow() { return self.activeParryWindowTimer > 0 },
     }
   }
 
@@ -2039,7 +2092,7 @@ export class HellArenaScene extends Phaser.Scene {
               p.life = 3.0
               p.sprite.setTint(0xfde047)
               p.glow?.setTint(0xfde047)
-              const boss = this.enemies.find((e) => e.kind === 'boss-f7' && e.hp > 0)
+              const boss = this.enemies.find((e) => (e.kind === 'boss-f7' || e.kind === 'boss-f8') && e.hp > 0)
               const target = boss ?? this.findNearestEnemy(p.x, p.y, 980)
               const ang = target ? Math.atan2(target.y - 48 - p.y, target.x - p.x) : Math.atan2(-p.vy, -p.vx)
               p.vx = Math.cos(ang) * 880
@@ -2537,6 +2590,20 @@ export class HellArenaScene extends Phaser.Scene {
           this.emitHud()
           return
         }
+        if (this.currentRoom === 20) {
+          const patchChoices = this.act2Tracker.rollPatchChoices(3)
+          if (patchChoices.length > 0) {
+            this.evolvedNotice = '끊어진 힙 섬 돌파! 금지된 패치 1장 선택'
+            this.evolvedTimer = 1.8
+            this.bus.emit('act2Choices', {
+              title: '금지된 패치 1개 선택 (중복 금지)',
+              subtitle: '강력한 장점과 제약을 함께 받아들여 8층 보스에 맞서라',
+              choices: patchChoices,
+            })
+            this.emitHud()
+            return
+          }
+        }
         const baseHeal = Math.round((this.currentRoom === 16 ? 25 : 10) * (this.isAct2 ? this.act2Tracker.getRoomHealMult() : 1.0))
         const heal = Math.min(baseHeal, this.heroMaxHp - this.heroHp)
         this.heroHp += heal
@@ -2561,10 +2628,40 @@ export class HellArenaScene extends Phaser.Scene {
             this.finishRun(true)
           }
         })
-      } else if (this.currentRoom >= TOTAL_ROOMS) {
-        // Act 2 Floor 7 cleared
+      } else if (this.currentRoom === 19) {
+        // Act 2 Floor 7 cleared -> offer core evolution / patch choice and continue to Floor 8!
         this.roomPaused = true
-        this.evolvedNotice = '"나도 버려진 쪽이 됐네. …기분이, 이런 거였구나."'
+        this.claimedRewardRooms.add(19)
+        const patches = this.act2Tracker.rollPatchChoices(3)
+        const choices: Act2ChoiceCard[] =
+          this.act2Tracker.mutationCore && this.act2Tracker.coreLevel < 3
+            ? [
+                {
+                  kind: 'core_evolution',
+                  id: this.act2Tracker.mutationCore,
+                  title: `${MUTATION_CORE_META[this.act2Tracker.mutationCore].name} Lv.${this.act2Tracker.coreLevel + 1}`,
+                  subtitle: '7층 보스 돌파 진화',
+                  pro: MUTATION_CORE_META[this.act2Tracker.mutationCore].levels[Math.min(2, this.act2Tracker.coreLevel)],
+                  hex: MUTATION_CORE_META[this.act2Tracker.mutationCore].hex,
+                  badge: '변이 코어 진화',
+                },
+                ...patches.slice(0, 2),
+              ]
+            : patches
+        if (choices.length > 0) {
+          this.bus.emit('act2Choices', {
+            title: '가비지 집행관 격파! 코어 진화 / 패치 선택',
+            subtitle: '8층 고아 메모리 지옥으로 올라갑니다.',
+            choices,
+          })
+          this.emitHud()
+          return
+        }
+        this.transitionToRoom(20)
+      } else if (this.currentRoom >= TOTAL_ROOMS) {
+        // Act 2 Floor 8 cleared
+        this.roomPaused = true
+        this.evolvedNotice = '"참조가 끊겨도… 기억의 주소는 남아 있었군."'
         this.evolvedTimer = 2.0
         this.emitHud()
         this.roomAdvanceTimer = this.time.delayedCall(1200, () => {

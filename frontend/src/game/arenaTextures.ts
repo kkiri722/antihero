@@ -13,6 +13,8 @@ export const ARENA_TEXTURE_URLS: Record<string, string> = {
   'arena-f6': '/game/arenas/floor6-arena.webp',
   'arena-f7-r1': '/game/arenas/floor7-room1.webp',
   'arena-f7-r2': '/game/arenas/floor7-room2.webp',
+  'arena-f8-r1': '/game/arenas/floor8-room1.webp',
+  'arena-f8-r2': '/game/arenas/floor8-room2.webp',
 }
 
 export const ARENA_TEXTURE_FLOOR: Record<string, FloorNumber> = {
@@ -28,6 +30,8 @@ export const ARENA_TEXTURE_FLOOR: Record<string, FloorNumber> = {
   'arena-f6': 6,
   'arena-f7-r1': 7,
   'arena-f7-r2': 7,
+  'arena-f8-r1': 8,
+  'arena-f8-r2': 8,
 }
 
 export function getArenaTextureKeyForRoom(roomNum: number): string {

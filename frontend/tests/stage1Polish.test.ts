@@ -17,7 +17,7 @@ test('isDevToolsEnabled allows dev builds and matching secret key only in prod',
   assert.equal(isDevToolsEnabled('?foo=bar', false, 'my-secret'), false)
 })
 
-test('getArenaTextureKeyForRoom maps all 19 rooms to exact floor arena keys', () => {
+test('getArenaTextureKeyForRoom maps all 21 rooms to exact floor arena keys', () => {
   assert.equal(getArenaTextureKeyForRoom(1), 'arena-f1')
   assert.equal(getArenaTextureKeyForRoom(4), 'arena-f2')
   assert.equal(getArenaTextureKeyForRoom(7), 'arena-f3')

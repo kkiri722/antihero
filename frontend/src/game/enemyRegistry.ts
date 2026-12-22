@@ -6,6 +6,7 @@ import { FLOOR4_ROOMS } from './floor4Layout.ts'
 import { FLOOR5_ROOMS } from './floor5Layout.ts'
 import { FLOOR6_ROOMS } from './floor6Layout.ts'
 import { FLOOR7_ROOMS } from './floor7Layout.ts'
+import { FLOOR8_ROOMS } from './floor8Layout.ts'
 
 export type AnyEnemyKind =
   | 'todo'
@@ -36,6 +37,9 @@ export type AnyEnemyKind =
   | 'slimeMini'
   | 'tmpghost'
   | 'boss-f7'
+  | 'zombie8'
+  | 'leak8'
+  | 'boss-f8'
 
 export type SpawnableEnemyKind =
   | 'todo'
@@ -56,6 +60,8 @@ export type SpawnableEnemyKind =
   | 'slime'
   | 'slimeMini'
   | 'tmpghost'
+  | 'zombie8'
+  | 'leak8'
 
 export interface EnemySpawnSpec {
   readonly texture: string
@@ -93,12 +99,13 @@ export const ALL_FLOOR_ROOMS = [
   ...FLOOR5_ROOMS,
   ...FLOOR6_ROOMS,
   ...FLOOR7_ROOMS,
+  ...FLOOR8_ROOMS,
 ] as const
 export const TOTAL_ROOMS = ALL_FLOOR_ROOMS.length
 export const ACT1_FINAL_ROOM = 17
 export const ACT2_FIRST_ROOM = 18
 
-export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7
+export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
 
 const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start: number; readonly end: number }[] = [
   { floor: 1, start: 1, end: 3 },
@@ -108,6 +115,7 @@ const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start:
   { floor: 5, start: 13, end: 15 },
   { floor: 6, start: 16, end: 17 },
   { floor: 7, start: 18, end: 19 },
+  { floor: 8, start: 20, end: 21 },
 ]
 
 export function isBossKind(kind: AnyEnemyKind): boolean {
@@ -118,7 +126,8 @@ export function isBossKind(kind: AnyEnemyKind): boolean {
     kind === 'boss-f4' ||
     kind === 'boss-f5' ||
     kind === 'boss-f6' ||
-    kind === 'boss-f7'
+    kind === 'boss-f7' ||
+    kind === 'boss-f8'
   )
 }
 
@@ -721,5 +730,69 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     knockbackScale: 0.14,
     initialAttackTimer: [1.7, 0],
     floor: 7,
+  },
+
+  // Floor 8 (Act 2 Floor 2 — Orphan Memory Hell)
+  zombie8: {
+    texture: 'mob-zombie-f8',
+    scale: 0.36,
+    eliteScale: 0.44,
+    originY: 0.92,
+    isFloating: false,
+    maxHp: ENEMY_ROLES.zombie8.maxHp,
+    eliteMaxHp: ENEMY_ROLES.zombie8.eliteMaxHp,
+    radius: ENEMY_ROLES.zombie8.radius,
+    eliteRadius: ENEMY_ROLES.zombie8.eliteRadius,
+    speed: ENEMY_ROLES.zombie8.speed,
+    eliteSpeed: ENEMY_ROLES.zombie8.eliteSpeed,
+    dmg: ENEMY_ROLES.zombie8.dmg,
+    eliteDmg: ENEMY_ROLES.zombie8.eliteDmg,
+    shadowScale: 0.68,
+    eliteShadowScale: 0.84,
+    eyeColor: 0x67e8f9,
+    eyeOffsetY: 36,
+    eyeScale: 0.42,
+    eyeAlpha: 0.52,
+    eliteGoldTint: true,
+    knockbackScale: ENEMY_ROLES.zombie8.knockbackScale,
+    eliteKnockbackScale: ENEMY_ROLES.zombie8.eliteKnockbackScale,
+    initialAttackTimer: [99, 0],
+    floor: 8,
+  },
+  leak8: {
+    texture: 'mob-leak-f8',
+    scale: 0.34,
+    originY: 0.88,
+    isFloating: false,
+    maxHp: ENEMY_ROLES.leak8.maxHp,
+    radius: ENEMY_ROLES.leak8.radius,
+    speed: ENEMY_ROLES.leak8.speed,
+    dmg: ENEMY_ROLES.leak8.dmg,
+    shadowScale: 0.78,
+    eyeColor: 0x2dd4bf,
+    eyeOffsetY: 16,
+    eyeScale: 0.38,
+    eyeAlpha: 0.48,
+    knockbackScale: ENEMY_ROLES.leak8.knockbackScale,
+    initialAttackTimer: [1.4, 0.8],
+    floor: 8,
+  },
+  'boss-f8': {
+    texture: 'boss-f8',
+    scale: 0.64,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: 6400,
+    radius: 62,
+    speed: 102,
+    dmg: 20,
+    shadowScale: 2.15,
+    eyeColor: 0xf43f5e,
+    eyeOffsetY: 102,
+    eyeScale: 0.96,
+    eyeAlpha: 0.7,
+    knockbackScale: 0.14,
+    initialAttackTimer: [1.7, 0],
+    floor: 8,
   },
 }

@@ -38,6 +38,10 @@ export class Floor7Controller implements FloorController {
   private bossSlamTimer = 0
   private bossSlamMax = 0.95
   private bossSlamOrigin = { x: 1024, y: 460 }
+  private sealStage65Triggered = false
+  private sealStage30Triggered = false
+  private sealedFloorHpRatio: number | null = null
+  private sealWasteTimer = 0
 
   preload(scene: Phaser.Scene): void {
     scene.load.image('mob-slime-f7', '/game/sprites/mob-slime-f7.webp')
@@ -65,6 +69,10 @@ export class Floor7Controller implements FloorController {
     this.vortexTimer = roomIndexInFloor === 0 ? 999 : 5.2
     this.drainTickTimer = 0
     this.bossSlamActive = false
+    this.sealStage65Triggered = false
+    this.sealStage30Triggered = false
+    this.sealedFloorHpRatio = null
+    this.sealWasteTimer = 0
   }
 
   clampBounds(x: number, y: number, r: number): { x: number; y: number } {
@@ -121,7 +129,7 @@ export class Floor7Controller implements FloorController {
         this.vortexPhase = 'warning'
         this.vortexTimer = warnBase
         host.spawnRing(center.x, center.y, 0x38bdf8, 175)
-        host.setNotice('⚠ 배수구 소용돌이 예고! 외곽으로 이동 또는 SPACE 대시!', 1.5)
+        host.setNotice('⚠ 소용돌이 예고! 외곽 대피!', 1.5)
       }
       return
     }
@@ -311,6 +319,30 @@ export class Floor7Controller implements FloorController {
       if ((e.groggyTimer ?? 0) > 0) return
 
       const hpRatio = e.hp / e.maxHp
+      if (!this.sealStage65Triggered && hpRatio <= 0.65) {
+        this.sealStage65Triggered = true
+        this.sealedFloorHpRatio = 0.65
+        this.sealWasteTimer = 0.9
+        e.armorBrokenTimer = 0
+        e.hp = Math.max(e.hp, Math.round(e.maxHp * 0.65))
+        this.bossSlamActive = false
+        host.shakeCamera(220, 0.011)
+        host.spawnRing(e.x, e.y - 54, 0xff2a2a, 220)
+        host.setBossBanner('🔒 장갑 봉인(65%)! [F] 패링!', 2.4)
+        playSound('gong')
+      } else if (!this.sealStage30Triggered && hpRatio <= 0.3) {
+        this.sealStage30Triggered = true
+        this.sealedFloorHpRatio = 0.3
+        this.sealWasteTimer = 0.9
+        e.armorBrokenTimer = 0
+        e.hp = Math.max(e.hp, Math.round(e.maxHp * 0.3))
+        this.bossSlamActive = false
+        host.shakeCamera(240, 0.012)
+        host.spawnRing(e.x, e.y - 54, 0xff2a2a, 240)
+        host.setBossBanner('🔒 최종 봉인(30%)! [F] 패링!', 2.4)
+        playSound('gong')
+      }
+
       if (!e.isRage && hpRatio <= 0.4) {
         e.isRage = true
         e.speed = 114
@@ -357,6 +389,16 @@ export class Floor7Controller implements FloorController {
         return
       }
 
+      // While HP-gated seal is active, feed parryable red waste cubes briskly so F parry feels fair & snappy
+      if (this.sealedFloorHpRatio !== null) {
+        this.sealWasteTimer -= dt
+        if (this.sealWasteTimer <= 0) {
+          this.sealWasteTimer = 2.45
+          this.launchCompressedWaste(e, host, false)
+        }
+        return
+      }
+
       e.attackTimer -= dt
       if (e.attackTimer > 0) return
 
@@ -394,7 +436,7 @@ export class Floor7Controller implements FloorController {
         this.bossSlamTimer = warnSec
         this.bossSlamMax = warnSec
         this.bossSlamOrigin = { x: e.x, y: e.y - 16 }
-        host.setBossBanner('압축 찍기 예고! 바깥으로 이탈하거나 SPACE 대시!', 1.5)
+        host.setBossBanner('압축 찍기! SPACE 대시!', 1.4)
       } else {
         // Pattern 4: Ricochet tin-can orbs (bounce twice off basin walls)
         const baseAng = Math.atan2(host.heroY - 22 - (e.y - 48), host.heroX - e.x)
@@ -423,7 +465,7 @@ export class Floor7Controller implements FloorController {
   private launchCompressedWaste(boss: EnemyEntity, host: ArenaHost, isFollowup: boolean): void {
     const warnSec = host.getAct2TelegraphDuration ? host.getAct2TelegraphDuration(0.85) : 0.85
     if (!isFollowup) {
-      host.setBossBanner('⚡ 압축 폐기탄! [F] 제로데이 패링으로 되돌려라!', 2.2)
+      host.setBossBanner('⚡ 폐기탄! [F] 패링 반사!', 2.0)
     }
     host.spawnRing(boss.x, boss.y - 54, 0xff2a2a, 130)
     playSound('moktak')
@@ -471,21 +513,29 @@ export class Floor7Controller implements FloorController {
       }
     }
 
-    // Reflected Compressed Waste Cube shatters boss armor & triggers 2.8s groggy!
+    // Reflected Compressed Waste Cube shatters boss armor & HP-gate seal and triggers 3.0s groggy!
     if (!p.fromEnemy && p.isReflectedWaste) {
       const boss = host.enemies.find((e) => e.kind === 'boss-f7' && e.hp > 0)
       if (boss && Math.hypot(p.x - boss.x, p.y - (boss.y - 52)) <= p.radius + boss.radius + 14) {
-        boss.armorBrokenTimer = 9.5
-        boss.groggyTimer = 2.8
+        const brokeSeal = this.sealedFloorHpRatio !== null
+        this.sealedFloorHpRatio = null
+        this.sealWasteTimer = 0
+        boss.armorBrokenTimer = brokeSeal ? 11.0 : 9.5
+        boss.groggyTimer = brokeSeal ? 3.0 : 2.8
         this.bossSlamActive = false
-        const bonusDmg = 340
+        const bonusDmg = brokeSeal ? Math.round(boss.maxHp * 0.1) : 340
         boss.hp = Math.max(1, boss.hp - bonusDmg)
-        host.triggerHitstop(0.12)
+        host.triggerHitstop(0.14)
         host.shakeCamera(260, 0.013)
-        host.spawnLightFlash(boss.x, boss.y - 54, 0xfde047, 3.0, 340)
-        host.spawnRing(boss.x, boss.y - 54, 0xfde047, 210)
-        host.spawnFloatingText(boss.x, boss.y - 125, `장갑 파쇄! -${bonusDmg}`, '#fde047', 1100)
-        host.setBossBanner('💥 압축 파일 장갑 파쇄! 2.8초 그로기 (피해 100%)!', 2.6)
+        host.spawnLightFlash(boss.x, boss.y - 54, 0xfde047, 3.2, 360)
+        host.spawnRing(boss.x, boss.y - 54, 0xfde047, 230)
+        host.spawnFloatingText(boss.x, boss.y - 125, `${brokeSeal ? '봉인 파쇄' : '장갑 파쇄'}! -${bonusDmg}`, '#fde047', 1100)
+        host.setBossBanner(
+          brokeSeal
+            ? `💥 봉인 파쇄! 3초 그로기 (-${bonusDmg})!`
+            : `💥 장갑 파쇄! 2.8초 그로기!`,
+          2.2
+        )
         playSound('gong')
         return 'destroyed'
       }
@@ -512,12 +562,25 @@ export class Floor7Controller implements FloorController {
       return { blocked: true, dmg: 0 }
     }
 
+    if (e.kind === 'boss-f7' && this.sealedFloorHpRatio !== null) {
+      const floorHp = Math.round(e.maxHp * this.sealedFloorHpRatio)
+      if (e.hp <= floorHp) {
+        if ((e.immuneToastTimer ?? 0) <= 0) {
+          e.immuneToastTimer = 1.0
+          host.spawnRing(e.x, e.y - 54, 0xff2a2a, 86)
+          host.spawnFloatingText(e.x, e.y - 115, '🔒 [F] 패링 필수!', '#ff6b6b', 720)
+        }
+        return { blocked: true, dmg: 0 }
+      }
+      return { blocked: false, dmg: Math.min(e.hp - floorHp, Math.max(1, Math.round(nextDmg * 0.15))) }
+    }
+
     if (e.kind === 'boss-f7' && (e.armorBrokenTimer ?? 0) <= 0 && (e.groggyTimer ?? 0) <= 0) {
       if ((e.immuneToastTimer ?? 0) <= 0) {
         e.immuneToastTimer = 1.6
-        host.spawnFloatingText(e.x, e.y - 115, '압축 장갑 (-60%) · [F] 패링!', '#94a3b8', 750)
+        host.spawnFloatingText(e.x, e.y - 115, '압축 장갑 (-85%) · [F] 패링!', '#94a3b8', 750)
       }
-      return { blocked: false, dmg: Math.max(1, Math.round(nextDmg * 0.4)) }
+      return { blocked: false, dmg: Math.max(1, Math.round(nextDmg * 0.15)) }
     }
 
     return { blocked: false, dmg: nextDmg }
@@ -541,15 +604,18 @@ export class Floor7Controller implements FloorController {
 
   getBossMeta(boss: EnemyEntity, _host: ArenaHost): BossHudMeta | null {
     if (boss.kind !== 'boss-f7') return null
+    const sealed = this.sealedFloorHpRatio !== null
     const armorUp = (boss.armorBrokenTimer ?? 0) <= 0 && (boss.groggyTimer ?? 0) <= 0
     return {
       name: boss.isRage ? '가비지 집행관 [영구삭제 용광로]' : '가비지 집행관',
-      invulnerable: false,
-      status: (boss.groggyTimer ?? 0) > 0
-        ? '⚡ 그로기! 폭딜 찬스 (100% 피해)!'
-        : armorUp
-          ? '🛡 압축 장갑 (-60%) · 붉은 압축탄 [F] 패링!'
-          : '🔓 장갑 파쇄됨! (100% 피해)',
+      invulnerable: sealed,
+      status: sealed
+        ? '🔒 [F] 패링 필수! 붉은 압축 폐기탄을 되돌려 봉인을 깨라!'
+        : (boss.groggyTimer ?? 0) > 0
+          ? '⚡ 그로기! 폭딜 찬스 (100% 피해)!'
+          : armorUp
+            ? '🛡 압축 장갑 (-85%) · 붉은 압축탄 [F] 패링!'
+            : `🔓 장갑 파쇄됨! (100% 피해 · ${(boss.armorBrokenTimer ?? 0).toFixed(1)}s)`,
     }
   }
 
@@ -565,6 +631,8 @@ export class Floor7Controller implements FloorController {
     for (const t of this.bossWasteDelayTimers) t.remove(false)
     this.bossWasteDelayTimers = []
     this.bossSlamActive = false
+    this.sealedFloorHpRatio = null
+    this.sealWasteTimer = 0
   }
 
   destroy(): void {

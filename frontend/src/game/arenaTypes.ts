@@ -232,6 +232,7 @@ export interface ArenaHost {
   spawnLightFlash(x: number, y: number, tint: number, scale: number, durationMs: number): void
   spawnFloatingText(x: number, y: number, text: string, color: string, durationMs?: number): void
   damageHero(dmg: number): void
+  penalizeHero?(fraction: number, fatal: boolean): void
   restoreEnemyTint(e: EnemyEntity): void
   clampHero(): void
   startBossMapWipe(boss: EnemyEntity, kind: BossWipeKind, onDetonate: () => void): void
@@ -281,4 +282,5 @@ export interface ArenaHost {
   ): ProjEntity
   getAct2TelegraphDuration?(baseSec: number): number
   readonly hasTxTraceEcho?: boolean
+  readonly activeParryWindow?: boolean
 }

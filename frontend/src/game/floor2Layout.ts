@@ -74,6 +74,10 @@ export const FLOOR2_ROOMS: readonly Floor2RoomSpec[] = [
       { kind: 'wisp', x: 1560, y: 780, elite: false },
       { kind: 'todo', x: 960, y: 410, elite: false },
       { kind: 'todo', x: 1088, y: 410, elite: false },
+      { kind: 'todo', x: 640, y: 420, elite: false },
+      { kind: 'todo', x: 1410, y: 420, elite: false },
+      { kind: 'bat', x: 520, y: 640, elite: false },
+      { kind: 'bat', x: 1520, y: 640, elite: false },
     ],
     waves: [
       {
@@ -85,6 +89,21 @@ export const FLOOR2_ROOMS: readonly Floor2RoomSpec[] = [
           { kind: 'wisp', x: 1610, y: 720, elite: false },
           { kind: 'bat', x: 740, y: 410, elite: false },
           { kind: 'bat', x: 1310, y: 410, elite: false },
+          { kind: 'todo', x: 520, y: 560, elite: false },
+          { kind: 'todo', x: 1520, y: 560, elite: false },
+        ],
+      },
+      {
+        triggerEnemies: 4,
+        triggerTime: 12.0,
+        spawns: [
+          { kind: 'chain', x: 540, y: 460, elite: false },
+          { kind: 'chain', x: 1510, y: 460, elite: false },
+          { kind: 'todo', x: 960, y: 420, elite: false },
+          { kind: 'todo', x: 1024, y: 400, elite: false },
+          { kind: 'todo', x: 1088, y: 420, elite: false },
+          { kind: 'bat', x: 440, y: 620, elite: false },
+          { kind: 'bat', x: 1600, y: 620, elite: false },
         ],
       },
     ],
@@ -127,6 +146,8 @@ export const FLOOR2_ROOMS: readonly Floor2RoomSpec[] = [
       { kind: 'wisp', x: 1090, y: 405, elite: false },
       { kind: 'bat', x: 500, y: 620, elite: false },
       { kind: 'bat', x: 1550, y: 740, elite: false },
+      { kind: 'todo', x: 740, y: 430, elite: false },
+      { kind: 'todo', x: 1310, y: 430, elite: false },
     ],
     waves: [
       {
@@ -139,6 +160,20 @@ export const FLOOR2_ROOMS: readonly Floor2RoomSpec[] = [
           { kind: 'wisp', x: 700, y: 410, elite: false },
           { kind: 'wisp', x: 1350, y: 410, elite: false },
           { kind: 'bat', x: 1630, y: 470, elite: false },
+          { kind: 'bat', x: 430, y: 470, elite: false },
+        ],
+      },
+      {
+        triggerEnemies: 4,
+        triggerTime: 12.5,
+        spawns: [
+          { kind: 'chain', x: 960, y: 420, elite: false },
+          { kind: 'chain', x: 1090, y: 420, elite: false },
+          { kind: 'todo', x: 520, y: 580, elite: false },
+          { kind: 'todo', x: 560, y: 640, elite: false },
+          { kind: 'todo', x: 1490, y: 580, elite: false },
+          { kind: 'todo', x: 1530, y: 640, elite: false },
+          { kind: 'bat', x: 1024, y: 405, elite: false },
         ],
       },
     ],

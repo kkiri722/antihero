@@ -67,6 +67,8 @@ export const FLOOR3_ROOMS: readonly Floor3RoomSpec[] = [
       { kind: 'tentacle', x: 640, y: 760, elite: false },
       { kind: 'todo', x: 960, y: 410, elite: false },
       { kind: 'todo', x: 1090, y: 410, elite: false },
+      { kind: 'todo', x: 760, y: 425, elite: false },
+      { kind: 'todo', x: 1290, y: 425, elite: false },
     ],
     waves: [
       {
@@ -77,6 +79,20 @@ export const FLOOR3_ROOMS: readonly Floor3RoomSpec[] = [
           { kind: 'tentacle', x: 1410, y: 690, elite: false },
           { kind: 'wisp', x: 1024, y: 400, elite: false },
           { kind: 'todo', x: 1560, y: 810, elite: false },
+          { kind: 'todo', x: 480, y: 610, elite: false },
+          { kind: 'todo', x: 1560, y: 610, elite: false },
+        ],
+      },
+      {
+        triggerEnemies: 3,
+        triggerTime: 12.5,
+        spawns: [
+          { kind: 'scarecrow', x: 520, y: 500, elite: false },
+          { kind: 'scarecrow', x: 1520, y: 500, elite: false },
+          { kind: 'todo', x: 940, y: 420, elite: false },
+          { kind: 'todo', x: 1024, y: 400, elite: false },
+          { kind: 'todo', x: 1108, y: 420, elite: false },
+          { kind: 'todo', x: 500, y: 820, elite: false },
         ],
       },
     ],
@@ -110,6 +126,8 @@ export const FLOOR3_ROOMS: readonly Floor3RoomSpec[] = [
       { kind: 'tentacle', x: 860, y: 490, elite: false },
       { kind: 'tentacle', x: 1188, y: 790, elite: false },
       { kind: 'wisp', x: 1024, y: 410, elite: false },
+      { kind: 'scarecrow', x: 640, y: 425, elite: false },
+      { kind: 'scarecrow', x: 1410, y: 425, elite: false },
     ],
     waves: [
       {
@@ -122,6 +140,17 @@ export const FLOOR3_ROOMS: readonly Floor3RoomSpec[] = [
           { kind: 'tentacle', x: 1440, y: 650, elite: false },
           { kind: 'wisp', x: 740, y: 410, elite: false },
           { kind: 'wisp', x: 1310, y: 410, elite: false },
+        ],
+      },
+      {
+        triggerEnemies: 3,
+        triggerTime: 13.0,
+        spawns: [
+          { kind: 'scarecrow', x: 520, y: 520, elite: false },
+          { kind: 'scarecrow', x: 1520, y: 520, elite: false },
+          { kind: 'todo', x: 960, y: 420, elite: false },
+          { kind: 'todo', x: 1024, y: 400, elite: false },
+          { kind: 'todo', x: 1088, y: 420, elite: false },
         ],
       },
     ],
