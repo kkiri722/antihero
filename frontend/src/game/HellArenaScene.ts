@@ -205,6 +205,15 @@ export class HellArenaScene extends Phaser.Scene {
   private pillars: PillarEntity[] = []
   private zones: HazardZone[] = []
   private turrets: TurretEntity[] = []
+  private healOrbs: {
+    sprite: Phaser.GameObjects.Image
+    glow: Phaser.GameObjects.Image
+    x: number
+    y: number
+    heal: number
+    life: number
+    bobPhase: number
+  }[] = []
   private pendingWaves: PendingWave[] = []
   private portalTimers: Phaser.Time.TimerEvent[] = []
   private portalObjects: Phaser.GameObjects.GameObject[] = []
@@ -1038,6 +1047,9 @@ export class HellArenaScene extends Phaser.Scene {
       healHero: (amount) => {
         self.heroHp = Math.min(self.heroMaxHp, self.heroHp + amount)
       },
+      spawnHealOrb: (x, y, healAmount = 14, lifeSec = 18) => {
+        self.spawnHealOrb(x, y, healAmount, lifeSec)
+      },
       grantIFrame: (minSec) => {
         self.iFrameTimer = Math.max(self.iFrameTimer, minSec)
       },
@@ -1422,6 +1434,11 @@ export class HellArenaScene extends Phaser.Scene {
     this.sysUltOuter?.setVisible(false)
     this.sysUltInner?.setVisible(false)
     this.sysUltCore?.setVisible(false)
+    for (const ho of this.healOrbs) {
+      ho.sprite.destroy()
+      ho.glow.destroy()
+    }
+    this.healOrbs = []
     this.bossWipe = null
     this.bossBarrierCooldown = 0
     this.floorIntroPaused = false
@@ -2062,8 +2079,11 @@ export class HellArenaScene extends Phaser.Scene {
       }
     }
 
-    // Act 2 Active F Zero-Day Parry
-    if (this.isAct2) {
+    // Floor-specific F action (e.g., Floor 4 cup-shuffle selection)
+    if (!this.activeParry && !this.activeQte && inp.counterPressed && this.activeFloor.onCounterKey?.(this.host)) {
+      this.emitHud()
+    } else if (this.isAct2) {
+      // Act 2 Active F Zero-Day Parry
       this.activeParryCooldown = Math.max(0, this.activeParryCooldown - dt)
       if (!this.activeParry && !this.activeQte && inp.counterPressed && this.activeParryCooldown <= 0) {
         this.combatLoadout.castActiveParry?.(inp.aimX, inp.aimY)
@@ -2553,6 +2573,7 @@ export class HellArenaScene extends Phaser.Scene {
     this.updateTurrets(dt)
     this.activeFloor.update?.(dt, nowSec, this.host)
     this.updateZones(dt)
+    this.updateHealOrbs(dt, nowSec)
     this.updateProjectiles(dt, nowSec)
     this.updateBossWipe(dt)
     this.updateEnemies(dt)
@@ -3233,7 +3254,9 @@ export class HellArenaScene extends Phaser.Scene {
       }
 
       if (dist <= e.radius + Math.round(16 * ENTITY_SCALE)) {
-        this.damageHero(e.dmg)
+        if (!owner?.suppressContactDamage?.(e)) {
+          this.damageHero(e.dmg)
+        }
         if (e.kind === 'bat' && e.batPhase === 'lunge') {
           e.batPhase = 'recover'
           e.attackTimer = ENEMY_ROLES.bat.recoverSec
@@ -3323,6 +3346,9 @@ export class HellArenaScene extends Phaser.Scene {
       if (this.hasHighStarOrbTrait && (e.elite || isBoss)) {
         this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 16)
       }
+      if (e.elite && !isBoss && this.currentRoom >= 4) {
+        this.spawnHealOrb(e.x, e.y, 10, 16)
+      }
       // Data Passive Lv.2: killing corroded enemy heals +3 HP
       if (
         e.burnTimer > 0 &&
@@ -3358,6 +3384,65 @@ export class HellArenaScene extends Phaser.Scene {
       e.eyeGlow.destroy()
       const idx = this.enemies.indexOf(e)
       if (idx !== -1) this.enemies.splice(idx, 1)
+    }
+  }
+
+  private spawnHealOrb(x: number, y: number, healAmount = 14, lifeSec = 18): void {
+    if (this.healOrbs.length >= 3) return
+    const clamped = this.activeFloor.clampBounds
+      ? this.activeFloor.clampBounds(x, y, 22)
+      : {
+          x: Phaser.Math.Clamp(x, ARENA.minX + 60, ARENA.maxX - 60),
+          y: Phaser.Math.Clamp(y, ARENA.minY + 60, ARENA.maxY - 60),
+        }
+    const ox = clamped.x
+    const oy = clamped.y
+    const glow = this.add
+      .image(ox, oy - 14, 'fx-glow')
+      .setDepth(18)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0x4ade80)
+      .setScale(0.7)
+      .setAlpha(0.32)
+    const sprite = this.add
+      .image(ox, oy - 14, 'fx-heal-orb')
+      .setDepth(22 + oy * 0.01)
+      .setScale(0.62)
+    this.healOrbs.push({
+      sprite,
+      glow,
+      x: ox,
+      y: oy,
+      heal: healAmount,
+      life: lifeSec,
+      bobPhase: Math.random() * Math.PI * 2,
+    })
+    this.spawnRing(ox, oy - 14, 0x4ade80, 46)
+  }
+
+  private updateHealOrbs(dt: number, nowSec: number): void {
+    for (let i = this.healOrbs.length - 1; i >= 0; i--) {
+      const ho = this.healOrbs[i]
+      ho.life -= dt
+      const bob = Math.sin(nowSec * 3.8 + ho.bobPhase) * 5
+      ho.sprite.setPosition(ho.x, ho.y - 14 + bob)
+      ho.glow.setPosition(ho.x, ho.y - 14 + bob)
+      ho.glow.setAlpha(0.24 + Math.sin(nowSec * 5 + ho.bobPhase) * 0.1)
+      if (ho.life <= 0) {
+        ho.sprite.destroy()
+        ho.glow.destroy()
+        this.healOrbs.splice(i, 1)
+        continue
+      }
+      if (Math.hypot(this.heroX - ho.x, this.heroY - ho.y) <= 38) {
+        this.heroHp = Math.min(this.heroMaxHp, this.heroHp + ho.heal)
+        this.spawnRing(ho.x, ho.y - 14, 0x4ade80, 68)
+        this.host.spawnFloatingText(ho.x, ho.y - 46, `회복 +${ho.heal}`, '#4ade80', 750)
+        playSound('clear')
+        ho.sprite.destroy()
+        ho.glow.destroy()
+        this.healOrbs.splice(i, 1)
+      }
     }
   }
 

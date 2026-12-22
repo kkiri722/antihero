@@ -203,6 +203,7 @@ export interface ArenaHost {
   readonly nowMs: number
   setHeroPos(x: number, y: number): void
   healHero(amount: number): void
+  spawnHealOrb?(x: number, y: number, healAmount?: number, lifeSec?: number): void
   grantIFrame(minSec: number): void
   grantWarpHaste(sec: number): void
   setBossBarrierCooldown(sec: number): void

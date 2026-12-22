@@ -220,6 +220,7 @@ export class Floor8Controller implements FloorController {
           boss.hp = Math.max(1, boss.hp - burst)
           host.spawnLightFlash(boss.x, boss.y - 54, 0xfde047, 3.4, 380)
           host.spawnRing(boss.x, boss.y - 54, 0x22d3ee, 250)
+          host.spawnHealOrb?.(boss.x, boss.y + 52, 18, 18)
           host.setBossBanner(`✂ 사슬 절단! 3.2초 그로기 (-${burst})!`, 2.2)
           playSound('clear')
           playSound('gong')

@@ -529,6 +529,7 @@ export class Floor7Controller implements FloorController {
         host.shakeCamera(260, 0.013)
         host.spawnLightFlash(boss.x, boss.y - 54, 0xfde047, 3.2, 360)
         host.spawnRing(boss.x, boss.y - 54, 0xfde047, 230)
+        host.spawnHealOrb?.(boss.x, boss.y + 52, 18, 18)
         host.spawnFloatingText(boss.x, boss.y - 125, `${brokeSeal ? '봉인 파쇄' : '장갑 파쇄'}! -${bonusDmg}`, '#fde047', 1100)
         host.setBossBanner(
           brokeSeal

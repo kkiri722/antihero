@@ -33,14 +33,20 @@ interface FloorOrbEntity {
 }
 
 // Standalone reusable Floor 4 Boss patterns (kept importable for future 염라대왕 pattern reuse)
-export function castBossF4ReflectVolley(e: EnemyEntity, dx: number, dy: number, host: ArenaHost): void {
+export function castBossF4ReflectVolley(
+  e: EnemyEntity,
+  dx: number,
+  dy: number,
+  host: ArenaHost,
+  shouldCancel?: () => boolean
+): Phaser.Time.TimerEvent[] {
   const baseAng = Math.atan2(dy, dx)
   const isRage = Boolean(e.isRage) || (e.phaseStage ?? 0) >= 2
   const half = isRage ? 4 : 3
   const stepAng = isRage ? 0.16 : 0.18
   const spd = isRage ? 395 : 335
   const fireWave = (offsetAng: number, waveSpd: number) => {
-    if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
+    if (shouldCancel?.() || host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
     for (let k = -half; k <= half; k++) {
       const ang = baseAng + offsetAng + k * stepAng
       host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * waveSpd, Math.sin(ang) * waveSpd, 15, 0.86, 2)
@@ -52,8 +58,10 @@ export function castBossF4ReflectVolley(e: EnemyEntity, dx: number, dy: number, 
     host.telegraphGfx.lineStyle(2, 0x2dd4bf, 0.55)
     host.telegraphGfx.lineBetween(e.x, e.y - 54, e.x + Math.cos(ang) * 210, e.y - 54 + Math.sin(ang) * 210)
   }
-  host.scene.time.delayedCall(420, () => fireWave(0, spd))
-  host.scene.time.delayedCall(740, () => fireWave(stepAng * 0.5, spd * 0.92))
+  return [
+    host.scene.time.delayedCall(420, () => fireWave(0, spd)),
+    host.scene.time.delayedCall(740, () => fireWave(stepAng * 0.5, spd * 0.92)),
+  ]
 }
 
 export function castBossF4SummonDoppelganger(e: EnemyEntity, count: number, host: ArenaHost): void {
@@ -98,6 +106,7 @@ export class Floor4Controller implements FloorController {
   private bossOverlayGfx?: Phaser.GameObjects.Graphics
   private prismGfx?: Phaser.GameObjects.Graphics
   private cloneTestTriggered = false
+  private volleyTimers: Phaser.Time.TimerEvent[] = []
   private cloneTest: {
     active: boolean
     round: 1 | 2 | 3
@@ -114,6 +123,9 @@ export class Floor4Controller implements FloorController {
     swapElapsed: number
     swapDuration: number
     sigil: Phaser.GameObjects.Image | null
+    selectGlow: Phaser.GameObjects.Image | null
+    selectLabel: Phaser.GameObjects.Text | null
+    selectedId: number | null
   } = {
     active: false,
     round: 1,
@@ -130,6 +142,9 @@ export class Floor4Controller implements FloorController {
     swapElapsed: 0,
     swapDuration: 0.55,
     sigil: null,
+    selectGlow: null,
+    selectLabel: null,
+    selectedId: null,
   }
   private counterCooldown = 6.5
   private bossOverlayDrawn = false
@@ -149,7 +164,6 @@ export class Floor4Controller implements FloorController {
     scene.load.image('pillar-f4', '/game/props/pillar-f4.webp')
     scene.load.image('mirrorwall-f4', '/game/props/mirrorwall-f4.webp')
     scene.load.image('orb-fake-f4', '/game/fx/orb-fake-f4.webp')
-    scene.load.image('decal-mirror-shatter-f4', '/game/fx/decal-mirror-shatter-f4.webp')
   }
 
   init(host: ArenaHost): void {
@@ -188,13 +202,19 @@ export class Floor4Controller implements FloorController {
     this.updateCloneTest(dt, nowSec, host)
   }
 
+  private cancelPendingVolleys(): void {
+    for (const t of this.volleyTimers) t.remove(false)
+    this.volleyTimers = []
+  }
+
   private getRoundConfig(round: 1 | 2 | 3): { bodies: number; revealSec: number; swapCount: number; swapDuration: number; pickSec: number } {
-    if (round === 1) return { bodies: 4, revealSec: 1.0, swapCount: 2, swapDuration: 0.62, pickSec: 7.0 }
-    if (round === 2) return { bodies: 4, revealSec: 0.85, swapCount: 4, swapDuration: 0.44, pickSec: 7.0 }
-    return { bodies: 5, revealSec: 0.75, swapCount: 6, swapDuration: 0.34, pickSec: 7.0 }
+    if (round === 1) return { bodies: 4, revealSec: 1.4, swapCount: 2, swapDuration: 0.72, pickSec: 10.0 }
+    if (round === 2) return { bodies: 4, revealSec: 1.2, swapCount: 4, swapDuration: 0.54, pickSec: 11.0 }
+    return { bodies: 5, revealSec: 1.1, swapCount: 6, swapDuration: 0.44, pickSec: 13.0 }
   }
 
   private startCloneTest(boss: EnemyEntity, host: ArenaHost): void {
+    this.cancelPendingVolleys()
     this.clearCloneTest(host)
     this.cloneTestTriggered = true
     host.clearEnemyProjectiles()
@@ -215,17 +235,20 @@ export class Floor4Controller implements FloorController {
       swapElapsed: 0,
       swapDuration: 0.62,
       sigil: null,
+      selectGlow: null,
+      selectLabel: null,
+      selectedId: null,
     }
     host.spawnRing(FLOOR4_CENTER.x, FLOOR4_CENTER.y, 0x22d3ee, 180)
-    host.setBossBanner('🪞 3연속 야바위! 2회 실패 시 패배', 2.2)
+    host.setBossBanner('🪞 3연속 야바위! 가까이 가서 [F] 선택', 2.2)
     playSound('gong')
   }
 
   private setupCloneRound(boss: EnemyEntity, round: 1 | 2 | 3, host: ArenaHost): void {
     this.destroyClonesOnly(host)
     const cfg = this.getRoundConfig(round)
-    const rx = 255
-    const ry = 148
+    const rx = 420
+    const ry = 215
     const slotPositions: { x: number; y: number }[] = []
     for (let i = 0; i < cfg.bodies; i++) {
       const ang = -Math.PI / 2 + (Math.PI * 2 * i) / cfg.bodies
@@ -286,13 +309,15 @@ export class Floor4Controller implements FloorController {
       swaps.push({ a, b })
     }
 
+    // Clean soft golden halo behind the real boss (no tacky floor sticker or raw ellipse)
     this.cloneTest.sigil?.destroy()
     const sigil = host.scene.add
-      .image(boss.x, boss.y - 6, 'decal-mirror-shatter-f4')
-      .setDepth(7)
-      .setScale(0.58, 0.42)
+      .image(boss.x, boss.y - 60, 'fx-glow')
+      .setDepth(19)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setScale(1.85)
       .setTint(0xfde047)
-      .setAlpha(0.9)
+      .setAlpha(0.72)
 
     this.cloneTest.round = round
     this.cloneTest.phase = 'reveal'
@@ -307,7 +332,8 @@ export class Floor4Controller implements FloorController {
     this.cloneTest.swapElapsed = 0
     this.cloneTest.swapDuration = cfg.swapDuration
     this.cloneTest.sigil = sigil
-    host.spawnRing(boss.x, boss.y - 50, 0xfde047, 118)
+    host.clearEnemyProjectiles()
+    host.spawnFloatingText(boss.x, boss.y - 124, '진짜!', '#fde047', Math.round(cfg.revealSec * 900))
     host.setBossBanner(`🪞 ${round}/3 진짜를 기억!`, 1.6)
   }
 
@@ -315,6 +341,11 @@ export class Floor4Controller implements FloorController {
     const st = this.cloneTest
     st.sigil?.destroy()
     st.sigil = null
+    st.selectGlow?.destroy()
+    st.selectGlow = null
+    st.selectLabel?.destroy()
+    st.selectLabel = null
+    st.selectedId = null
     for (const id of st.cloneIds) {
       const idx = host.enemies.findIndex((o) => o.id === id)
       if (idx !== -1) {
@@ -347,6 +378,9 @@ export class Floor4Controller implements FloorController {
       swapElapsed: 0,
       swapDuration: 0.62,
       sigil: null,
+      selectGlow: null,
+      selectLabel: null,
+      selectedId: null,
     }
   }
 
@@ -418,18 +452,16 @@ export class Floor4Controller implements FloorController {
     if (st.phase === 'reveal') {
       st.phaseTimer -= dt
       const cfg = this.getRoundConfig(st.round)
-      const a = Math.max(0, st.phaseTimer / cfg.revealSec) * 0.9
+      const ratio = Math.max(0, st.phaseTimer / cfg.revealSec)
+      const pulse = 0.85 + Math.sin(nowSec * 12) * 0.15
       if (st.sigil) {
-        st.sigil.setPosition(boss.x, boss.y - 6).setRotation(nowSec * 1.1).setAlpha(a)
+        st.sigil.setPosition(boss.x, boss.y - 60).setScale(1.75 * pulse).setAlpha(ratio * 0.72)
       }
-      if (this.bossOverlayGfx) {
-        this.bossOverlayGfx.lineStyle(3, 0xfde047, a * 0.7)
-        this.bossOverlayGfx.strokeEllipse(boss.x, boss.y - 6, 112, 66)
-        this.bossOverlayDrawn = true
-      }
+      boss.eyeGlow.setTint(0xfde047).setScale(1.38).setAlpha(0.55 + ratio * 0.4)
       if (st.phaseTimer <= 0) {
         st.phase = 'shuffle'
         st.sigil?.setAlpha(0)
+        boss.eyeGlow.setTint(boss.isRage ? 0x22d3ee : 0x38bdf8).setScale(boss.isRage ? 1.32 : 1.0).setAlpha(0.6)
         host.setBossBanner(`🌀 ${st.round}/3 섞는 중!`, 1.2)
       }
       return
@@ -439,7 +471,7 @@ export class Floor4Controller implements FloorController {
       const swap = st.swaps[st.swapIndex]
       if (!swap) {
         st.phase = 'pick'
-        host.setBossBanner(`🪞 ${st.round}/3 진짜를 타격!`, 2.0)
+        host.setBossBanner(`🪞 ${st.round}/3 가까이 가서 [F] 선택!`, 2.4)
         return
       }
       st.swapElapsed += dt
@@ -468,14 +500,57 @@ export class Floor4Controller implements FloorController {
         st.swapElapsed = 0
         if (st.swapIndex >= st.swaps.length) {
           st.phase = 'pick'
-          host.setBossBanner(`🪞 ${st.round}/3 진짜를 타격!`, 2.0)
+          host.setBossBanner(`🪞 ${st.round}/3 가까이 가서 [F] 선택!`, 2.4)
         }
       }
       return
     }
 
-    // Phase 'pick': free movement so Q auto-aim works naturally; timeout counts as 1 miss
+    // Phase 'pick': highlight nearest candidate within 220px for crisp F-key selection (zero homing misfires!)
     st.timer -= dt
+    let nearest: EnemyEntity | null = null
+    let bestDist = 220
+    for (const id of st.slotOrder) {
+      const ent = this.findCloneEntity(id, boss, host)
+      if (!ent) continue
+      const d = Math.hypot(host.heroX - ent.x, host.heroY - ent.y)
+      if (d < bestDist) {
+        bestDist = d
+        nearest = ent
+      }
+    }
+    st.selectedId = nearest ? nearest.id : null
+    if (nearest) {
+      if (!st.selectGlow) {
+        st.selectGlow = host.scene.add
+          .image(nearest.x, nearest.y - 54, 'fx-glow')
+          .setDepth(19)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setTint(0x22d3ee)
+          .setScale(1.65)
+          .setAlpha(0.5)
+      }
+      if (!st.selectLabel) {
+        st.selectLabel = host.scene.add
+          .text(nearest.x, nearest.y - 122, '[F] 선택', {
+            fontFamily: 'Space Grotesk, Noto Sans KR, sans-serif',
+            fontSize: '18px',
+            fontStyle: 'bold',
+            color: '#67e8f9',
+            stroke: '#081018',
+            strokeThickness: 4,
+          })
+          .setOrigin(0.5)
+          .setDepth(45)
+      }
+      const pulse = 0.92 + Math.sin(nowSec * 10) * 0.08
+      st.selectGlow.setPosition(nearest.x, nearest.y - 54).setScale(1.65 * pulse).setAlpha(0.52)
+      st.selectLabel.setPosition(nearest.x, nearest.y - 122).setVisible(true)
+    } else {
+      st.selectGlow?.setAlpha(0)
+      st.selectLabel?.setVisible(false)
+    }
+
     if (st.timer <= 0) {
       this.handleCloneRoundFail(boss, host, '시간 초과')
     }
@@ -750,8 +825,8 @@ export class Floor4Controller implements FloorController {
     }
 
     if (e.kind === 'doppelganger') {
-      // During the real-vs-fake clone test, clones hold formation gently so players can read the real boss
-      if (this.cloneTest.active && this.cloneTest.cloneIds.includes(e.id)) {
+      // Freeze all doppelgangers completely during the 3-round cup-shuffle (zero stray bullets!)
+      if (this.cloneTest.active) {
         return
       }
       const angToHero = Math.atan2(dy, dx)
@@ -812,7 +887,7 @@ export class Floor4Controller implements FloorController {
       host.spawnLightFlash(e.x, e.y - 78, 0xffffff, 2.8, 160)
       castBossF4IllusionOrbs(e, (x, y, fake, h) => this.spawnFloorOrb(x, y, fake, h), host)
       host.setBossBanner('거울 파편이 갈라진다…', 1.8)
-    } else if (!this.cloneTestTriggered && e.hp <= e.maxHp * 0.5) {
+    } else if (!this.cloneTestTriggered && e.hp <= e.maxHp * 0.5 && !host.bossWipe && !host.raidMechanicActive) {
       this.startCloneTest(e, host)
       return
     } else if (stage === 1 && e.hp <= e.maxHp * 0.33) {
@@ -861,7 +936,7 @@ export class Floor4Controller implements FloorController {
       e.patternStep = (e.patternStep + 1) % 4
       if (e.patternStep === 0) {
         e.attackTimer = 2.4 * cdMult
-        castBossF4ReflectVolley(e, dx, dy, host)
+        this.volleyTimers.push(...castBossF4ReflectVolley(e, dx, dy, host, () => this.cloneTest.active))
       } else if (e.patternStep === 1) {
         e.attackTimer = 2.5 * cdMult
         castBossF4IllusionOrbs(e, (x, y, fake, h) => this.spawnFloorOrb(x, y, fake, h), host)
@@ -870,18 +945,18 @@ export class Floor4Controller implements FloorController {
         if (!host.bossWipe && !host.raidMechanicActive) {
           castBossF4SummonDoppelganger(e, 1, host)
         } else {
-          castBossF4ReflectVolley(e, dx, dy, host)
+          this.volleyTimers.push(...castBossF4ReflectVolley(e, dx, dy, host, () => this.cloneTest.active))
         }
       } else {
         e.attackTimer = 2.5 * cdMult
         if (host.bossWipe || host.raidMechanicActive) {
-          castBossF4ReflectVolley(e, dx, dy, host)
+          this.volleyTimers.push(...castBossF4ReflectVolley(e, dx, dy, host, () => this.cloneTest.active))
         } else if (e.isRage) {
           host.startBossMapWipe(e, 'f4_mirror_flash', () => {
             host.spawnRing(e.x, e.y - 54, 0x22d3ee, 320)
           })
         } else {
-          castBossF4ReflectVolley(e, dx, dy, host)
+          this.volleyTimers.push(...castBossF4ReflectVolley(e, dx, dy, host, () => this.cloneTest.active))
         }
       }
     }
@@ -896,50 +971,57 @@ export class Floor4Controller implements FloorController {
     _hitFromY: number | undefined,
     host: ArenaHost
   ): EnemyDamageResult {
-    // During 3-round cup-shuffle, block premature hits until 'pick'
-    if (this.cloneTest.active && !isDot && !isShared) {
-      if (this.cloneTest.phase !== 'pick') {
-        return { blocked: true, dmg: 0 }
-      }
-      const boss = host.enemies.find((o) => o.kind === 'boss-f4' && o.hp > 0)
-      if (!boss) return { blocked: true, dmg: 0 }
-      if (e.kind === 'boss-f4') {
-        if (this.cloneTest.round < 3) {
-          const solved = this.cloneTest.round
-          this.destroyClonesOnly(host)
-          this.cloneTest.phase = 'between'
-          this.cloneTest.phaseTimer = 0.65
-          this.cloneTest.nextRound = (solved + 1) as 1 | 2 | 3
-          host.spawnRing(e.x, e.y - 54, 0x4ade80, 140)
-          host.spawnFloatingText(e.x, e.y - 96, `${solved}/3 정답!`, '#4ade80', 760)
-          host.setBossBanner(solved === 1 ? '✅ 1/3 정답! 다음 라운드!' : '✅ 2/3 정답! 마지막 라운드!', 1.8)
-          playSound('clear')
-          return { blocked: true, dmg: 0 }
-        }
-        this.clearCloneTest(host)
-        host.clearEnemyProjectiles()
-        e.groggyTimer = 3.5
-        e.attackTimer = 3.4
-        if (!e.isRage) {
-          e.isRage = true
-          e.phaseStage = 2
-          e.sprite.setTexture('boss-f4-rage')
-          e.eyeGlow.setTint(0x22d3ee).setScale(1.32).setAlpha(0.95)
-        }
-        host.triggerHitstop(0.06)
-        host.shakeCamera(180, 0.01)
-        host.spawnRing(e.x, e.y - 54, 0x22d3ee, 240)
-        host.setBossBanner('⚡ 3연속 간파! 3.5초 그로기!', 2.2)
-        playSound('clear')
-        playSound('gong')
-        return { blocked: false, dmg: dmg + Math.round(e.maxHp * 0.15) }
-      }
-      if (this.cloneTest.cloneIds.includes(e.id)) {
-        this.handleCloneRoundFail(boss, host, '가짜 선택')
-        return { blocked: true, dmg: 0 }
-      }
+    // During 3-round cup-shuffle, ignore weapon/homing hits so players choose cleanly with [F]
+    if (this.cloneTest.active) {
+      return { blocked: true, dmg: 0 }
     }
     return { blocked: false, dmg }
+  }
+
+  onCounterKey(host: ArenaHost): boolean {
+    const st = this.cloneTest
+    if (!st.active || st.phase !== 'pick') return false
+    const boss = host.enemies.find((o) => o.kind === 'boss-f4' && o.hp > 0)
+    if (!boss) return false
+    if (st.selectedId == null) {
+      host.spawnFloatingText(host.heroX, host.heroY - 72, '가까이 가서 [F]!', '#67e8f9', 620)
+      return true
+    }
+    if (st.selectedId === boss.id) {
+      if (st.round < 3) {
+        const solved = st.round
+        this.destroyClonesOnly(host)
+        st.phase = 'between'
+        st.phaseTimer = 0.65
+        st.nextRound = (solved + 1) as 1 | 2 | 3
+        host.spawnRing(boss.x, boss.y - 54, 0x4ade80, 140)
+        host.spawnFloatingText(boss.x, boss.y - 96, `${solved}/3 정답!`, '#4ade80', 760)
+        host.setBossBanner(solved === 1 ? '✅ 1/3 정답! 다음 라운드!' : '✅ 2/3 정답! 마지막 라운드!', 1.8)
+        playSound('clear')
+        return true
+      }
+      this.clearCloneTest(host)
+      host.clearEnemyProjectiles()
+      boss.groggyTimer = 3.5
+      boss.attackTimer = 3.4
+      boss.hp = Math.max(1, boss.hp - Math.round(boss.maxHp * 0.15))
+      if (!boss.isRage) {
+        boss.isRage = true
+        boss.phaseStage = 2
+        boss.sprite.setTexture('boss-f4-rage')
+        boss.eyeGlow.setTint(0x22d3ee).setScale(1.32).setAlpha(0.95)
+      }
+      host.triggerHitstop(0.06)
+      host.shakeCamera(180, 0.01)
+      host.spawnRing(boss.x, boss.y - 54, 0x22d3ee, 240)
+      host.spawnHealOrb?.(boss.x, boss.y + 42, 18, 18)
+      host.setBossBanner('⚡ 3연속 간파! 3.5초 그로기!', 2.2)
+      playSound('clear')
+      playSound('gong')
+      return true
+    }
+    this.handleCloneRoundFail(boss, host, '가짜 선택')
+    return true
   }
 
   onEnemyDeath(e: EnemyEntity, host: ArenaHost): void {
@@ -963,6 +1045,10 @@ export class Floor4Controller implements FloorController {
     host.setBossBanner('"닮았어도, 내 목소리는 따로 있어."', 2.4)
   }
 
+  suppressContactDamage(e: EnemyEntity): boolean {
+    return this.cloneTest.active && (e.kind === 'boss-f4' || e.kind === 'doppelganger')
+  }
+
   getBossMeta(boss: EnemyEntity): BossHudMeta | null {
     if (boss.kind !== 'boss-f4') return null
     const name = boss.isRage ? "투영판관 '천면거울' [파쇄]" : "투영판관 '천면거울'"
@@ -980,7 +1066,7 @@ export class Floor4Controller implements FloorController {
                 ? `🌀 ${this.cloneTest.round}/3 섞는 중 (${lifeLeft})`
                 : this.cloneTest.phase === 'between'
                   ? `🪞 다음 라운드 준비 (${lifeLeft})`
-                  : `🪞 ${this.cloneTest.round}/3 진짜를 타격! (${lifeLeft})`,
+                  : `🪞 ${this.cloneTest.round}/3 후보 근처에서 [F] (${Math.max(0, this.cloneTest.timer).toFixed(1)}s · ${lifeLeft})`,
       }
     }
     if ((boss.groggyTimer ?? 0) > 0) {
@@ -993,7 +1079,10 @@ export class Floor4Controller implements FloorController {
   }
 
   clear(): void {
+    this.cancelPendingVolleys()
     this.cloneTest.sigil?.destroy()
+    this.cloneTest.selectGlow?.destroy()
+    this.cloneTest.selectLabel?.destroy()
     this.cloneTestTriggered = false
     this.cloneTest = {
       active: false,
@@ -1011,6 +1100,9 @@ export class Floor4Controller implements FloorController {
       swapElapsed: 0,
       swapDuration: 0.62,
       sigil: null,
+      selectGlow: null,
+      selectLabel: null,
+      selectedId: null,
     }
     for (const mw of this.mirrorWalls) {
       for (const sp of mw.sprites) sp.destroy()

@@ -183,6 +183,7 @@ export class Floor5Controller implements FloorController {
   private firstCageShown = false
   private firstCompressionShown = false
   private compressionTriggered = false
+  private corridorAllLit = false
   private safeZoneGlow?: Phaser.GameObjects.Image
   private cageRing?: Phaser.GameObjects.Image
   private rageAura?: Phaser.GameObjects.Image
@@ -227,6 +228,7 @@ export class Floor5Controller implements FloorController {
     this.firstCageShown = false
     this.firstCompressionShown = false
     this.compressionTriggered = false
+    this.corridorAllLit = false
     this.safeZoneGlow?.destroy()
     this.safeZoneGlow = undefined
     this.lanternBoostTimer = 0
@@ -273,7 +275,7 @@ export class Floor5Controller implements FloorController {
       host.setBossBanner("고독판관 '독방지기 무명' — \"아무도 안 보는 곳에서 누가 널 기억하겠느냐.\"", 2.2)
       playSound('gong')
     } else if (roomIndexInFloor === 0) {
-      host.setBossBanner('5층 독방지옥 — 등불을 밝혀라!', 2.0)
+      host.setBossBanner('5-1 · 4개 독방 등불을 모두 밝혀라!', 2.4)
       playSound('gong')
     }
   }
@@ -382,6 +384,13 @@ export class Floor5Controller implements FloorController {
         wl.glow.setAlpha(0.28 + Math.sin(nowSec * 3.4 + wl.x) * 0.06)
       } else {
         wl.glow.setAlpha(0.03)
+        // Highlight unlit side-cell lanterns in Room 13 so players clearly use the cells
+        if (this.currentShape === 'corridor' && this.overlayGfx) {
+          const pulse = 0.4 + Math.sin(nowSec * 6.5 + wl.x * 0.01) * 0.25
+          this.overlayGfx.lineStyle(2.5, 0xfde047, pulse)
+          this.overlayGfx.strokeCircle(wl.x, wl.y - 18, 28 + Math.sin(nowSec * 6.5) * 4)
+          this.overlayDrawn = true
+        }
       }
     }
 
@@ -662,6 +671,7 @@ export class Floor5Controller implements FloorController {
             e.attackTimer = 2.8
             host.spawnLightFlash(e.x, e.y - 54, 0xffb347, 3.4, 340)
             host.spawnRing(e.x, e.y - 54, 0xfde047, 250)
+            host.spawnHealOrb?.(e.x, e.y + 46, 14, 18)
             host.setBossBanner('⚡ 철퇴 패링! 전체 점화 + 그로기!', 2.0)
             playSound('clear')
           },
@@ -734,18 +744,24 @@ export class Floor5Controller implements FloorController {
     _hitFromY: number | undefined,
     host: ArenaHost
   ): EnemyDamageResult {
-    if (e.kind === 'shadow') {
-      const lit = isPointIlluminated(e.x, e.y, this.activeLights) || this.isInSearchlight(e.x, e.y)
-      if (!lit) {
-        if (!isDot && (e.immuneToastTimer ?? 0) <= 0) {
-          e.immuneToastTimer = 0.45
-          host.spawnRing(e.x, e.y - 12, 0x94a3b8, 42)
-          host.spawnFloatingText(e.x, e.y - 44, '빛 밖 무적!', '#cbd5e1', 480)
+    if (e.kind === 'shadow' || e.kind === 'jailer' || e.kind === 'echo') {
+      if (e.kind === 'shadow') {
+        const lit = isPointIlluminated(e.x, e.y, this.activeLights) || this.isInSearchlight(e.x, e.y)
+        if (!lit) {
+          if (!isDot && (e.immuneToastTimer ?? 0) <= 0) {
+            e.immuneToastTimer = 0.45
+            host.spawnRing(e.x, e.y - 12, 0x94a3b8, 42)
+            host.spawnFloatingText(e.x, e.y - 44, '빛 밖 무적!', '#cbd5e1', 480)
+          }
+          return { blocked: true, dmg: 0 }
         }
-        return { blocked: true, dmg: 0 }
+        if (e.staggerTimer > 0) {
+          return { blocked: false, dmg: Math.round(dmg * 1.5) }
+        }
       }
-      if (e.staggerTimer > 0) {
-        return { blocked: false, dmg: Math.round(dmg * 1.5) }
+      // Room 13 side-cell bonus mechanic: enemies resist 45% until all 4 cell lanterns are lit
+      if (this.currentShape === 'corridor' && !this.corridorAllLit) {
+        return { blocked: false, dmg: Math.max(1, Math.round(dmg * 0.55)) }
       }
     }
     // Boss invulnerable while soul companion is caged!
@@ -928,6 +944,24 @@ export class Floor5Controller implements FloorController {
     host.spawnRing(wl.x, wl.y - 18, 0xffb347, 230)
     host.spawnLightFlash(wl.x, wl.y - 18, 0xffb347, 2.2, 260)
     playSound('clear')
+
+    if (this.currentShape === 'corridor' && !this.corridorAllLit) {
+      const litCount = this.wallLanterns.filter((item) => item.lit).length
+      const total = this.wallLanterns.length
+      if (litCount >= total) {
+        this.corridorAllLit = true
+        host.clearEnemyProjectiles()
+        for (const e of host.enemies) {
+          if (e.hp > 0) e.staggerTimer = Math.max(e.staggerTimer, 2.5)
+        }
+        host.spawnLightFlash(FLOOR5_CENTER.x, FLOOR5_CENTER.y, 0xfde047, 3.8, 420)
+        host.spawnHealOrb?.(FLOOR5_CENTER.x, FLOOR5_CENTER.y, 14, 18)
+        host.setBossBanner(`🔓 ${total}/${total} 독방 점등! 어둠 해제 · 보너스 회복!`, 2.6)
+        playSound('gong')
+      } else {
+        host.setNotice(`독방 등불 ${litCount}/${total} — 나머지 칸으로!`, 1.8)
+      }
+    }
   }
 
   private isInSearchlight(x: number, y: number): boolean {
@@ -942,7 +976,7 @@ export class Floor5Controller implements FloorController {
 
   private updateSearchlight(dt: number, host: ArenaHost): void {
     if (this.currentShape !== 'panopticon') return
-    this.searchlightAngle += 0.42 * dt
+    this.searchlightAngle += 0.98 * dt
     this.searchlightAlarmCd = Math.max(0, this.searchlightAlarmCd - dt)
 
     const ox = PANOPTICON_TOWER.x
@@ -950,7 +984,7 @@ export class Floor5Controller implements FloorController {
     const heroInCone = this.isInSearchlight(host.heroX, host.heroY)
     if (heroInCone) {
       this.searchlightExposure += dt
-      if (this.searchlightExposure >= 0.9 && this.searchlightAlarmCd <= 0) {
+      if (this.searchlightExposure >= 0.62 && this.searchlightAlarmCd <= 0) {
         this.searchlightAlarmCd = 2.6
         this.searchlightExposure = 0
         host.spawnRing(host.heroX, host.heroY - 22, 0xff4d5a, 110)

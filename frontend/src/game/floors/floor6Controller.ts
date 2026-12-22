@@ -804,6 +804,7 @@ export class Floor6Controller implements FloorController {
           onSuccess: () => {
             e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.08))
             e.groggyTimer = 3.0
+            host.spawnHealOrb?.(e.x, e.y + 62, 16, 18)
             host.setBossBanner('심판서 파기! 그로기!', 2.0)
           },
           onFail: () => {
@@ -996,6 +997,7 @@ export class Floor6Controller implements FloorController {
         host.shakeCamera(240, 0.012)
         host.spawnLightFlash(boss.x, boss.y - 80, 0xfde047, 3.2, 420)
         host.spawnRing(boss.x, boss.y - 72, 0xfde047, 240)
+        host.spawnHealOrb?.(e.x, e.y, 18, 18)
         host.setBossBanner('선고 차단! 그로기!', 2.2)
         host.setNotice('폭딜 찬스!', 1.5)
         playSound('gong')

@@ -280,6 +280,7 @@ export class Floor2Controller implements FloorController {
       host.shakeCamera(120, 0.006)
       host.spawnRing(e.x, e.y - 45, 0xf5c542, 210)
       host.spawnLightFlash(e.x, e.y - 45, 0xf5c542, 2.8, 280)
+      host.spawnHealOrb?.(e.x, e.y + 48, 14, 18)
       host.setBossBanner('⚡ 결계 붕괴! 그로기 극딜!', 1.8)
     }
     e.wasInvulnerable = nowInvuln
