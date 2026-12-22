@@ -130,7 +130,7 @@ export const ENEMY_ROLES = {
     radius: 20,
   },
   shadow: {
-    maxHp: 120,
+    maxHp: 100,
     speed: 118,
     dmg: 14,
     radius: 22,

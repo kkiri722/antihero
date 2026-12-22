@@ -3,6 +3,7 @@ import type { ArenaHost, EnemyEntity, ProjEntity } from '../arenaTypes.ts'
 import { ENEMY_ROLES, stepEchoAI, stepJailerAI, stepShadowAI } from '../enemyBehavior.ts'
 import { ARENA } from '../floor1Layout.ts'
 import {
+  CORRIDOR_WALLS,
   DIAMOND_BOUNDS,
   FLOOR5_CENTER,
   FLOOR5_ROOMS,
@@ -43,18 +44,18 @@ interface CompressionState {
   barGlows: Phaser.GameObjects.Image[]
 }
 
-const HERO_BASE_LANTERN = 230
-const HERO_BOOST_LANTERN = 290
-const HERO_DIM_LANTERN = 175
-const HERO_BLACKOUT_LANTERN = 145
+const HERO_BASE_LANTERN = 260
+const HERO_BOOST_LANTERN = 315
+const HERO_DIM_LANTERN = 195
+const HERO_BLACKOUT_LANTERN = 170
 
 // Standalone reusable Floor 5 Boss patterns (kept importable for future 염라대왕 pattern reuse)
 export function castBossF5KeyBarrage(e: EnemyEntity, dx: number, dy: number, host: ArenaHost): void {
   const baseAng = Math.atan2(dy, dx)
   const isRage = Boolean(e.isRage)
-  const halfCount = isRage ? 6 : 5
-  const stepAng = isRage ? 0.14 : 0.16
-  const speed = isRage ? 400 : 345
+  const halfCount = isRage ? 5 : 4
+  const stepAng = isRage ? 0.15 : 0.17
+  const speed = isRage ? 360 : 315
   for (let k = -halfCount; k <= halfCount; k++) {
     const ang = baseAng + k * stepAng
     host.telegraphGfx.lineStyle(2, isRage ? 0xff4d5a : 0xffac1c, 0.48)
@@ -87,16 +88,11 @@ export function castBossF5MaceSlam(
     host.shakeCamera(200, 0.011)
     host.spawnRing(e.x, e.y - 16, isRage ? 0xff2a3c : 0xf59e0b, range)
     // Earthquake shockwave rings — dash (SPACE) over them!
-    host.spawnShockwaveRing(e.x, e.y - 12, 540, 340, isRage ? 24 : 20, 0xff6b35)
-    host.scene.time.delayedCall(420, () => {
-      if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0) {
-        host.spawnShockwaveRing(e.x, e.y - 12, 560, 360, isRage ? 24 : 20, 0xff2a3c)
-      }
-    })
+    host.spawnShockwaveRing(e.x, e.y - 12, 540, 325, isRage ? 20 : 16, 0xff6b35)
     if (isRage) {
-      host.scene.time.delayedCall(840, () => {
+      host.scene.time.delayedCall(520, () => {
         if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0) {
-          host.spawnShockwaveRing(e.x, e.y - 12, 590, 385, 24, 0xff2a3c)
+          host.spawnShockwaveRing(e.x, e.y - 12, 560, 345, 20, 0xff2a3c)
         }
       })
     }
@@ -432,6 +428,15 @@ export class Floor5Controller implements FloorController {
       }
     }
 
+    // Room 13 solid stone cell walls block ALL projectiles (real cover!)
+    if (this.currentShape === 'corridor') {
+      for (const w of CORRIDOR_WALLS) {
+        if (p.x >= w.x1 && p.x <= w.x2 && p.y >= w.y1 && p.y <= w.y2) {
+          return 'destroyed'
+        }
+      }
+    }
+
     // Panopticon central watchtower blocks all projectiles
     if (this.currentShape === 'panopticon') {
       const dx = (p.x - PANOPTICON_TOWER.x) / PANOPTICON_TOWER.rx
@@ -759,9 +764,9 @@ export class Floor5Controller implements FloorController {
           return { blocked: false, dmg: Math.round(dmg * 1.5) }
         }
       }
-      // Room 13 side-cell bonus mechanic: enemies resist 45% until all 4 cell lanterns are lit
+      // Room 13 side-cell bonus mechanic: enemies resist 25% until all 4 cell lanterns are lit
       if (this.currentShape === 'corridor' && !this.corridorAllLit) {
-        return { blocked: false, dmg: Math.max(1, Math.round(dmg * 0.55)) }
+        return { blocked: false, dmg: Math.max(1, Math.round(dmg * 0.75)) }
       }
     }
     // Boss invulnerable while soul companion is caged!
@@ -786,7 +791,7 @@ export class Floor5Controller implements FloorController {
       host.setSoulIsolated(false)
       this.cageRing?.destroy()
       this.cageRing = undefined
-      host.healHero(12)
+      host.healHero(18)
       host.clearEnemyProjectiles()
       this.blackoutTimer = 0
       this.lanternDimTimer = 0
@@ -805,11 +810,11 @@ export class Floor5Controller implements FloorController {
         boss.groggyTimer = 3.0
         boss.attackTimer = 3.2
       }
-      host.triggerHitstop(0.12)
+      host.triggerHitstop(0.08)
       host.shakeCamera(200, 0.011)
       host.spawnRing(e.x, e.y - 24, 0xf5c542, 185)
       host.spawnLightFlash(e.x, e.y - 24, 0xf5c542, 3.2, 340)
-      host.setBossBanner('🔓 영혼 해방! 그로기 + HP +12!', 2.2)
+      host.setBossBanner('🔓 영혼 해방! 그로기 + HP +18!', 2.2)
       playSound('clear')
       return
     }
@@ -976,7 +981,7 @@ export class Floor5Controller implements FloorController {
 
   private updateSearchlight(dt: number, host: ArenaHost): void {
     if (this.currentShape !== 'panopticon') return
-    this.searchlightAngle += 0.98 * dt
+    this.searchlightAngle += 0.74 * dt
     this.searchlightAlarmCd = Math.max(0, this.searchlightAlarmCd - dt)
 
     const ox = PANOPTICON_TOWER.x
@@ -984,7 +989,7 @@ export class Floor5Controller implements FloorController {
     const heroInCone = this.isInSearchlight(host.heroX, host.heroY)
     if (heroInCone) {
       this.searchlightExposure += dt
-      if (this.searchlightExposure >= 0.62 && this.searchlightAlarmCd <= 0) {
+      if (this.searchlightExposure >= 0.82 && this.searchlightAlarmCd <= 0) {
         this.searchlightAlarmCd = 2.6
         this.searchlightExposure = 0
         host.spawnRing(host.heroX, host.heroY - 22, 0xff4d5a, 110)
@@ -1118,8 +1123,8 @@ export class Floor5Controller implements FloorController {
       const heroNorm = Math.abs(host.heroX - DIAMOND_BOUNDS.cx) / rx + Math.abs(host.heroY - DIAMOND_BOUNDS.cy) / ry
       // Physically traps player inside shrinking diamond & burns anyone hugging the closing bars!
       if (heroNorm >= 0.88 && this.crushHitCd <= 0 && host.dashTimer <= 0) {
-        this.crushHitCd = 0.8
-        host.damageHero(28)
+        this.crushHitCd = 1.0
+        host.damageHero(16)
         host.shakeCamera(160, 0.009)
         host.spawnRing(host.heroX, host.heroY - 18, 0xff2a3c, 68)
         host.spawnFloatingText(host.heroX, host.heroY - 58, '철창 압살!', '#ff4d5a', 600)

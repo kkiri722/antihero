@@ -64,26 +64,40 @@ export const FLOOR5_CENTER = { x: 1024, y: 615 } as const
 export const PANOPTICON_TOWER = { x: 1024, y: 505, rx: 195, ry: 145 } as const
 export const DIAMOND_BOUNDS = { cx: 1024, cy: 615, rx: 760, ry: 355 } as const
 
+export interface RectWall {
+  readonly x1: number
+  readonly y1: number
+  readonly x2: number
+  readonly y2: number
+}
+
+/** Solid stone walls separating the 4 side cells in Room 13 (matches floor5-room1.webp). */
+export const CORRIDOR_WALLS: readonly RectWall[] = [
+  { x1: 275, y1: 535, x2: 750, y2: 605 },   // left horizontal divider
+  { x1: 1298, y1: 535, x2: 1773, y2: 605 }, // right horizontal divider
+  { x1: 685, y1: 470, x2: 755, y2: 685 },   // left T-pillar
+  { x1: 1293, y1: 470, x2: 1363, y2: 685 }, // right T-pillar
+  { x1: 725, y1: 336, x2: 790, y2: 375 },   // top-left doorway stub
+  { x1: 1258, y1: 336, x2: 1323, y2: 375 }, // top-right doorway stub
+]
+
 export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
   {
     id: 13,
     label: '5층 독방지옥 · 1/3 독방 복도',
     arenaTex: 'arena-f5-r1',
     shape: 'corridor',
-    pillars: [
-      { x: 760, y: 545 },
-      { x: 1288, y: 545 },
-    ],
+    pillars: [],
     slowZones: [],
     wallLanterns: [
-      { id: 'f5r1-bl', x: 540, y: 745, radius: 210, initialLit: true },
-      { id: 'f5r1-br', x: 1508, y: 745, radius: 210, initialLit: false },
-      { id: 'f5r1-tl', x: 540, y: 430, radius: 210, initialLit: false },
-      { id: 'f5r1-tr', x: 1508, y: 430, radius: 210, initialLit: false },
+      { id: 'f5r1-bl', x: 470, y: 760, radius: 225, initialLit: true },
+      { id: 'f5r1-br', x: 1578, y: 760, radius: 225, initialLit: false },
+      { id: 'f5r1-tl', x: 520, y: 425, radius: 225, initialLit: false },
+      { id: 'f5r1-tr', x: 1528, y: 425, radius: 225, initialLit: false },
     ],
     ironGates: [
-      { id: 'f5r1-gl', x: 645, y: 455, halfW: 54, halfH: 38, periodSec: 7.5, closedSec: 2.6, phaseOffset: 0, dealsDamage: false },
-      { id: 'f5r1-gr', x: 1403, y: 455, halfW: 54, halfH: 38, periodSec: 7.5, closedSec: 2.6, phaseOffset: 3.75, dealsDamage: false },
+      { id: 'f5r1-gl', x: 745, y: 425, halfW: 36, halfH: 48, periodSec: 8.5, closedSec: 2.2, phaseOffset: 0, dealsDamage: false },
+      { id: 'f5r1-gr', x: 1303, y: 425, halfW: 36, halfH: 48, periodSec: 8.5, closedSec: 2.2, phaseOffset: 4.25, dealsDamage: false },
     ],
     cageSpots: [],
     initialSpawns: [
@@ -114,7 +128,7 @@ export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
         triggerEnemies: 4,
         triggerTime: 13.0,
         spawns: [
-          { kind: 'jailer', x: 680, y: 520, elite: true },
+          { kind: 'jailer', x: 860, y: 520, elite: true },
           { kind: 'shadow', x: 600, y: 500, elite: false },
           { kind: 'shadow', x: 1448, y: 500, elite: false },
           { kind: 'shadow', x: 600, y: 740, elite: false },
@@ -122,14 +136,14 @@ export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
           { kind: 'echo', x: 780, y: 430, elite: false },
           { kind: 'echo', x: 1268, y: 430, elite: false },
           { kind: 'todo', x: 1024, y: 460, elite: false },
-          { kind: 'bat', x: 720, y: 690, elite: false },
+          { kind: 'bat', x: 820, y: 740, elite: false },
         ],
       },
       {
         triggerEnemies: 4,
         triggerTime: 19.5,
         spawns: [
-          { kind: 'jailer', x: 1368, y: 540, elite: false },
+          { kind: 'jailer', x: 1188, y: 540, elite: false },
           { kind: 'shadow', x: 640, y: 495, elite: false },
           { kind: 'shadow', x: 1408, y: 495, elite: false },
           { kind: 'shadow', x: 780, y: 720, elite: false },
@@ -305,9 +319,28 @@ export function clampToFloor5Bounds(
     return { x, y }
   }
 
-  // corridor (rect bounds matching T-corridor arena)
-  const nx = Math.max(ARENA.minX + r * 0.4, Math.min(ARENA.maxX - r * 0.4, x))
-  const ny = Math.max(ARENA.minY, Math.min(ARENA.maxY, y))
+  // corridor (rect bounds matching T-corridor arena + solid stone cell walls)
+  let nx = Math.max(ARENA.minX + r * 0.4, Math.min(ARENA.maxX - r * 0.4, x))
+  let ny = Math.max(ARENA.minY, Math.min(ARENA.maxY, y))
+  const padX = r * 0.65
+  const padY = r * 0.55
+  for (const w of CORRIDOR_WALLS) {
+    const minX = w.x1 - padX
+    const maxX = w.x2 + padX
+    const minY = w.y1 - padY
+    const maxY = w.y2 + padY
+    if (nx > minX && nx < maxX && ny > minY && ny < maxY) {
+      const dl = nx - minX
+      const dr = maxX - nx
+      const dt = ny - minY
+      const db = maxY - ny
+      const m = Math.min(dl, dr, dt, db)
+      if (m === dl) nx = minX
+      else if (m === dr) nx = maxX
+      else if (m === dt) ny = minY
+      else ny = maxY
+    }
+  }
   return { x: nx, y: ny }
 }
 
