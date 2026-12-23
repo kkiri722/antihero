@@ -25,7 +25,8 @@ export class Floor7Controller implements FloorController {
 
   private roomIndex = 0
   private vortexSprite?: Phaser.GameObjects.Image
-  private vortexRingGfx?: Phaser.GameObjects.Graphics
+  private vortexRingImg?: Phaser.GameObjects.Image
+  private vortexWarnRingImg?: Phaser.GameObjects.Image
   private rageAura?: Phaser.GameObjects.Image
   private vortexPhase: 'idle' | 'warning' | 'active' = 'idle'
   private vortexTimer = 4.2
@@ -33,7 +34,10 @@ export class Floor7Controller implements FloorController {
   private auraPulse = 0
   private bossSuctionTimer = 0
   private bossWasteDelayTimers: Phaser.Time.TimerEvent[] = []
-  private bossSlamTelegraph?: Phaser.GameObjects.Graphics
+  private bossSlamGlow?: Phaser.GameObjects.Image
+  private bossSlamOuterRing?: Phaser.GameObjects.Image
+  private bossSlamInnerRing?: Phaser.GameObjects.Image
+  private tmpGhostRings = new Map<number, Phaser.GameObjects.Image>()
   private bossSlamActive = false
   private bossSlamTimer = 0
   private bossSlamMax = 0.95
@@ -62,8 +66,36 @@ export class Floor7Controller implements FloorController {
       .setDepth(6)
       .setDisplaySize(roomIndexInFloor === 0 ? 310 : 410, roomIndexInFloor === 0 ? 225 : 295)
       .setAlpha(roomIndexInFloor === 0 ? 0.34 : 0.22)
-    this.vortexRingGfx = host.scene.add.graphics().setDepth(7)
-    this.bossSlamTelegraph = host.scene.add.graphics().setDepth(8)
+    this.vortexRingImg = host.scene.add
+      .image(center.x, center.y, 'fx-ring-brush')
+      .setDepth(7)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0x38bdf8)
+      .setAlpha(0)
+    this.vortexWarnRingImg = host.scene.add
+      .image(center.x, center.y, 'fx-ring-brush')
+      .setDepth(7)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xf59e0b)
+      .setAlpha(0)
+    this.bossSlamGlow = host.scene.add
+      .image(1024, 460, 'fx-glow')
+      .setDepth(7)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xe63946)
+      .setAlpha(0)
+    this.bossSlamOuterRing = host.scene.add
+      .image(1024, 460, 'fx-ring-brush')
+      .setDepth(8)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xff4b2b)
+      .setAlpha(0)
+    this.bossSlamInnerRing = host.scene.add
+      .image(1024, 460, 'fx-ring-brush')
+      .setDepth(8)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xfde047)
+      .setAlpha(0)
 
     this.vortexPhase = roomIndexInFloor === 0 ? 'active' : 'idle'
     this.vortexTimer = roomIndexInFloor === 0 ? 999 : 5.2
@@ -103,8 +135,8 @@ export class Floor7Controller implements FloorController {
 
   private updateVortex(dt: number, nowSec: number, host: ArenaHost, boss?: EnemyEntity): void {
     const center = this.roomIndex === 0 ? FLOOR7_CENTER_R1 : FLOOR7_CENTER_R2
-    const rg = this.vortexRingGfx
-    if (rg) rg.clear()
+    this.vortexRingImg?.setAlpha(0)
+    this.vortexWarnRingImg?.setAlpha(0)
 
     if (this.roomIndex === 0) {
       // Room 18: gentle safe introductory central suction
@@ -137,13 +169,20 @@ export class Floor7Controller implements FloorController {
     if (this.vortexPhase === 'warning') {
       const prog = 1 - Math.max(0, this.vortexTimer / warnBase)
       this.vortexSprite?.setRotation(nowSec * (0.8 + prog * 1.4)).setAlpha(0.28 + prog * 0.42)
-      if (rg) {
-        const pulse = 0.45 + Math.sin(nowSec * 22) * 0.35
-        rg.lineStyle(3.5, 0x38bdf8, pulse)
-        rg.strokeEllipse(center.x, center.y, FLOOR7_DRAIN_RADIUS * 2.2, FLOOR7_DRAIN_RADIUS * 1.55)
-        rg.lineStyle(2.5, 0xf59e0b, pulse * 0.85)
-        rg.strokeEllipse(center.x, center.y, FLOOR7_DRAIN_RADIUS * 2 * (1.2 - prog * 0.3), FLOOR7_DRAIN_RADIUS * 1.45 * (1.2 - prog * 0.3))
-      }
+      const pulse = 0.45 + Math.sin(nowSec * 18) * 0.22
+      const baseScale = (FLOOR7_DRAIN_RADIUS * 2.2) / 256
+      this.vortexRingImg
+        ?.setPosition(center.x, center.y)
+        .setTint(0x38bdf8)
+        .setScale(baseScale, baseScale * 0.72)
+        .setRotation(nowSec * 1.1)
+        .setAlpha(pulse)
+      const warnScale = ((FLOOR7_DRAIN_RADIUS * 2.2) * (1.22 - prog * 0.32)) / 256
+      this.vortexWarnRingImg
+        ?.setPosition(center.x, center.y)
+        .setScale(warnScale, warnScale * 0.72)
+        .setRotation(-nowSec * 1.6)
+        .setAlpha(pulse * 0.9)
       if (this.vortexTimer <= 0) {
         this.vortexPhase = 'active'
         this.vortexTimer = 3.0
@@ -157,10 +196,13 @@ export class Floor7Controller implements FloorController {
     // Active vortex suction (3.0s)
     const isRage = Boolean(boss?.isRage)
     this.vortexSprite?.setRotation(nowSec * (isRage ? 3.4 : 2.5)).setAlpha(0.76)
-    if (rg) {
-      rg.lineStyle(4, isRage ? 0xff4b2b : 0x38bdf8, 0.62 + Math.sin(nowSec * 16) * 0.2)
-      rg.strokeEllipse(center.x, center.y, FLOOR7_DRAIN_RADIUS * 2, FLOOR7_DRAIN_RADIUS * 1.44)
-    }
+    const activeScale = (FLOOR7_DRAIN_RADIUS * 2.05) / 256
+    this.vortexRingImg
+      ?.setPosition(center.x, center.y)
+      .setTint(isRage ? 0xff4b2b : 0x38bdf8)
+      .setScale(activeScale, activeScale * 0.72)
+      .setRotation(nowSec * (isRage ? 2.4 : 1.7))
+      .setAlpha(0.55 + Math.sin(nowSec * 14) * 0.16)
 
     const strength = isRage ? 205 : 155
     if (host.dashTimer <= 0) {
@@ -185,12 +227,17 @@ export class Floor7Controller implements FloorController {
   }
 
   private updateBossSlamTelegraph(dt: number, host: ArenaHost, boss?: EnemyEntity): void {
-    const g = this.bossSlamTelegraph
-    if (!g) return
-    g.clear()
-    if (!this.bossSlamActive) return
+    if (!this.bossSlamActive) {
+      this.bossSlamGlow?.setAlpha(0)
+      this.bossSlamOuterRing?.setAlpha(0)
+      this.bossSlamInnerRing?.setAlpha(0)
+      return
+    }
     if (!boss || boss.hp <= 0 || (boss.groggyTimer ?? 0) > 0) {
       this.bossSlamActive = false
+      this.bossSlamGlow?.setAlpha(0)
+      this.bossSlamOuterRing?.setAlpha(0)
+      this.bossSlamInnerRing?.setAlpha(0)
       return
     }
 
@@ -208,12 +255,22 @@ export class Floor7Controller implements FloorController {
     }
 
     const r = 175
-    g.fillStyle(0xe63946, 0.14 + prog * 0.2)
-    g.fillEllipse(boss.x, boss.y - 10, r * 2, r * 1.44)
-    g.lineStyle(3.5, 0xff4b2b, 0.72 + prog * 0.28)
-    g.strokeEllipse(boss.x, boss.y - 10, r * 2, r * 1.44)
-    g.lineStyle(2.5, 0xfde047, 0.8)
-    g.strokeEllipse(boss.x, boss.y - 10, Math.max(24, r * 2 * (1 - prog * 0.85)), Math.max(18, r * 1.44 * (1 - prog * 0.85)))
+    const outerScale = (r * 2.08) / 256
+    const innerScale = Math.max(0.18, outerScale * (1 - prog * 0.82))
+    this.bossSlamGlow
+      ?.setPosition(boss.x, boss.y - 10)
+      .setScale(outerScale * 1.35, outerScale * 0.98)
+      .setAlpha(0.16 + prog * 0.24)
+    this.bossSlamOuterRing
+      ?.setPosition(boss.x, boss.y - 10)
+      .setScale(outerScale, outerScale * 0.72)
+      .setRotation(prog * 1.4)
+      .setAlpha(0.6 + prog * 0.32)
+    this.bossSlamInnerRing
+      ?.setPosition(boss.x, boss.y - 10)
+      .setScale(innerScale, innerScale * 0.72)
+      .setRotation(-prog * 2.2)
+      .setAlpha(0.75)
 
     if (this.bossSlamTimer <= 0) {
       this.bossSlamActive = false
@@ -288,11 +345,23 @@ export class Floor7Controller implements FloorController {
       } else if (phase === 'telegraph') {
         const tx = e.tmpGhostTargetX ?? host.heroX
         const ty = e.tmpGhostTargetY ?? host.heroY
-        host.telegraphGfx.lineStyle(2.5, 0x38bdf8, 0.78)
-        host.telegraphGfx.strokeEllipse(tx, ty - 6, 74, 52)
-        host.telegraphGfx.fillStyle(0x38bdf8, 0.16)
-        host.telegraphGfx.fillEllipse(tx, ty - 6, 74, 52)
+        let gr = this.tmpGhostRings.get(e.id)
+        if (!gr) {
+          gr = host.scene.add
+            .image(tx, ty - 6, 'fx-ring-brush')
+            .setDepth(8)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setTint(0x38bdf8)
+            .setAlpha(0.75)
+          this.tmpGhostRings.set(e.id, gr)
+        }
+        const total = host.getAct2TelegraphDuration ? host.getAct2TelegraphDuration(cfg.telegraphSec) : cfg.telegraphSec
+        const prog = 1 - Math.max(0, e.attackTimer / (total || 1))
+        const sc = 0.24 + (1 - prog) * 0.2
+        gr.setPosition(tx, ty - 6).setScale(sc, sc * 0.72).setRotation(prog * 2.4).setAlpha(0.55 + prog * 0.35)
         if (e.attackTimer <= 0) {
+          gr.destroy()
+          this.tmpGhostRings.delete(e.id)
           e.x = tx
           e.y = ty
           e.sprite.setAlpha(1)
@@ -588,6 +657,11 @@ export class Floor7Controller implements FloorController {
   }
 
   onEnemyDeath(e: EnemyEntity, host: ArenaHost): void {
+    const gr = this.tmpGhostRings.get(e.id)
+    if (gr) {
+      gr.destroy()
+      this.tmpGhostRings.delete(e.id)
+    }
     if (e.kind === 'slime') {
       const suppressed = (e.act2MarkTimer ?? 0) > 0
       const splitCount = suppressed ? 1 : 2
@@ -623,12 +697,20 @@ export class Floor7Controller implements FloorController {
   clear(): void {
     this.vortexSprite?.destroy()
     this.vortexSprite = undefined
-    this.vortexRingGfx?.destroy()
-    this.vortexRingGfx = undefined
+    this.vortexRingImg?.destroy()
+    this.vortexRingImg = undefined
+    this.vortexWarnRingImg?.destroy()
+    this.vortexWarnRingImg = undefined
     this.rageAura?.destroy()
     this.rageAura = undefined
-    this.bossSlamTelegraph?.destroy()
-    this.bossSlamTelegraph = undefined
+    this.bossSlamGlow?.destroy()
+    this.bossSlamGlow = undefined
+    this.bossSlamOuterRing?.destroy()
+    this.bossSlamOuterRing = undefined
+    this.bossSlamInnerRing?.destroy()
+    this.bossSlamInnerRing = undefined
+    for (const r of this.tmpGhostRings.values()) r.destroy()
+    this.tmpGhostRings.clear()
     for (const t of this.bossWasteDelayTimers) t.remove(false)
     this.bossWasteDelayTimers = []
     this.bossSlamActive = false

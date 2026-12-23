@@ -8,13 +8,36 @@ export type SoundId =
   | 'soul'
   | 'death'
   | 'clear'
+  | 'parry'
+  | 'heal'
+  | 'crit'
+  | 'error'
+
+export type BgmTrackId =
+  | 'lobby'
+  | 'act1_early'
+  | 'act1_mid'
+  | 'boss_yeomra'
+  | 'act2_abyss'
+  | 'boss_act2'
+  | 'result'
+
+export const BGM_TRACK_URLS: Record<BgmTrackId, string> = {
+  lobby: '/game/audio/main-bgm.mp3',
+  act1_early: '/game/audio/bgm-act1-early.mp3',
+  act1_mid: '/game/audio/bgm-act1-mid.mp3',
+  boss_yeomra: '/game/audio/bgm-boss-yeomra.mp3',
+  act2_abyss: '/game/audio/bgm-act2-abyss.mp3',
+  boss_act2: '/game/audio/bgm-boss-act2.mp3',
+  result: '/game/audio/bgm-result.mp3',
+}
 
 export const SOUND_MUTE_STORAGE_KEY = 'ah_v3_sound_muted'
 export const SOUND_BGM_STORAGE_KEY = 'ah_v3_bgm_enabled'
-export const BGM_SRC = '/game/audio/main-bgm.mp3'
-export const BGM_TARGET_VOLUME = 0.78
-export const BGM_FADE_IN_MS = 500
-export const BGM_FADE_OUT_MS = 350
+export const BGM_SRC = BGM_TRACK_URLS.lobby
+export const BGM_TARGET_VOLUME = 0.72
+export const BGM_FADE_IN_MS = 650
+export const BGM_FADE_OUT_MS = 450
 
 export interface BgmPlayState {
   userInteracted: boolean
@@ -37,6 +60,10 @@ export const SOUND_COOLDOWNS_MS: Record<SoundId, number> = {
   gong: 600,
   death: 800,
   clear: 800,
+  parry: 120,
+  heal: 180,
+  crit: 80,
+  error: 180,
 }
 
 export const SOUND_DURATION_MS: Record<SoundId, number> = {
@@ -49,9 +76,13 @@ export const SOUND_DURATION_MS: Record<SoundId, number> = {
   soul: 360,
   death: 1150,
   clear: 1250,
+  parry: 280,
+  heal: 320,
+  crit: 120,
+  error: 210,
 }
 
-const HIGH_PRIORITY_SOUNDS = new Set<SoundId>(['gong', 'soul', 'death', 'clear'])
+const HIGH_PRIORITY_SOUNDS = new Set<SoundId>(['gong', 'soul', 'death', 'clear', 'parry', 'heal'])
 
 export class SoundLimiter {
   private readonly maxVoices: number
@@ -105,9 +136,11 @@ let unlockInstalled = false
 let cachedMuted: boolean | null = null
 let cachedBgmEnabled: boolean | null = null
 let bgmSuspended = false
+let currentBgmTrack: BgmTrackId = 'lobby'
 let bgmAudio: HTMLAudioElement | null = null
 let bgmFadeTimer: number | null = null
 let bgmRetryArmed = false
+let bgmSwitchToken = 0
 
 function readStoredMuted(): boolean {
   if (typeof window === 'undefined') return false
@@ -208,6 +241,38 @@ export function setBgmSuspended(suspended: boolean): void {
   syncBgmPlayback()
 }
 
+export function getBgmTrack(): BgmTrackId {
+  return currentBgmTrack
+}
+
+export function setBgmTrack(track: BgmTrackId): void {
+  if (track === currentBgmTrack) return
+  currentBgmTrack = track
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return
+  const nextSrc = BGM_TRACK_URLS[track]
+  const token = ++bgmSwitchToken
+  if (!bgmAudio || bgmAudio.paused || !shouldPlayNow()) {
+    if (bgmAudio) {
+      bgmAudio.pause()
+      bgmAudio.src = nextSrc
+      bgmAudio.currentTime = 0
+      bgmAudio.load()
+    }
+    syncBgmPlayback()
+    return
+  }
+  const prev = bgmAudio
+  fadeBgmTo(prev, 0, 320, true)
+  window.setTimeout(() => {
+    if (token !== bgmSwitchToken) return
+    prev.pause()
+    prev.src = nextSrc
+    prev.currentTime = 0
+    prev.load()
+    syncBgmPlayback()
+  }, 330)
+}
+
 function shouldPlayNow(): boolean {
   return shouldBgmPlay({
     userInteracted,
@@ -220,7 +285,7 @@ function shouldPlayNow(): boolean {
 function ensureBgmAudio(): HTMLAudioElement | null {
   if (bgmAudio) return bgmAudio
   if (typeof window === 'undefined' || typeof Audio === 'undefined') return null
-  const audio = new Audio(BGM_SRC)
+  const audio = new Audio(BGM_TRACK_URLS[currentBgmTrack])
   audio.loop = true
   audio.preload = 'auto'
   audio.volume = 0
@@ -331,9 +396,16 @@ function ensureContext(): AudioContext | null {
   if (!Ctor) return null
   try {
     const ctx = new Ctor()
+    const compressor = ctx.createDynamicsCompressor()
+    compressor.threshold.setValueAtTime(-16, ctx.currentTime)
+    compressor.knee.setValueAtTime(18, ctx.currentTime)
+    compressor.ratio.setValueAtTime(6, ctx.currentTime)
+    compressor.attack.setValueAtTime(0.004, ctx.currentTime)
+    compressor.release.setValueAtTime(0.14, ctx.currentTime)
     const gain = ctx.createGain()
     gain.gain.value = isMuted() ? 0 : MASTER_GAIN
-    gain.connect(ctx.destination)
+    gain.connect(compressor)
+    compressor.connect(ctx.destination)
     audioCtx = ctx
     masterGain = gain
     return ctx
@@ -444,13 +516,18 @@ function synthGong(ctx: AudioContext, dest: AudioNode, t: number): void {
   }
 }
 
+function jitter(spread = 0.08): number {
+  return 1 + (Math.random() * 2 - 1) * spread
+}
+
 function synthThrow(ctx: AudioContext, dest: AudioNode, t: number): void {
   const noise = ctx.createBufferSource()
   noise.buffer = getNoiseBuffer(ctx)
   const bp = ctx.createBiquadFilter()
   bp.type = 'bandpass'
-  bp.frequency.setValueAtTime(1900, t)
-  bp.frequency.exponentialRampToValueAtTime(850, t + 0.08)
+  const pitch = jitter(0.1)
+  bp.frequency.setValueAtTime(1900 * pitch, t)
+  bp.frequency.exponentialRampToValueAtTime(850 * pitch, t + 0.08)
   bp.Q.value = 2.4
   const g = ctx.createGain()
   g.gain.setValueAtTime(0.0001, t)
@@ -464,11 +541,12 @@ function synthThrow(ctx: AudioContext, dest: AudioNode, t: number): void {
 }
 
 function synthHit(ctx: AudioContext, dest: AudioNode, t: number): void {
+  const pitch = jitter(0.08)
   const osc = ctx.createOscillator()
   const g = ctx.createGain()
   osc.type = 'triangle'
-  osc.frequency.setValueAtTime(160, t)
-  osc.frequency.exponentialRampToValueAtTime(48, t + 0.115)
+  osc.frequency.setValueAtTime(160 * pitch, t)
+  osc.frequency.exponentialRampToValueAtTime(48 * pitch, t + 0.115)
   g.gain.setValueAtTime(0.4, t)
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.125)
   osc.connect(g)
@@ -480,7 +558,7 @@ function synthHit(ctx: AudioContext, dest: AudioNode, t: number): void {
   noise.buffer = getNoiseBuffer(ctx)
   const lp = ctx.createBiquadFilter()
   lp.type = 'lowpass'
-  lp.frequency.setValueAtTime(420, t)
+  lp.frequency.setValueAtTime(420 * pitch, t)
   const ng = ctx.createGain()
   ng.gain.setValueAtTime(0.28, t)
   ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.055)
@@ -492,11 +570,12 @@ function synthHit(ctx: AudioContext, dest: AudioNode, t: number): void {
 }
 
 function synthKill(ctx: AudioContext, dest: AudioNode, t: number): void {
+  const pitch = jitter(0.09)
   const osc = ctx.createOscillator()
   const g = ctx.createGain()
   osc.type = 'sine'
-  osc.frequency.setValueAtTime(460, t)
-  osc.frequency.exponentialRampToValueAtTime(175, t + 0.155)
+  osc.frequency.setValueAtTime(460 * pitch, t)
+  osc.frequency.exponentialRampToValueAtTime(175 * pitch, t + 0.155)
   g.gain.setValueAtTime(0.2, t)
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.165)
   osc.connect(g)
@@ -508,7 +587,7 @@ function synthKill(ctx: AudioContext, dest: AudioNode, t: number): void {
   noise.buffer = getNoiseBuffer(ctx)
   const hp = ctx.createBiquadFilter()
   hp.type = 'highpass'
-  hp.frequency.setValueAtTime(1800, t)
+  hp.frequency.setValueAtTime(1800 * pitch, t)
   const ng = ctx.createGain()
   ng.gain.setValueAtTime(0.12, t)
   ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.13)
@@ -645,6 +724,80 @@ function synthClear(ctx: AudioContext, dest: AudioNode, t: number): void {
   }
 }
 
+function synthParry(ctx: AudioContext, dest: AudioNode, t: number): void {
+  const freqs = [1180, 1770, 2640]
+  freqs.forEach((f, idx) => {
+    const osc = ctx.createOscillator()
+    const g = ctx.createGain()
+    osc.type = idx === 0 ? 'triangle' : 'sine'
+    osc.frequency.setValueAtTime(f * jitter(0.02), t)
+    osc.frequency.exponentialRampToValueAtTime(f * 0.94, t + 0.24)
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.linearRampToValueAtTime(idx === 0 ? 0.3 : idx === 1 ? 0.2 : 0.1, t + 0.004)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25)
+    osc.connect(g)
+    g.connect(dest)
+    osc.start(t)
+    osc.stop(t + 0.27)
+  })
+}
+
+function synthHeal(ctx: AudioContext, dest: AudioNode, t: number): void {
+  const notes = [523.25, 659.25, 783.99]
+  notes.forEach((f, i) => {
+    const osc = ctx.createOscillator()
+    const g = ctx.createGain()
+    const start = t + i * 0.055
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(f, start)
+    g.gain.setValueAtTime(0.0001, start)
+    g.gain.linearRampToValueAtTime(0.16, start + 0.015)
+    g.gain.exponentialRampToValueAtTime(0.0001, start + 0.22)
+    osc.connect(g)
+    g.connect(dest)
+    osc.start(start)
+    osc.stop(start + 0.24)
+  })
+}
+
+function synthCrit(ctx: AudioContext, dest: AudioNode, t: number): void {
+  const pitch = jitter(0.06)
+  const osc = ctx.createOscillator()
+  const g = ctx.createGain()
+  osc.type = 'sawtooth'
+  osc.frequency.setValueAtTime(920 * pitch, t)
+  osc.frequency.exponentialRampToValueAtTime(220 * pitch, t + 0.09)
+  const bp = ctx.createBiquadFilter()
+  bp.type = 'bandpass'
+  bp.frequency.setValueAtTime(1400 * pitch, t)
+  bp.Q.value = 1.8
+  g.gain.setValueAtTime(0.24, t)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1)
+  osc.connect(bp)
+  bp.connect(g)
+  g.connect(dest)
+  osc.start(t)
+  osc.stop(t + 0.11)
+}
+
+function synthError(ctx: AudioContext, dest: AudioNode, t: number): void {
+  const osc = ctx.createOscillator()
+  const g = ctx.createGain()
+  osc.type = 'square'
+  osc.frequency.setValueAtTime(165, t)
+  osc.frequency.setValueAtTime(132, t + 0.08)
+  const lp = ctx.createBiquadFilter()
+  lp.type = 'lowpass'
+  lp.frequency.setValueAtTime(520, t)
+  g.gain.setValueAtTime(0.16, t)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19)
+  osc.connect(lp)
+  lp.connect(g)
+  g.connect(dest)
+  osc.start(t)
+  osc.stop(t + 0.2)
+}
+
 export function playSound(id: SoundId): boolean {
   if (typeof window === 'undefined' || !userInteracted || isMuted()) {
     return false
@@ -687,6 +840,18 @@ export function playSound(id: SoundId): boolean {
       break
     case 'clear':
       synthClear(ctx, masterGain, t)
+      break
+    case 'parry':
+      synthParry(ctx, masterGain, t)
+      break
+    case 'heal':
+      synthHeal(ctx, masterGain, t)
+      break
+    case 'crit':
+      synthCrit(ctx, masterGain, t)
+      break
+    case 'error':
+      synthError(ctx, masterGain, t)
       break
   }
   return true

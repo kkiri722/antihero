@@ -50,7 +50,7 @@ import {
   stepKeySequence,
   type RaidKey,
 } from './raidMechanics'
-import { playSound } from './sound'
+import { playSound, setBgmTrack } from './sound'
 import { SoulDriftTracker } from './SoulDriftTracker'
 import {
   consumeControlsGuideForFloor,
@@ -197,7 +197,13 @@ export class HellArenaScene extends Phaser.Scene {
   private activeParryCooldown = 0
   private activeParryHitCount = 0
   private activeParryGfx?: Phaser.GameObjects.Graphics
-  private txAnchor: { x: number; y: number; life: number; sprite: Phaser.GameObjects.Arc } | null = null
+  private txAnchor: {
+    x: number
+    y: number
+    life: number
+    sprite: Phaser.GameObjects.Image
+    glow: Phaser.GameObjects.Image
+  } | null = null
   private pendingAct2PatchAfterCore = false
   private claimedRewardRooms = new Set<number>()
   private pendingJumpRewards: number[] = []
@@ -330,6 +336,11 @@ export class HellArenaScene extends Phaser.Scene {
     this.load.image('turret-be', '/game/props/turret-be.webp')
     this.load.image('prop-drone-be', '/game/props/prop-drone-be.webp')
     this.load.image('prop-shield-sys', '/game/props/prop-shield-sys.webp')
+    this.load.image('prop-tx-anchor', '/game/props/prop-tx-anchor.webp')
+    this.load.image('proj-enemy-ember', '/game/fx/proj-enemy-ember.webp')
+    this.load.image('proj-fe-blade', '/game/fx/proj-fe-blade.webp')
+    this.load.image('proj-data-rune', '/game/fx/proj-data-rune.webp')
+    this.load.image('proj-sys-wave', '/game/fx/proj-sys-wave.webp')
     this.load.image('tex-fog-wisps', '/game/textures/fog-wisps.webp')
     this.load.image('tex-decal-leak', '/game/textures/decal-leak.webp')
     this.load.image('tex-card-hanji', '/game/textures/card-hanji.webp')
@@ -966,11 +977,19 @@ export class HellArenaScene extends Phaser.Scene {
 
   private triggerTxAnchor(_aimX: number, _aimY: number): void {
     if (!this.txAnchor) {
+      const glow = this.add
+        .image(this.heroX, this.heroY - 8, 'fx-glow')
+        .setDepth(11)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(0xa78bfa)
+        .setScale(1.15)
+        .setAlpha(0.45)
       const sprite = this.add
-        .circle(this.heroX, this.heroY - 8, 20, 0xa78bfa, 0.35)
-        .setStrokeStyle(3, 0xc4b5fd, 0.9)
-        .setDepth(12)
-      this.txAnchor = { x: this.heroX, y: this.heroY, life: 8.0, sprite }
+        .image(this.heroX, this.heroY - 22, 'prop-tx-anchor')
+        .setDepth(21)
+        .setScale(0.42)
+        .setAlpha(0.96)
+      this.txAnchor = { x: this.heroX, y: this.heroY, life: 8.0, sprite, glow }
       this.spawnRing(this.heroX, this.heroY - 12, 0xa78bfa, 72)
       this.host.spawnFloatingText(this.heroX, this.heroY - 68, '앵커 설치!', '#c4b5fd', 650)
       this.soulCd = 0.7
@@ -981,6 +1000,7 @@ export class HellArenaScene extends Phaser.Scene {
     const startX = this.heroX
     const startY = this.heroY
     this.txAnchor.sprite.destroy()
+    this.txAnchor.glow.destroy()
     this.txAnchor = null
 
     const lv = this.act2Tracker.coreLevel
@@ -1517,6 +1537,7 @@ export class HellArenaScene extends Phaser.Scene {
     this.activeParryGfx?.clear()
     if (this.txAnchor) {
       this.txAnchor.sprite.destroy()
+      this.txAnchor.glow.destroy()
       this.txAnchor = null
     }
     for (const f of this.floors) f.clear()
@@ -1645,6 +1666,16 @@ export class HellArenaScene extends Phaser.Scene {
     }
     const theme = this.activeFloor.theme
     const layout = ALL_FLOOR_ROOMS[roomNum - 1] ?? ALL_FLOOR_ROOMS[0]
+    const isBossTrack = layout.initialSpawns.some((s) => isBossKind(s.kind))
+    if (floorNum >= 7) {
+      setBgmTrack(isBossTrack ? 'boss_act2' : 'act2_abyss')
+    } else if (isBossTrack) {
+      setBgmTrack('boss_yeomra')
+    } else if (floorNum <= 2) {
+      setBgmTrack('act1_early')
+    } else {
+      setBgmTrack('act1_mid')
+    }
     const arenaTex = getArenaTextureKeyForRoom(roomNum)
     this.pendingArenaTex = arenaTex
     this.ensureArenaTexture(arenaTex, true)
@@ -2069,7 +2100,7 @@ export class HellArenaScene extends Phaser.Scene {
         parry.bossRingImg.destroy()
         this.activeParry = null
         if (res === 'perfect') {
-          playSound('clear')
+          playSound('parry')
           playSound('gong')
           this.clearEnemyProjectiles()
           this.iFrameTimer = Math.max(this.iFrameTimer, 0.75)
@@ -2079,7 +2110,7 @@ export class HellArenaScene extends Phaser.Scene {
           this.spawnRing(parry.boss.x, parry.boss.y - 54, 0xfde047, 220)
           parry.onSuccess()
         } else {
-          playSound('hit')
+          playSound('error')
           this.cameras.main.shake(180, 0.01)
           parry.onFail()
         }
@@ -2088,7 +2119,7 @@ export class HellArenaScene extends Phaser.Scene {
         parry.ringImg.destroy()
         parry.bossRingImg.destroy()
         this.activeParry = null
-        playSound('hit')
+        playSound('error')
         this.cameras.main.shake(220, 0.012)
         parry.onFail()
         this.emitHud()
@@ -2170,7 +2201,7 @@ export class HellArenaScene extends Phaser.Scene {
           this.hitstopTimer = Math.max(this.hitstopTimer, 0.09)
           this.cameras.main.shake(150, 0.008)
           this.spawnLightFlash(this.heroX, this.heroY - 48, 0xfde047, 1.8, 220)
-          playSound('clear')
+          playSound('parry')
           this.emitHud()
         } else if (this.activeParryWindowTimer <= 0) {
           this.activeParryGfx.clear()
@@ -2178,9 +2209,13 @@ export class HellArenaScene extends Phaser.Scene {
       }
       if (this.txAnchor) {
         this.txAnchor.life -= dt
-        this.txAnchor.sprite.setScale(0.9 + Math.sin(nowSec * 8) * 0.12)
+        const pulse = 0.92 + Math.sin(nowSec * 7) * 0.08
+        const bob = Math.sin(nowSec * 4.5) * 4
+        this.txAnchor.sprite.setPosition(this.txAnchor.x, this.txAnchor.y - 22 + bob).setScale(0.42 * pulse)
+        this.txAnchor.glow.setScale(1.15 * pulse).setAlpha(0.36 + Math.sin(nowSec * 7) * 0.12)
         if (this.txAnchor.life <= 0) {
           this.txAnchor.sprite.destroy()
+          this.txAnchor.glow.destroy()
           this.txAnchor = null
         }
       }
@@ -3447,6 +3482,7 @@ export class HellArenaScene extends Phaser.Scene {
       if (e.sprite.active) this.restoreEnemyTint(e)
     })
     if (isCrit) {
+      playSound('crit')
       this.hitstopTimer = 0.032
       this.cameras.main.shake(65, 0.003)
     }
@@ -3558,7 +3594,7 @@ export class HellArenaScene extends Phaser.Scene {
         this.heroHp = Math.min(this.heroMaxHp, this.heroHp + ho.heal)
         this.spawnRing(ho.x, ho.y - 14, 0x4ade80, 68)
         this.host.spawnFloatingText(ho.x, ho.y - 46, `회복 +${ho.heal}`, '#4ade80', 750)
-        playSound('clear')
+        playSound('heal')
         ho.sprite.destroy()
         ho.glow.destroy()
         this.healOrbs.splice(i, 1)

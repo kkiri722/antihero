@@ -19,6 +19,7 @@ import {
   isBgmEnabled,
   isMuted,
   setBgmSuspended,
+  setBgmTrack,
   subscribeBgm,
   subscribeMute,
   toggleBgm,
@@ -140,6 +141,11 @@ function App() {
 
   useEffect(() => {
     setBgmSuspended(screen === 'cutscene' || screen === 'act2cutscene')
+    if (screen === 'title' || screen === 'briefing') {
+      setBgmTrack('lobby')
+    } else if (screen === 'verdict') {
+      setBgmTrack('result')
+    }
     if (screen === 'briefing' || screen === 'cutscene') {
       void import('./game/HellArenaScene')
     }

@@ -90,19 +90,38 @@ export class ProjectileSystem {
   spawnPlayerProj(x: number, y: number, vx: number, vy: number, opts: PlayerProjOptions): ProjEntity {
     const h = this.host
     const effScale = opts.scale * PROJ_ENTITY_SCALE
+    let tex = 'proj-talisman'
+    let texScale = effScale
+    let useTint = true
+    if (opts.isFirewallWave) {
+      tex = 'proj-sys-wave'
+      texScale = effScale * 1.15
+      useTint = false
+    } else if (opts.subAxis === 'frontend') {
+      tex = 'proj-fe-blade'
+      texScale = effScale * 1.12
+      useTint = false
+    } else if (opts.subAxis === 'data') {
+      tex = 'proj-data-rune'
+      texScale = effScale * 1.04
+      useTint = false
+    }
     const sprite = h.scene.add
-      .image(x, y, 'proj-talisman')
-      .setScale(effScale)
+      .image(x, y, tex)
+      .setScale(texScale)
       .setDepth(30)
       .setRotation(Math.atan2(vy, vx))
-    if (opts.tint) sprite.setTint(opts.tint)
+    if (opts.isFirewallWave) {
+      sprite.setBlendMode(Phaser.BlendModes.ADD)
+    }
+    if (useTint && opts.tint) sprite.setTint(opts.tint)
     const glow = h.scene.add
       .image(x, y, 'fx-glow')
       .setDepth(29)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setTint(opts.tint ?? 0xffd166)
-      .setScale(effScale * (opts.isFirewallWave ? 1.25 : 0.9))
-      .setAlpha(opts.isFirewallWave ? 0.45 : 0.32)
+      .setScale(effScale * (opts.isFirewallWave ? 1.25 : 0.85))
+      .setAlpha(opts.isFirewallWave ? 0.36 : 0.24)
     const proj: ProjEntity = {
       sprite,
       glow,
@@ -147,8 +166,8 @@ export class ProjectileSystem {
     const h = this.host
     const effScale = scale * PROJ_ENTITY_SCALE
     const sprite = h.scene.add
-      .image(x, y, 'fx-enemy-orb')
-      .setScale(effScale)
+      .image(x, y, 'proj-enemy-ember')
+      .setScale(effScale * 0.3)
       .setDepth(h.activeFloor.floor === 5 ? 43 : 31)
     const proj: ProjEntity = {
       sprite,
@@ -165,6 +184,7 @@ export class ProjectileSystem {
       heavy: false,
       subAxis: 'system',
       fromEnemy: true,
+      spinRate: 4.2,
       mirrorBouncesLeft,
     }
     this.list.push(proj)
