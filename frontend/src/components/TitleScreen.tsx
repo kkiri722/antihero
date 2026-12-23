@@ -26,6 +26,7 @@ interface TitleScreenProps {
   onSummon: (githubUrl: string) => void
   onStyleStart: (axis: SoulAxis) => void
   onWatchIntro: () => void
+  onWatchAct2Cutscene: () => void
   startRoom: number
   onChangeStartRoom: (roomNum: number) => void
   showDevTools: boolean
@@ -77,6 +78,7 @@ export function TitleScreen({
   onSummon,
   onStyleStart,
   onWatchIntro,
+  onWatchAct2Cutscene,
   startRoom,
   onChangeStartRoom,
   showDevTools,
@@ -571,9 +573,18 @@ export function TitleScreen({
             {showDevTools && (
               <div className="w-full max-w-[600px] bg-[#090b11]/78 backdrop-blur-md border border-white/12 rounded-xs px-3.5 py-2.5 flex flex-col gap-2 shadow-[0_12px_28px_rgba(0,0,0,0.48)]">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="font-mono text-[10px] font-bold text-primary tracking-wider">
-                    [DEV] 테스트 시작 위치
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] font-bold text-primary tracking-wider">
+                      [DEV] 테스트 시작 위치
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onWatchAct2Cutscene}
+                      className="px-2 py-0.5 rounded-xs border border-[#38bdf8]/50 bg-[#38bdf8]/12 font-mono text-[10px] font-bold text-[#7dd3fc] hover:bg-[#38bdf8]/22 transition-colors cursor-pointer"
+                    >
+                      2막 컷신 보기
+                    </button>
+                  </div>
                   <div className="flex items-center gap-1 flex-wrap">
                     {floorEntries.map((entry) => {
                       const activeFloor = getFloorNumberForRoom(startRoom) === entry.floor

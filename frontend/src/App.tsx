@@ -644,7 +644,7 @@ function App() {
     return (
       <Act2TransitionCutscene
         onComplete={() => {
-          setScreen('verdict')
+          setScreen(verdict ? 'verdict' : 'title')
         }}
       />
     )
@@ -712,6 +712,10 @@ function App() {
         onWatchIntro={() => {
           setCutsceneNextScreen('title')
           setScreen('cutscene')
+        }}
+        onWatchAct2Cutscene={() => {
+          setVerdict(null)
+          setScreen('act2cutscene')
         }}
         startRoom={startRoom}
         onChangeStartRoom={setStartRoom}
