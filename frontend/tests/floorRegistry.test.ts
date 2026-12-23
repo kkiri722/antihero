@@ -13,31 +13,37 @@ import {
   type AnyEnemyKind,
 } from '../src/game/enemyRegistry.ts'
 
-test('ENEMY_SPAWN_SPECS defines all 31 enemy kinds with valid stats and ENEMY_ROLES parity', () => {
+test('ENEMY_SPAWN_SPECS defines all 37 enemy kinds with valid stats and ENEMY_ROLES parity', () => {
   const expectedKinds: AnyEnemyKind[] = [
     'todo',
     'bat',
+    'midboss-f1',
     'boss',
     'chain',
     'wisp',
     'stake',
+    'midboss-f2',
     'boss-f2',
     'scarecrow',
     'tentacle',
+    'midboss-f3',
     'boss-f3',
     'jiangshi',
     'butterfly',
     'parrot',
     'doppelganger',
+    'midboss-f4',
     'boss-f4',
     'shadow',
     'jailer',
     'echo',
     'cage',
+    'midboss-f5',
     'boss-f5',
     'cheonnyeo',
     'geumgang',
     'brazierCore',
+    'midboss-f6',
     'boss-f6',
     'slime',
     'slimeMini',
@@ -59,13 +65,13 @@ test('ENEMY_SPAWN_SPECS defines all 31 enemy kinds with valid stats and ENEMY_RO
     assert.ok(spec.floor >= 1 && spec.floor <= 8, `${kind} floor out of range`)
   }
 
-  // Boss HP ladder matches balance pass + oversized King Yeomra finale
-  assert.equal(ENEMY_SPAWN_SPECS.boss.maxHp, 3200)
-  assert.equal(ENEMY_SPAWN_SPECS['boss-f2'].maxHp, 5400)
-  assert.equal(ENEMY_SPAWN_SPECS['boss-f3'].maxHp, 7200)
-  assert.equal(ENEMY_SPAWN_SPECS['boss-f4'].maxHp, 9000)
-  assert.equal(ENEMY_SPAWN_SPECS['boss-f5'].maxHp, 11200)
-  assert.equal(ENEMY_SPAWN_SPECS['boss-f6'].maxHp, 16500)
+  // Boss HP ladder matches balance pass + grand boss presence
+  assert.equal(ENEMY_SPAWN_SPECS.boss.maxHp, 4200)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f2'].maxHp, 7200)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f3'].maxHp, 9600)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f4'].maxHp, 12200)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f5'].maxHp, 17500)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f6'].maxHp, 27000)
   assert.ok(ENEMY_SPAWN_SPECS['boss-f6'].scale > ENEMY_SPAWN_SPECS['boss-f5'].scale)
   assert.ok(ENEMY_SPAWN_SPECS['boss-f6'].radius > ENEMY_SPAWN_SPECS['boss-f5'].radius)
 
@@ -87,27 +93,27 @@ test('ENEMY_SPAWN_SPECS defines all 31 enemy kinds with valid stats and ENEMY_RO
   assert.equal(isBossKind('todo'), false)
 })
 
-test('Floor helpers map 21 rooms cleanly and all room spawns reference valid specs', () => {
-  assert.equal(TOTAL_ROOMS, 21)
-  assert.equal(ALL_FLOOR_ROOMS.length, 21)
+test('Floor helpers map 27 rooms cleanly and all room spawns reference valid specs', () => {
+  assert.equal(TOTAL_ROOMS, 27)
+  assert.equal(ALL_FLOOR_ROOMS.length, 27)
   assert.equal(isBossKind('boss-f7'), true)
   assert.equal(isBossKind('boss-f8'), true)
 
   assert.deepEqual(
-    Array.from({ length: 21 }, (_, i) => getFloorNumberForRoom(i + 1)),
-    [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 7, 7, 8, 8]
+    Array.from({ length: 27 }, (_, i) => getFloorNumberForRoom(i + 1)),
+    [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 8, 8]
   )
   assert.deepEqual(
-    Array.from({ length: 21 }, (_, i) => getRoomIndexInFloor(i + 1)),
-    [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 0, 1, 0, 1]
+    Array.from({ length: 27 }, (_, i) => getRoomIndexInFloor(i + 1)),
+    [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 0, 1, 0, 1]
   )
   assert.deepEqual(
-    Array.from({ length: 21 }, (_, i) => i + 1).filter((r) => isBossRoomNumber(r)),
-    [3, 6, 9, 12, 15, 17, 19, 21]
+    Array.from({ length: 27 }, (_, i) => i + 1).filter((r) => isBossRoomNumber(r)),
+    [4, 8, 12, 16, 20, 23, 25, 27]
   )
   assert.deepEqual(
-    Array.from({ length: 21 }, (_, i) => i + 1).filter((r) => isFloorEntryRoom(r)),
-    [1, 4, 7, 10, 13, 16, 18, 20]
+    Array.from({ length: 27 }, (_, i) => i + 1).filter((r) => isFloorEntryRoom(r)),
+    [1, 5, 9, 13, 17, 21, 24, 26]
   )
 
   for (const room of ALL_FLOOR_ROOMS) {

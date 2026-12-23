@@ -1,11 +1,11 @@
 import { ARENA, type SlowZoneSpec, type WaveSpawnSpec } from './floor1Layout.ts'
 
-export type Floor6EnemyKind = 'cheonnyeo' | 'geumgang' | 'boss-f6'
+export type Floor6EnemyKind = 'cheonnyeo' | 'geumgang' | 'midboss-f6' | 'boss-f6'
 
 export interface Floor6WaveSpec {
   readonly triggerEnemies: number
   readonly triggerTime: number
-  readonly spawns: readonly (Omit<WaveSpawnSpec, 'kind'> & { readonly kind: Exclude<Floor6EnemyKind, 'boss-f6'> | 'todo' | 'bat' })[]
+  readonly spawns: readonly (Omit<WaveSpawnSpec, 'kind'> & { readonly kind: Exclude<Floor6EnemyKind, 'boss-f6' | 'midboss-f6'> | 'todo' | 'bat' })[]
 }
 
 export interface Floor6RoomSpec {
@@ -23,7 +23,7 @@ export interface Floor6RoomSpec {
   }[]
   readonly waves: readonly Floor6WaveSpec[]
   readonly bossPhase2Summons?: readonly {
-    readonly kind: Exclude<Floor6EnemyKind, 'boss-f6'>
+    readonly kind: Exclude<Floor6EnemyKind, 'boss-f6' | 'midboss-f6'>
     readonly x: number
     readonly y: number
     readonly elite: boolean
@@ -49,8 +49,8 @@ export const FLOOR6_PILLARS = [
 
 export const FLOOR6_ROOMS: readonly Floor6RoomSpec[] = [
   {
-    id: 16,
-    label: '6층 가짜 극락 · 1/2 극락 회랑',
+    id: 21,
+    label: '6층 가짜 극락 · 1/3 극락 회랑',
     arenaTex: 'arena-f6',
     pillars: FLOOR6_PILLARS,
     braziers: FLOOR6_BRAZIERS,
@@ -93,8 +93,20 @@ export const FLOOR6_ROOMS: readonly Floor6RoomSpec[] = [
     ],
   },
   {
-    id: 17,
-    label: '6층 염라전 · 2/2 염라대왕',
+    id: 22,
+    label: '6층 붉은 문턱 · 2/3 붉은 연꽃 사자 (중간보스)',
+    arenaTex: 'arena-f6',
+    pillars: FLOOR6_PILLARS,
+    braziers: FLOOR6_BRAZIERS,
+    slowZones: [],
+    initialSpawns: [
+      { kind: 'midboss-f6', x: 1024, y: 500, elite: true },
+    ],
+    waves: [],
+  },
+  {
+    id: 23,
+    label: '6층 염라전 · 3/3 염라대왕',
     arenaTex: 'arena-f6',
     pillars: FLOOR6_PILLARS,
     braziers: FLOOR6_BRAZIERS,

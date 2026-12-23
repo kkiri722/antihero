@@ -17,11 +17,12 @@ import {
   isPointIlluminated,
 } from '../src/game/floor5Layout.ts'
 
-test('Floor 5 defines corridor, panopticon, and diamond rooms with safe spawns', () => {
-  assert.equal(FLOOR5_ROOMS.length, 3)
+test('Floor 5 defines corridor, panopticon, stealth, and diamond rooms with safe spawns', () => {
+  assert.equal(FLOOR5_ROOMS.length, 4)
   assert.equal(FLOOR5_ROOMS[0].shape, 'corridor')
   assert.equal(FLOOR5_ROOMS[1].shape, 'panopticon')
-  assert.equal(FLOOR5_ROOMS[2].shape, 'diamond')
+  assert.equal(FLOOR5_ROOMS[2].shape, 'stealth')
+  assert.equal(FLOOR5_ROOMS[3].shape, 'diamond')
 
   // Room 13 is a learning room without Jailer
   assert.equal(

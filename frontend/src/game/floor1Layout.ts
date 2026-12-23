@@ -25,7 +25,7 @@ export interface WaveSpawnSpec {
 }
 
 export interface InitialSpawnSpec {
-  readonly kind: 'todo' | 'bat' | 'boss'
+  readonly kind: 'todo' | 'bat' | 'midboss-f1' | 'boss'
   readonly x: number
   readonly y: number
   readonly elite: boolean
@@ -50,7 +50,7 @@ export interface RoomLayoutSpec {
 export const FLOOR1_ROOMS: readonly RoomLayoutSpec[] = [
   {
     room: 1,
-    label: '1층 나태지옥 · 1/3 입구',
+    label: '1층 나태지옥 · 1/4 입구',
     // 대각 엄폐 앵커 2개: 시작 화면의 허전함을 줄이고 중앙 십자 동선은 비운 채 양측 박쥐/TODO 압박을 끊는다.
     pillars: [
       { x: 740, y: 790 },
@@ -106,7 +106,7 @@ export const FLOOR1_ROOMS: readonly RoomLayoutSpec[] = [
   },
   {
     room: 2,
-    label: '1층 나태지옥 · 2/3 시계 회랑',
+    label: '1층 나태지옥 · 2/4 시계 회랑',
     // 지그재그(엇갈린) 기둥 4개: 보스방의 대칭 사각 배치와 차별화하고 중앙 둔화 늪 2개와 스폰 지점을 모두 피한다.
     pillars: [
       { x: 590, y: 505 },
@@ -170,7 +170,22 @@ export const FLOOR1_ROOMS: readonly RoomLayoutSpec[] = [
   },
   {
     room: 3,
-    label: '1층 나태지옥 · 3/3 판관 보스',
+    label: '1층 나태지옥 · 3/4 스누즈 장승 (중간보스)',
+    pillars: [
+      { x: 600, y: 555 },
+      { x: 1448, y: 555 },
+    ],
+    slowZones: [{ x: 1024, y: 690, w: 300, h: 150 }],
+    initialSpawns: [
+      { kind: 'midboss-f1', x: BOSS_SPAWN.x, y: BOSS_SPAWN.y, elite: true },
+      { kind: 'bat', x: 520, y: 460, elite: false },
+      { kind: 'bat', x: 1528, y: 460, elite: false },
+    ],
+    waves: [],
+  },
+  {
+    room: 4,
+    label: '1층 나태지옥 · 4/4 판관 보스',
     // 외곽 대칭 기둥 4개: 중앙 보스 탄막/낙인 회피 공간을 넓게 확보하면서 외곽 투사체 엄폐물을 제공한다.
     pillars: [
       { x: 500, y: 560 },

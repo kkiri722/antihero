@@ -1,6 +1,6 @@
 import { BOSS_SPAWN, type SlowZoneSpec, type WaveSpawnSpec } from './floor1Layout.ts'
 
-export type Floor3EnemyKind = 'todo' | 'bat' | 'wisp' | 'scarecrow' | 'tentacle' | 'boss-f3'
+export type Floor3EnemyKind = 'todo' | 'bat' | 'wisp' | 'scarecrow' | 'tentacle' | 'midboss-f3' | 'boss-f3'
 
 export interface Floor3PillarSpec {
   readonly x: number
@@ -43,9 +43,9 @@ export interface Floor3RoomSpec {
 
 export const FLOOR3_ROOMS: readonly Floor3RoomSpec[] = [
   {
-    room: 7,
+    room: 9,
     floor: 3,
-    label: '3층 무명지옥 · 1/3 백지의 초입',
+    label: '3층 무명지옥 · 1/4 백지의 초입',
     // 지그재그 온전(2) + 부서진(1) 붓꽂이 석주로 엄폐 읽기와 백지 안개·먹물 웅덩이 기믹을 안전하게 소개한다.
     pillars: [
       { x: 650, y: 540, broken: false },
@@ -98,9 +98,9 @@ export const FLOOR3_ROOMS: readonly Floor3RoomSpec[] = [
     ],
   },
   {
-    room: 8,
+    room: 10,
     floor: 3,
-    label: '3층 무명지옥 · 2/3 먹물 회랑',
+    label: '3층 무명지옥 · 2/4 먹물 회랑',
     // 지그재그 온전(2) + 부서진(2) 배치로 어디서 탄막을 가릴 수 있는지 직관적으로 구분하게 만든다.
     pillars: [
       { x: 560, y: 520, broken: false },
@@ -156,9 +156,32 @@ export const FLOOR3_ROOMS: readonly Floor3RoomSpec[] = [
     ],
   },
   {
-    room: 9,
+    room: 11,
     floor: 3,
-    label: '3층 무명지옥 · 3/3 묵언판관 보스',
+    label: '3층 무명지옥 · 3/4 먹칠 판서 (중간보스)',
+    pillars: [
+      { x: 640, y: 580, broken: false },
+      { x: 1408, y: 580, broken: false },
+    ],
+    slowZones: [],
+    inkPools: [
+      { x: 760, y: 740, radius: 72 },
+      { x: 1288, y: 740, radius: 72 },
+    ],
+    fogClouds: [
+      { x: 470, y: 510, scale: 0.95 },
+      { x: 1578, y: 510, scale: 0.95 },
+    ],
+    initialSpawns: [
+      { kind: 'midboss-f3', x: BOSS_SPAWN.x, y: BOSS_SPAWN.y, elite: true },
+      { kind: 'tentacle', x: 760, y: 740, elite: false },
+    ],
+    waves: [],
+  },
+  {
+    room: 12,
+    floor: 3,
+    label: '3층 무명지옥 · 4/4 묵언판관 보스',
     // 외곽 온전(2) + 내측 부서진(2) 배치로 보스 먹물 파동/스탬프 회피 동선을 유도한다.
     pillars: [
       { x: 480, y: 560, broken: false },

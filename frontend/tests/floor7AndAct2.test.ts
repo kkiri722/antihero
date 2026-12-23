@@ -14,14 +14,14 @@ import {
   computeVortexPullVector,
 } from '../src/game/floor7Layout.ts'
 
-test('FLOOR7_ROOMS defines 2 Act 2 Trash Bin Hell rooms with boss HP 4800', () => {
+test('FLOOR7_ROOMS defines 2 Act 2 Trash Bin Hell rooms with boss HP 8500', () => {
   assert.equal(FLOOR7_ROOMS.length, 2)
-  assert.equal(FLOOR7_ROOMS[0].id, 18)
-  assert.equal(FLOOR7_ROOMS[1].id, 19)
+  assert.equal(FLOOR7_ROOMS[0].id, 24)
+  assert.equal(FLOOR7_ROOMS[1].id, 25)
   assert.equal(FLOOR7_ROOMS[0].arenaTex, 'arena-f7-r1')
   assert.equal(FLOOR7_ROOMS[1].arenaTex, 'arena-f7-r2')
   assert.ok(FLOOR7_ROOMS[1].initialSpawns.some((s) => s.kind === 'boss-f7'))
-  assert.equal(ENEMY_SPAWN_SPECS['boss-f7'].maxHp, 4800)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f7'].maxHp, 8500)
 })
 
 test('clampToFloor7Bounds constrains rectangular chute and circular drain basin', () => {

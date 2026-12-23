@@ -139,13 +139,21 @@ export class Floor7Controller implements FloorController {
     this.vortexWarnRingImg?.setAlpha(0)
 
     if (this.roomIndex === 0) {
-      // Room 18: gentle safe introductory central suction
-      this.vortexSprite?.setRotation(nowSec * 0.85).setAlpha(0.32 + Math.sin(nowSec * 2.4) * 0.05)
+      // Room 18: noticeable central chute suction + drain hazard inside the hole
+      this.vortexSprite?.setRotation(nowSec * 1.45).setAlpha(0.46 + Math.sin(nowSec * 3.0) * 0.08)
       if (host.dashTimer <= 0) {
-        const pull = computeVortexPullVector(host.heroX, host.heroY, center.x, center.y, 52, 340)
+        const pull = computeVortexPullVector(host.heroX, host.heroY, center.x, center.y, 118, 460)
         if (pull.vx !== 0 || pull.vy !== 0) {
           host.setHeroPos(host.heroX + pull.vx * dt, host.heroY + pull.vy * dt)
           host.clampHero()
+        }
+        if (pull.dist <= 95) {
+          this.drainTickTimer -= dt
+          if (this.drainTickTimer <= 0) {
+            this.drainTickTimer = 0.65
+            host.damageHero(8)
+            host.spawnFloatingText(host.heroX, host.heroY - 56, '배수구 흡입!', '#38bdf8', 500)
+          }
         }
       }
       return
@@ -185,28 +193,28 @@ export class Floor7Controller implements FloorController {
         .setAlpha(pulse * 0.9)
       if (this.vortexTimer <= 0) {
         this.vortexPhase = 'active'
-        this.vortexTimer = 3.0
-        this.drainTickTimer = 0.2
-        host.shakeCamera(120, 0.004)
+        this.vortexTimer = boss?.isRage ? 4.2 : 3.8
+        this.drainTickTimer = 0.15
+        host.shakeCamera(160, 0.007)
         playSound('gong')
       }
       return
     }
 
-    // Active vortex suction (3.0s)
+    // Active vortex suction (demands active movement or SPACE dash!)
     const isRage = Boolean(boss?.isRage)
-    this.vortexSprite?.setRotation(nowSec * (isRage ? 3.4 : 2.5)).setAlpha(0.76)
-    const activeScale = (FLOOR7_DRAIN_RADIUS * 2.05) / 256
+    this.vortexSprite?.setRotation(nowSec * (isRage ? 4.2 : 3.2)).setAlpha(0.84)
+    const activeScale = (FLOOR7_DRAIN_RADIUS * 2.15) / 256
     this.vortexRingImg
       ?.setPosition(center.x, center.y)
-      .setTint(isRage ? 0xff4b2b : 0x38bdf8)
+      .setTint(isRage ? 0xff2a2a : 0x38bdf8)
       .setScale(activeScale, activeScale * 0.72)
-      .setRotation(nowSec * (isRage ? 2.4 : 1.7))
-      .setAlpha(0.55 + Math.sin(nowSec * 14) * 0.16)
+      .setRotation(nowSec * (isRage ? 2.8 : 2.1))
+      .setAlpha(0.62 + Math.sin(nowSec * 16) * 0.18)
 
-    const strength = isRage ? 205 : 155
+    const strength = isRage ? 290 : 235
     if (host.dashTimer <= 0) {
-      const pull = computeVortexPullVector(host.heroX, host.heroY, center.x, center.y, strength, 620)
+      const pull = computeVortexPullVector(host.heroX, host.heroY, center.x, center.y, strength, 760)
       if (pull.vx !== 0 || pull.vy !== 0) {
         host.setHeroPos(host.heroX + pull.vx * dt, host.heroY + pull.vy * dt)
         host.clampHero()
@@ -214,15 +222,17 @@ export class Floor7Controller implements FloorController {
       if (pull.dist <= FLOOR7_DRAIN_RADIUS) {
         this.drainTickTimer -= dt
         if (this.drainTickTimer <= 0) {
-          this.drainTickTimer = 0.55
-          host.damageHero(isRage ? 13 : 10)
+          this.drainTickTimer = 0.45
+          host.damageHero(isRage ? 21 : 16)
+          host.shakeCamera(110, 0.006)
+          host.spawnFloatingText(host.heroX, host.heroY - 58, '배수구 흡입!', '#ff6b6b', 500)
         }
       }
     }
 
     if (this.vortexTimer <= 0) {
       this.vortexPhase = 'idle'
-      this.vortexTimer = isRage ? 8.5 : 10.0
+      this.vortexTimer = isRage ? 5.6 : 7.2
     }
   }
 
@@ -245,9 +255,9 @@ export class Floor7Controller implements FloorController {
     this.bossSlamOrigin = { x: boss.x, y: boss.y - 16 }
     const prog = 1 - Math.max(0, this.bossSlamTimer / this.bossSlamMax)
 
-    // Gently pull player toward boss during windup
+    // Strong pull toward boss during compression slam windup (dash out!)
     if (host.dashTimer <= 0) {
-      const pull = computeVortexPullVector(host.heroX, host.heroY, boss.x, boss.y, 115, 420)
+      const pull = computeVortexPullVector(host.heroX, host.heroY, boss.x, boss.y, 185, 520)
       if (pull.vx !== 0 || pull.vy !== 0) {
         host.setHeroPos(host.heroX + pull.vx * dt, host.heroY + pull.vy * dt)
         host.clampHero()
@@ -385,7 +395,12 @@ export class Floor7Controller implements FloorController {
 
     // Boss: 가비지 집행관 (boss-f7)
     if (e.kind === 'boss-f7') {
-      if ((e.groggyTimer ?? 0) > 0) return
+      if ((e.groggyTimer ?? 0) > 0) {
+        e.groggyTimer = Math.max(0, (e.groggyTimer ?? 0) - dt)
+        e.sprite.setTint(0xffe066)
+        if (e.groggyTimer <= 0) host.restoreEnemyTint(e)
+        return
+      }
 
       const hpRatio = e.hp / e.maxHp
       if (!this.sealStage65Triggered && hpRatio <= 0.65) {

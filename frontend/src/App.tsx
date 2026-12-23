@@ -355,7 +355,7 @@ function App() {
       setVerdict(res)
       setShowDeathVerdict(false)
       retryRoomRef.current = null
-      if (res.cleared && (res.act ?? 1) === 1 && res.totalRooms >= 17 && res.reachedRoom >= res.totalRooms) {
+      if (res.cleared && (res.act ?? 1) === 1 && res.totalRooms >= 23 && res.reachedRoom >= res.totalRooms) {
         try {
           window.localStorage.setItem(ACT2_UNLOCKED_KEY, 'true')
         } catch {

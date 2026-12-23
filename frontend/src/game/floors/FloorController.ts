@@ -54,6 +54,7 @@ export interface FloorController {
   onEnemyDeath?(e: EnemyEntity, host: ArenaHost): void
   suppressContactDamage?(e: EnemyEntity): boolean
   onCounterKey?(host: ArenaHost): boolean
+  canClearRoom?(host: ArenaHost): boolean
   getBossMeta?(boss: EnemyEntity, host: ArenaHost): BossHudMeta | null
   clear(): void
   destroy(): void

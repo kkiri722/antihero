@@ -70,7 +70,7 @@ function distPointToSegment(px: number, py: number, x1: number, y1: number, x2: 
 
 export class Floor6Controller implements FloorController {
   readonly floor = 6
-  readonly ownedEnemyKinds = ['cheonnyeo', 'geumgang', 'brazierCore', 'boss-f6'] as const
+  readonly ownedEnemyKinds = ['cheonnyeo', 'geumgang', 'brazierCore', 'midboss-f6', 'boss-f6'] as const
   readonly theme = {
     fogFill: 0x16070a,
     fogAlpha: 0.42,
@@ -84,12 +84,18 @@ export class Floor6Controller implements FloorController {
   private beamHub?: Phaser.GameObjects.Image
   private strokeGfx?: Phaser.GameObjects.Graphics
   private tetherGfx?: Phaser.GameObjects.Graphics
+  private atmosphereGfx?: Phaser.GameObjects.Graphics
   private rageAura?: Phaser.GameObjects.Image
   private slamRings = new Map<number, Phaser.GameObjects.Image>()
   private phase1WipeTriggered = false
   private qteTriggered = false
   private counterCooldown = 6.5
   private formatSealParryTriggered = false
+  private paradiseShattered = false
+  private room16CoreTriggered = false
+  private room16CoreId: number | null = null
+  private room16CoreTimer = 0
+  private room16Elapsed = 0
   private mobEraserTimers = new Map<number, number>()
   private beamState: PurificationBeamState = {
     phase: 'idle',
@@ -103,7 +109,7 @@ export class Floor6Controller implements FloorController {
   private formatSeal: FormatSealState = {
     active: false,
     timer: 0,
-    maxTimer: 4.8,
+    maxTimer: 5.8,
     brazierIndex: 0,
     brazierEnemyId: null,
     decal: null,
@@ -113,8 +119,18 @@ export class Floor6Controller implements FloorController {
   private roomIndex = 0
   private healTimers = new Map<number, number>()
   private auraPulse = 0
+  private midDashPhase: 'idle' | 'telegraph' | 'dash' | 'wait2' = 'idle'
+  private midDashTimer = 0
+  private midDashDirX = 0
+  private midDashDirY = 1
+  private midDashHit = false
+  private midDashSlashCd = 0
+  private midDashGfx?: Phaser.GameObjects.Graphics
 
   preload(scene: Phaser.Scene): void {
+    scene.load.image('midboss-f6', '/game/sprites/midboss-f6.webp')
+    scene.load.image('proj-lotus-chakram-f6', '/game/fx/proj-lotus-chakram-f6.webp')
+    scene.load.image('fx-slash-arc-f6', '/game/fx/fx-slash-arc-f6.webp')
     scene.load.image('boss-f6', '/game/sprites/boss-f6.webp')
     scene.load.image('boss-f6-rage', '/game/sprites/boss-f6-rage.webp')
     scene.load.image('mob-cheonnyeo-f6', '/game/sprites/mob-cheonnyeo-f6.webp')
@@ -160,10 +176,19 @@ export class Floor6Controller implements FloorController {
       .setAlpha(0)
     this.strokeGfx = host.scene.add.graphics().setDepth(15)
     this.tetherGfx = host.scene.add.graphics().setDepth(17)
+    this.atmosphereGfx = host.scene.add.graphics().setDepth(4)
+    this.midDashGfx = host.scene.add.graphics().setDepth(16)
+    this.midDashPhase = 'idle'
+    this.midDashTimer = 0
     this.phase1WipeTriggered = false
     this.qteTriggered = false
     this.counterCooldown = 6.5
     this.formatSealParryTriggered = false
+    this.paradiseShattered = false
+    this.room16CoreTriggered = false
+    this.room16CoreId = null
+    this.room16CoreTimer = 0
+    this.room16Elapsed = 0
 
     this.beamState = {
       phase: 'idle',
@@ -174,6 +199,15 @@ export class Floor6Controller implements FloorController {
       hitCooldown: 0,
     }
     this.formatSealCooldown = 6.0
+    if (roomIndexInFloor === 0) {
+      host.setBossBanner('6-1 · 가짜 극락 회랑', 2.2)
+    } else if (roomIndexInFloor === 1) {
+      host.setBossBanner('수문장 · 붉은 연꽃 사자 — 쌍창 결투!', 2.4)
+      playSound('gong')
+    } else {
+      host.setBossBanner('염라전 · 1막 최종 결전', 2.4)
+      playSound('gong')
+    }
   }
 
   update(dt: number, nowSec: number, host: ArenaHost): void {
@@ -211,6 +245,99 @@ export class Floor6Controller implements FloorController {
     this.updatePurificationBeam(dt, host, boss)
     this.updateBrushStrokes(dt, host)
     this.updateFormatSeal(dt, nowSec, host, boss)
+    this.updateParadiseShatter(dt, nowSec, host, boss)
+  }
+
+  private updateParadiseShatter(dt: number, nowSec: number, host: ArenaHost, boss?: EnemyEntity): void {
+    const ag = this.atmosphereGfx
+    if (ag) {
+      ag.clear()
+      const showHellWash = (this.roomIndex === 0 && this.paradiseShattered) || Boolean(boss?.isRage)
+      if (showHellWash) {
+        const pulse = 0.08 + Math.sin(nowSec * (boss?.isRage ? 4.2 : 2.8)) * 0.04
+        ag.fillStyle(0x991b1b, pulse)
+        ag.fillRect(0, 0, 2048, 1152)
+        // Fiery border glow along arena perimeter during Paradise Shatter / King Yeomra Rage
+        ag.lineStyle(18, 0xff2a2a, boss?.isRage ? 0.22 + Math.sin(nowSec * 5) * 0.08 : 0.14)
+        ag.strokeRect(320, 260, 1408, 720)
+      }
+    }
+
+    if (this.roomIndex !== 0) return
+    this.room16Elapsed += dt
+
+    // Mid-room reveal: Fake Paradise cracks open into crimson hell + mini brazierCore tutorial!
+    if (!this.paradiseShattered && this.room16Elapsed >= 6.5) {
+      this.paradiseShattered = true
+      host.triggerHitstop(0.08)
+      host.shakeCamera(260, 0.013)
+      host.spawnLightFlash(FLOOR6_CENTER.x, FLOOR6_CENTER.y, 0xff2a2a, 4.4, 420)
+      host.spawnRing(FLOOR6_CENTER.x, FLOOR6_CENTER.y, 0xff2a2a, 420)
+      host.setBossBanner('🔥 가짜 극락 붕괴! 정화 광선 가속!', 2.6)
+      playSound('gong')
+      // Upgrade rotating beam to 3 arms and accelerate
+      this.beamState.arms = 3
+      this.beamState.speedRad = 0.68
+      for (const b of this.braziers) {
+        b.heatTimer = Math.max(b.heatTimer, 1.4)
+      }
+      // Spawn one overheating corner brazierCore to preview the 6-2 rm -rf seal break!
+      if (!this.room16CoreTriggered && this.braziers.length > 0) {
+        this.room16CoreTriggered = true
+        const bIdx = Math.floor(Math.random() * this.braziers.length)
+        const targetB = this.braziers[bIdx]
+        targetB.hiddenForCore = true
+        targetB.sprite.setVisible(false)
+        targetB.glow.setVisible(false)
+        const beforeIds = new Set(host.enemies.map((o) => o.id))
+        host.spawnEnemy('brazierCore', targetB.x, targetB.y, false)
+        const spawned = host.enemies.find((o) => !beforeIds.has(o.id) && o.kind === 'brazierCore')
+        if (spawned) {
+          spawned.linkedBrazierIndex = bIdx
+          this.room16CoreId = spawned.id
+          this.room16CoreTimer = 8.0
+        }
+        host.setNotice('과열 화로 파괴 → 탄막 소거 + HP 회복!', 2.6)
+      }
+    }
+
+    // Tether Room 16 preview brazierCore to central golden hub
+    if (this.room16CoreId !== null) {
+      const core = host.enemies.find((e) => e.id === this.room16CoreId && e.hp > 0)
+      if (!core) {
+        this.room16CoreId = null
+        return
+      }
+      this.room16CoreTimer -= dt
+      if (this.tetherGfx) {
+        const pulse = 0.5 + Math.sin(nowSec * 16) * 0.3
+        this.tetherGfx.lineStyle(10, 0xff2a2a, pulse * 0.28)
+        this.tetherGfx.lineBetween(FLOOR6_CENTER.x, FLOOR6_CENTER.y - 10, core.x, core.y - 46)
+        this.tetherGfx.lineStyle(3, 0xfde047, pulse * 0.85)
+        this.tetherGfx.lineBetween(FLOOR6_CENTER.x, FLOOR6_CENTER.y - 10, core.x, core.y - 46)
+      }
+      if (this.room16CoreTimer <= 0) {
+        const idx = core.linkedBrazierIndex ?? 0
+        if (this.braziers[idx]) {
+          this.braziers[idx].hiddenForCore = false
+          this.braziers[idx].sprite.setVisible(true)
+          this.braziers[idx].glow.setVisible(true)
+        }
+        host.spawnRing(core.x, core.y - 36, 0xff2a2a, 180)
+        core.hp = 0
+        core.sprite.destroy()
+        core.shadow.destroy()
+        core.eyeGlow.destroy()
+        const arrIdx = host.enemies.indexOf(core)
+        if (arrIdx !== -1) host.enemies.splice(arrIdx, 1)
+        this.room16CoreId = null
+        host.setNotice('과열 화로 폭발! 적 탄막 강화!', 1.8)
+        for (let k = 0; k < 10; k++) {
+          const ang = (Math.PI * 2 * k) / 10
+          host.spawnEnemyOrb(core.x, core.y - 40, Math.cos(ang) * 320, Math.sin(ang) * 320, 16, 0.88)
+        }
+      }
+    }
   }
 
   private updatePurificationBeam(dt: number, host: ArenaHost, boss?: EnemyEntity): void {
@@ -218,8 +345,12 @@ export class Floor6Controller implements FloorController {
     if (!g) return
     g.clear()
 
-    // In Boss Room, beam activates starting in Phase 2
-    if (this.roomIndex === 1 && (!boss || (boss.phaseStage ?? 0) < 1)) {
+    // In Boss Room (roomIndex === 2), beam activates starting in Phase 2 (NOT in 6-2 mid-boss room!)
+    if (this.roomIndex === 1) {
+      this.beamHub?.setAlpha(0)
+      return
+    }
+    if (this.roomIndex === 2 && (!boss || (boss.phaseStage ?? 0) < 1)) {
       this.beamHub?.setAlpha(0)
       return
     }
@@ -238,8 +369,15 @@ export class Floor6Controller implements FloorController {
         st.phase = 'telegraph'
         st.timer = 1.2
         st.angle = Math.atan2(host.heroY - oy, host.heroX - ox) + 0.55
-        st.arms = this.roomIndex === 0 ? 2 : boss?.isRage ? 3 : 2
-        st.speedRad = this.roomIndex === 0 ? 0.5 : boss?.isRage ? 0.56 : 0.44
+        st.arms = this.roomIndex === 0 ? (this.paradiseShattered ? 3 : 2) : boss?.isRage ? 3 : 2
+        st.speedRad =
+          this.roomIndex === 0
+            ? this.paradiseShattered
+              ? 0.68
+              : 0.5
+            : boss?.isRage
+              ? -0.66
+              : 0.44
         host.spawnRing(ox, oy, 0xf5c542, 90)
         if (this.roomIndex === 0) {
           host.setBossBanner('정화 광선! 기둥 뒤로!', 1.8)
@@ -409,7 +547,7 @@ export class Floor6Controller implements FloorController {
             ? host.enemies.find((e) => e.id === this.formatSeal.brazierEnemyId && e.hp > 0)
             : undefined
           if (core) {
-            const parryDmg = Math.max(1, Math.round(core.maxHp * 0.55))
+            const parryDmg = Math.max(1, Math.round(core.maxHp * 0.6))
             core.hp -= parryDmg
             host.spawnLightFlash(core.x, core.y - 44, 0xfde047, 2.8, 300)
             host.spawnRing(core.x, core.y - 44, 0x22d3ee, 150)
@@ -474,7 +612,7 @@ export class Floor6Controller implements FloorController {
     this.formatSeal = {
       active: false,
       timer: 0,
-      maxTimer: 4.8,
+      maxTimer: 5.8,
       brazierIndex: 0,
       brazierEnemyId: null,
       decal: null,
@@ -504,8 +642,8 @@ export class Floor6Controller implements FloorController {
 
     this.formatSeal = {
       active: true,
-      timer: 4.8,
-      maxTimer: 4.8,
+      timer: 5.8,
+      maxTimer: 5.8,
       brazierIndex: bIdx,
       brazierEnemyId: spawned ? spawned.id : null,
       decal,
@@ -568,6 +706,65 @@ export class Floor6Controller implements FloorController {
       }
     })
     host.setBossBanner('업화 대지진! SPACE!', 1.5)
+  }
+
+  private castCrossSlashJudgement(boss: EnemyEntity, host: ArenaHost): void {
+    // Sweeping arena-splitting + then X calligraphy combo — clear safe quadrants!
+    const cx = FLOOR6_CENTER.x
+    const cy = FLOOR6_CENTER.y
+    const len = 640
+    const spawnPair = (diag: boolean, delayWarn: number) => {
+      const angles = diag ? [Math.PI * 0.25, Math.PI * 0.75] : [0, Math.PI * 0.5]
+      for (const ang of angles) {
+        this.brushStrokes.push({
+          x1: cx - Math.cos(ang) * len,
+          y1: cy - Math.sin(ang) * len,
+          x2: cx + Math.cos(ang) * len,
+          y2: cy + Math.sin(ang) * len,
+          timer: delayWarn,
+          maxTimer: delayWarn,
+          detonated: false,
+          halfWidth: 38,
+        })
+      }
+    }
+    spawnPair(false, 1.15)
+    host.scene.time.delayedCall(1250, () => {
+      if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && boss.hp > 0) {
+        spawnPair(true, 1.15)
+        playSound('moktak')
+      }
+    })
+    host.setBossBanner('✚ 심판 십자참 → ✕ 연속 참격!', 2.0)
+  }
+
+  private castSequentialBrazierSweep(boss: EnemyEntity, host: ArenaHost): void {
+    // All 4 corner braziers erupt clockwise in rhythmic sequence!
+    host.setBossBanner('🔥 사방 업화 연쇄! 시계방향 회피!', 2.0)
+    for (let i = 0; i < this.braziers.length; i++) {
+      const b = this.braziers[i]
+      if (!b || b.hiddenForCore) continue
+      const delay = i * 440
+      host.scene.time.delayedCall(delay, () => {
+        if (host.runEnded || host.roomPaused || host.floorIntroPaused || boss.hp <= 0 || b.hiddenForCore) return
+        b.heatTimer = 0.72
+        host.spawnRing(b.x, b.y - 36, 0xff4500, 120)
+        host.scene.time.delayedCall(680, () => {
+          if (host.runEnded || host.roomPaused || host.floorIntroPaused || boss.hp <= 0) return
+          host.shakeCamera(130, 0.006)
+          host.spawnLightFlash(b.x, b.y - 44, 0xff4500, 2.0, 260)
+          host.spawnRing(b.x, b.y - 24, 0xf59e0b, 145)
+          if (host.dashTimer <= 0 && Math.hypot(host.heroX - b.x, host.heroY - b.y) <= 120) {
+            host.damageHero(22)
+          }
+          const baseAng = Math.atan2(FLOOR6_CENTER.y - b.y, FLOOR6_CENTER.x - b.x)
+          for (let k = -2; k <= 2; k++) {
+            const ang = baseAng + k * 0.21
+            host.spawnEnemyOrb(b.x, b.y - 42, Math.cos(ang) * 345, Math.sin(ang) * 345, 16, 0.88)
+          }
+        })
+      })
+    }
   }
 
   private castBrazierEruption(boss: EnemyEntity, host: ArenaHost): void {
@@ -762,9 +959,168 @@ export class Floor6Controller implements FloorController {
       return
     }
 
+    // Mid-boss: 붉은 연꽃 사자 (6-2 — brand-new agile blink + chained twin-halberd dash duelist, NO beam!)
+    if (e.kind === 'midboss-f6') {
+      const dg = this.midDashGfx
+      if (dg) dg.clear()
+      if (this.midDashPhase === 'telegraph') {
+        this.midDashTimer -= dt
+        if (dg) {
+          dg.lineStyle(26, 0xff2a2a, 0.22)
+          dg.lineBetween(e.x, e.y - 26, e.x + this.midDashDirX * 560, e.y - 26 + this.midDashDirY * 560)
+          dg.lineStyle(3.5, 0xfde047, 0.85)
+          dg.lineBetween(e.x, e.y - 26, e.x + this.midDashDirX * 560, e.y - 26 + this.midDashDirY * 560)
+        }
+        if (this.midDashTimer <= 0) {
+          this.midDashPhase = 'dash'
+          this.midDashTimer = 0.36
+          this.midDashHit = false
+          host.shakeCamera(140, 0.008)
+          playSound('gong')
+        }
+        return
+      }
+      if (this.midDashPhase === 'dash') {
+        this.midDashTimer -= dt
+        this.midDashSlashCd -= dt
+        e.x += this.midDashDirX * 820 * dt
+        e.y += this.midDashDirY * 820 * dt
+        if (this.midDashSlashCd <= 0) {
+          this.midDashSlashCd = 0.11
+          const slash = host.scene.add
+            .image(e.x + this.midDashDirX * 26, e.y - 26 + this.midDashDirY * 26, 'fx-slash-arc-f6')
+            .setDepth(26)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setRotation(Math.atan2(this.midDashDirY, this.midDashDirX))
+            .setScale(0.42)
+            .setAlpha(0.92)
+          host.scene.tweens.add({
+            targets: slash,
+            scale: 0.62,
+            alpha: 0,
+            duration: 240,
+            onComplete: () => slash.destroy(),
+          })
+          host.spawnRing(e.x, e.y - 26, 0xff4b2b, 56)
+        }
+        if (!this.midDashHit && host.dashTimer <= 0 && Math.hypot(host.heroX - e.x, host.heroY - e.y) <= e.radius + 34) {
+          this.midDashHit = true
+          host.damageHero(22)
+        }
+        if (this.midDashTimer <= 0) {
+          if (e.patternStep % 2 === 1) {
+            // Chain straight into a fast 2nd dash aimed at hero's new spot!
+            e.patternStep += 1
+            const hLen = Math.hypot(host.heroX - e.x, host.heroY - e.y) || 1
+            this.midDashDirX = (host.heroX - e.x) / hLen
+            this.midDashDirY = (host.heroY - e.y) / hLen
+            this.midDashPhase = 'telegraph'
+            this.midDashTimer = 0.52
+          } else {
+            this.midDashPhase = 'idle'
+            e.attackTimer = 1.6
+          }
+        }
+        return
+      }
+
+      // Agile stalking movement
+      if (dist > 210) {
+        e.x += (dx / (dist || 1)) * e.speed * moveMult * dt
+        e.y += (dy / (dist || 1)) * e.speed * moveMult * dt
+      } else {
+        e.x += (-dy / (dist || 1)) * e.orbitDir * e.speed * 0.65 * dt
+        e.y += (dx / (dist || 1)) * e.orbitDir * e.speed * 0.65 * dt
+      }
+      e.attackTimer -= dt
+      if (e.attackTimer > 0) return
+
+      const pick = e.patternStep % 3
+      e.patternStep += 1
+      if (pick === 0) {
+        // Pattern 1: 홍련 순간이동 (blink ambush behind/beside hero + 8-orb lotus blossom!)
+        host.spawnRing(e.x, e.y - 36, 0xff4b2b, 92)
+        const ang = Math.random() * Math.PI * 2
+        const bx = Phaser.Math.Clamp(host.heroX + Math.cos(ang) * 210, ARENA.minX + 80, ARENA.maxX - 80)
+        const by = Phaser.Math.Clamp(host.heroY + Math.sin(ang) * 150, ARENA.minY + 80, ARENA.maxY - 80)
+        e.x = bx
+        e.y = by
+        host.spawnLightFlash(bx, by - 40, 0xff2a2a, 2.2, 260)
+        host.spawnRing(bx, by - 36, 0xfde047, 115)
+        for (let k = 0; k < 8; k++) {
+          const oa = (Math.PI * 2 * k) / 8
+          if (host.spawnSpecialEnemyProj) {
+            host.spawnSpecialEnemyProj(bx, by - 42, Math.cos(oa) * 320, Math.sin(oa) * 320, {
+              texture: 'proj-lotus-chakram-f6',
+              dmg: 15,
+              scale: 0.28,
+              radius: 17,
+              life: 4.0,
+              spinRate: 11,
+            })
+          } else {
+            host.spawnEnemyOrb(bx, by - 42, Math.cos(oa) * 320, Math.sin(oa) * 320, 15, 0.85)
+          }
+        }
+        host.setBossBanner('홍련 섬광!', 1.2)
+        playSound('moktak')
+        e.attackTimer = 1.85
+      } else if (pick === 1) {
+        // Pattern 2: 쌍창 연쇄 돌진 (chained x2!)
+        const hLen = Math.hypot(dx, dy) || 1
+        this.midDashDirX = dx / hLen
+        this.midDashDirY = dy / hLen
+        this.midDashPhase = 'telegraph'
+        this.midDashTimer = 0.65
+        host.setBossBanner('쌍창 연쇄 돌진! 측면 회피!', 1.4)
+      } else {
+        // Pattern 3: 화염 차크람 원환 (swirling dual lotus rings!)
+        const baseSpin = Math.random() * Math.PI * 2
+        for (let k = 0; k < 10; k++) {
+          const oa = baseSpin + (Math.PI * 2 * k) / 10
+          if (host.spawnSpecialEnemyProj) {
+            host.spawnSpecialEnemyProj(e.x, e.y - 46, Math.cos(oa) * 295, Math.sin(oa) * 295, {
+              texture: 'proj-lotus-chakram-f6',
+              dmg: 16,
+              scale: 0.29,
+              radius: 17,
+              life: 4.2,
+              spinRate: 12,
+            })
+          } else {
+            host.spawnEnemyOrb(e.x, e.y - 46, Math.cos(oa) * 295, Math.sin(oa) * 295, 16, 0.86)
+          }
+        }
+        host.scene.time.delayedCall(380, () => {
+          if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0) return
+          for (let k = 0; k < 10; k++) {
+            const oa = baseSpin + Math.PI / 10 + (Math.PI * 2 * k) / 10
+            if (host.spawnSpecialEnemyProj) {
+              host.spawnSpecialEnemyProj(e.x, e.y - 46, Math.cos(oa) * 270, Math.sin(oa) * 270, {
+                texture: 'proj-lotus-chakram-f6',
+                dmg: 15,
+                scale: 0.28,
+                radius: 17,
+                life: 4.2,
+                spinRate: -12,
+              })
+            } else {
+              host.spawnEnemyOrb(e.x, e.y - 46, Math.cos(oa) * 270, Math.sin(oa) * 270, 15, 0.84)
+            }
+          }
+        })
+        host.setBossBanner('홍련 차크람!', 1.2)
+        e.attackTimer = 2.0
+      }
+      return
+    }
+
     // King Yeomra (boss-f6) — oversized 3-phase Act 1 Finale boss
     if (e.kind === 'boss-f6') {
       if ((e.groggyTimer ?? 0) > 0) {
+        e.groggyTimer = Math.max(0, (e.groggyTimer ?? 0) - dt)
+        e.sprite.setTint(0xffe066)
+        if (e.groggyTimer <= 0) host.restoreEnemyTint(e)
         return
       }
       const hpRatio = e.hp / e.maxHp
@@ -816,18 +1172,24 @@ export class Floor6Controller implements FloorController {
         return
       }
 
-      // Enter Phase 3 (Rage) at 35% HP
+      // Enter Phase 3 (Rage) at 35% HP — Dramatic Act 1 Finale Transformation!
       if (!e.isRage && hpRatio <= 0.35) {
         e.isRage = true
         e.phaseStage = 2
-        e.speed = 104
+        e.speed = 118
         e.sprite.setTexture('boss-f6-rage')
-        host.triggerHitstop(0.12)
-        host.shakeCamera(340, 0.016)
-        host.spawnLightFlash(e.x, e.y - 80, 0xff2a2a, 3.6, 460)
-        host.spawnRing(e.x, e.y - 80, 0xff2a2a, 310)
-        host.setBossBanner('각성 · FORCE FORMAT!', 2.4)
+        host.clearEnemyProjectiles()
+        host.triggerHitstop(0.14)
+        host.shakeCamera(420, 0.018)
+        host.spawnLightFlash(e.x, e.y - 80, 0xff2a2a, 4.4, 520)
+        host.spawnRing(e.x, e.y - 80, 0xff2a2a, 360)
+        host.spawnHealOrb?.(host.heroX, Math.min(820, host.heroY + 56), 22, 18)
+        host.setBossBanner('🔥 각성 · FORCE FORMAT — "모든 기록을 삭제한다!"', 2.8)
         playSound('gong')
+        // Reverse & speed up central beam immediately on Rage!
+        this.beamState.arms = 3
+        this.beamState.speedRad = -0.66
+        this.beamState.timer = Math.min(this.beamState.timer, 1.0)
         if (!this.rageAura) {
           this.rageAura = host.scene.add
             .image(e.x, e.y - 72, 'fx-glow')
@@ -837,7 +1199,7 @@ export class Floor6Controller implements FloorController {
             .setScale(2.7)
             .setAlpha(0.32)
         }
-        this.formatSealCooldown = 1.4
+        this.formatSealCooldown = 1.6
       }
 
       // Slow imposing approach
@@ -895,42 +1257,68 @@ export class Floor6Controller implements FloorController {
             host.setBossBanner('합동 · 초안 + 먹물!', 1.6)
             castBossF1RadialBarrage(e, dx, dy, host)
             castBossF3InkWave(e, host)
-            e.attackTimer = 2.1
+            e.attackTimer = 1.75
             break
           case 1:
             host.setBossBanner('합동 · 견인 + 반사탄!', 1.6)
             castBossF2ChainVolley(e, dx, dy, host)
             castBossF4ReflectVolley(e, dx, dy, host)
-            e.attackTimer = 2.2
+            e.attackTimer = 1.85
             break
           case 2:
             host.setBossBanner('합동 · 철퇴 + 붓!', 1.6)
             castBossF5MaceSlam(e, dx, dy, () => host.shakeCamera(160, 0.008), host)
             this.castBrushStrokes(e, host)
-            e.attackTimer = 2.3
+            e.attackTimer = 1.95
             break
           default:
             host.setBossBanner('합동 · 화로 + 먹물!', 1.6)
             this.castBrazierEruption(e, host)
             castBossF3InkWave(e, host)
-            e.attackTimer = 2.3
+            e.attackTimer = 1.95
             break
         }
+      } else if (e.isRage) {
+        // Phase 3 Rage: Dramatic high-readability Finale patterns!
+        const mod = step % 5
+        if (mod === 0) {
+          this.castCrossSlashJudgement(e, host)
+          e.attackTimer = 2.4
+        } else if (mod === 1) {
+          this.castSequentialBrazierSweep(e, host)
+          e.attackTimer = 2.55
+        } else if (mod === 2) {
+          this.castLotusStorm(e, host)
+          e.attackTimer = 1.85
+        } else if (mod === 3) {
+          this.castHellQuake(e, host)
+          e.attackTimer = 2.0
+        } else {
+          if (!host.bossWipe) {
+            host.startBossMapWipe(e, 'f2_404_pulse', () => {
+              host.shakeCamera(280, 0.015)
+              host.spawnRing(e.x, e.y - 54, 0xff2a2a, 360)
+            })
+          } else {
+            this.castCrossSlashJudgement(e, host)
+          }
+          e.attackTimer = 2.2
+        }
       } else {
-        // Phase 2 & 3: Brush strokes, brazier eruptions, lotus spiral, hell quake, and mirror barrages
+        // Phase 2: Brush strokes, brazier eruptions, lotus spiral, hell quake, and mirror barrages
         const mod = step % 5
         if (mod === 0) {
           this.castBrushStrokes(e, host)
-          e.attackTimer = e.isRage ? 2.0 : 2.5
+          e.attackTimer = 2.05
         } else if (mod === 1) {
           this.castBrazierEruption(e, host)
-          e.attackTimer = e.isRage ? 2.1 : 2.6
+          e.attackTimer = 2.15
         } else if (mod === 2) {
           this.castLotusStorm(e, host)
-          e.attackTimer = e.isRage ? 2.0 : 2.4
+          e.attackTimer = 2.0
         } else if (mod === 3) {
           this.castHellQuake(e, host)
-          e.attackTimer = e.isRage ? 2.2 : 2.6
+          e.attackTimer = 2.2
         } else {
           if (!host.bossWipe) {
             host.startBossMapWipe(e, 'f2_404_pulse', () => {
@@ -940,7 +1328,7 @@ export class Floor6Controller implements FloorController {
           } else {
             this.castLotusStorm(e, host)
           }
-          e.attackTimer = e.isRage ? 2.4 : 2.8
+          e.attackTimer = 2.3
         }
       }
     }
@@ -987,6 +1375,31 @@ export class Floor6Controller implements FloorController {
       sr.destroy()
       this.slamRings.delete(e.id)
     }
+    if (e.kind === 'brazierCore' && this.roomIndex === 0 && e.id === this.room16CoreId) {
+      this.room16CoreId = null
+      const bIdx = e.linkedBrazierIndex ?? 0
+      if (this.braziers[bIdx]) {
+        this.braziers[bIdx].hiddenForCore = false
+        this.braziers[bIdx].sprite.setVisible(true)
+        this.braziers[bIdx].glow.setVisible(true)
+      }
+      host.clearEnemyProjectiles()
+      host.healHero(20)
+      for (const o of host.enemies) {
+        if (o.hp > 0 && o.id !== e.id) {
+          o.staggerTimer = Math.max(o.staggerTimer, 2.5)
+        }
+      }
+      host.triggerHitstop(0.08)
+      host.shakeCamera(200, 0.01)
+      host.spawnLightFlash(e.x, e.y - 44, 0xfde047, 3.0, 340)
+      host.spawnRing(e.x, e.y - 44, 0xfde047, 240)
+      host.spawnHealOrb?.(FLOOR6_CENTER.x, FLOOR6_CENTER.y, 18, 18)
+      host.setBossBanner('✨ 화로 파괴! 탄막 소거 · 적 전체 경직 · HP +20!', 2.2)
+      playSound('clear')
+      playSound('gong')
+      return
+    }
     if (e.kind === 'brazierCore' && this.formatSeal.active) {
       this.clearFormatSeal(host)
       const boss = host.enemies.find((o) => o.kind === 'boss-f6' && o.hp > 0)
@@ -1027,6 +1440,9 @@ export class Floor6Controller implements FloorController {
   }
 
   getBossMeta(boss: EnemyEntity, _host: ArenaHost): BossHudMeta | null {
+    if (boss.kind === 'midboss-f6') {
+      return { name: "수문장 '붉은 연꽃 사자' [중간보스]", invulnerable: false, status: '쌍창 연쇄 돌진 · 순간이동!' }
+    }
     if (boss.kind !== 'boss-f6') return null
     const invulnerable = this.formatSeal.active
     const status = (boss.groggyTimer ?? 0) > 0
@@ -1061,16 +1477,27 @@ export class Floor6Controller implements FloorController {
     this.strokeGfx = undefined
     this.tetherGfx?.destroy()
     this.tetherGfx = undefined
+    this.atmosphereGfx?.destroy()
+    this.atmosphereGfx = undefined
+    this.midDashGfx?.destroy()
+    this.midDashGfx = undefined
+    this.midDashPhase = 'idle'
+    this.midDashTimer = 0
     this.rageAura?.destroy()
     this.rageAura = undefined
     this.formatSeal.decal?.destroy()
     this.formatSeal.ringGfx?.destroy()
     this.counterCooldown = Math.max(this.counterCooldown, 3.2)
     this.formatSealParryTriggered = false
+    this.paradiseShattered = false
+    this.room16CoreTriggered = false
+    this.room16CoreId = null
+    this.room16CoreTimer = 0
+    this.room16Elapsed = 0
     this.formatSeal = {
       active: false,
       timer: 0,
-      maxTimer: 4.8,
+      maxTimer: 5.8,
       brazierIndex: 0,
       brazierEnemyId: null,
       decal: null,

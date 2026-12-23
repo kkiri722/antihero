@@ -2,7 +2,7 @@ import { ARENA, BOSS_SPAWN, type SlowZoneSpec, type WaveSpawnSpec } from './floo
 import type { AxisBreakdown } from './types.ts'
 
 export type Floor4Shape = 'rect' | 'octagon' | 'circle'
-export type Floor4EnemyKind = 'jiangshi' | 'butterfly' | 'parrot' | 'boss-f4'
+export type Floor4EnemyKind = 'jiangshi' | 'butterfly' | 'parrot' | 'midboss-f4' | 'boss-f4'
 
 export interface MirrorPillarSpec {
   readonly x: number
@@ -54,9 +54,9 @@ export const FLOOR4_CENTER = { x: 1024, y: 615 } as const
 
 export const FLOOR4_ROOMS: readonly Floor4RoomSpec[] = [
   {
-    room: 10,
+    room: 13,
     floor: 4,
-    label: '4층 거울지옥 · 1/3 쌍둥이 회랑',
+    label: '4층 거울지옥 · 1/4 쌍둥이 회랑',
     shape: 'rect',
     arenaTex: 'arena-f4-r1',
     pillars: [
@@ -104,9 +104,9 @@ export const FLOOR4_ROOMS: readonly Floor4RoomSpec[] = [
     ],
   },
   {
-    room: 11,
+    room: 14,
     floor: 4,
-    label: '4층 거울지옥 · 2/3 팔각 거울방',
+    label: '4층 거울지옥 · 2/4 팔각 거울방',
     shape: 'octagon',
     arenaTex: 'arena-f4-r2',
     pillars: [
@@ -158,9 +158,24 @@ export const FLOOR4_ROOMS: readonly Floor4RoomSpec[] = [
     ],
   },
   {
-    room: 12,
+    room: 15,
     floor: 4,
-    label: '4층 거울지옥 · 3/3 투영판관 보스',
+    label: '4층 거울지옥 · 3/4 만화경 호법 (중간보스)',
+    shape: 'octagon',
+    arenaTex: 'arena-f4-r2',
+    pillars: [
+      { x: 640, y: 540 },
+      { x: 1408, y: 540 },
+    ],
+    slowZones: [],
+    mirrorWalls: [],
+    initialSpawns: [{ kind: 'midboss-f4', x: BOSS_SPAWN.x, y: BOSS_SPAWN.y, elite: true }],
+    waves: [],
+  },
+  {
+    room: 16,
+    floor: 4,
+    label: '4층 거울지옥 · 4/4 투영판관 보스',
     shape: 'circle',
     arenaTex: 'arena-f4-r3',
     pillars: Array.from({ length: 6 }, (_, i) => {

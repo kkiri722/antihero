@@ -1,7 +1,7 @@
 import { ARENA, BOSS_SPAWN, type SlowZoneSpec, type WaveSpawnSpec } from './floor1Layout.ts'
 
-export type Floor5Shape = 'corridor' | 'panopticon' | 'diamond'
-export type Floor5EnemyKind = 'shadow' | 'jailer' | 'echo' | 'boss-f5'
+export type Floor5Shape = 'corridor' | 'panopticon' | 'stealth' | 'diamond'
+export type Floor5EnemyKind = 'shadow' | 'jailer' | 'echo' | 'midboss-f5' | 'boss-f5'
 
 export interface WallLanternSpec {
   readonly id: string
@@ -26,7 +26,7 @@ export interface IronGateSpec {
 export interface Floor5WaveSpec {
   readonly triggerEnemies: number
   readonly triggerTime: number
-  readonly spawns: readonly (Omit<WaveSpawnSpec, 'kind'> & { readonly kind: Exclude<Floor5EnemyKind, 'boss-f5'> | 'todo' | 'bat' })[]
+  readonly spawns: readonly (Omit<WaveSpawnSpec, 'kind'> & { readonly kind: Exclude<Floor5EnemyKind, 'boss-f5' | 'midboss-f5'> | 'todo' | 'bat' })[]
 }
 
 export interface Floor5RoomSpec {
@@ -47,13 +47,13 @@ export interface Floor5RoomSpec {
   }[]
   readonly waves: readonly Floor5WaveSpec[]
   readonly bossPhase2Summons?: readonly {
-    readonly kind: Exclude<Floor5EnemyKind, 'boss-f5'>
+    readonly kind: Exclude<Floor5EnemyKind, 'boss-f5' | 'midboss-f5'>
     readonly x: number
     readonly y: number
     readonly elite: boolean
   }[]
   readonly bossPhase3Summons?: readonly {
-    readonly kind: Exclude<Floor5EnemyKind, 'boss-f5'>
+    readonly kind: Exclude<Floor5EnemyKind, 'boss-f5' | 'midboss-f5'>
     readonly x: number
     readonly y: number
     readonly elite: boolean
@@ -81,10 +81,34 @@ export const CORRIDOR_WALLS: readonly RectWall[] = [
   { x1: 1258, y1: 336, x2: 1323, y2: 375 }, // top-right doorway stub
 ]
 
+/** Solid stone maze walls for Room 19 stealth escape (matches 53map.jpeg / floor5-room3-maze.webp). */
+export const STEALTH_MAZE_WALLS: readonly RectWall[] = [
+  // Top gate U-brackets (flanking ornate top exit alcove)
+  { x1: 710, y1: 160, x2: 755, y2: 495 },
+  { x1: 710, y1: 410, x2: 925, y2: 495 },
+  { x1: 1295, y1: 160, x2: 1340, y2: 495 },
+  { x1: 1125, y1: 410, x2: 1340, y2: 495 },
+  // Upper-left & upper-right T-blocks (above left/right drain seal rooms)
+  { x1: 120, y1: 380, x2: 475, y2: 440 },
+  { x1: 415, y1: 280, x2: 480, y2: 525 },
+  { x1: 1575, y1: 380, x2: 1930, y2: 440 },
+  { x1: 1568, y1: 280, x2: 1633, y2: 525 },
+  // Lower-left & lower-right T-blocks (below left/right drain seal rooms)
+  { x1: 120, y1: 660, x2: 475, y2: 720 },
+  { x1: 415, y1: 655, x2: 480, y2: 885 },
+  { x1: 1575, y1: 660, x2: 1930, y2: 720 },
+  { x1: 1568, y1: 655, x2: 1633, y2: 885 },
+  // Bottom-center left & right L-blocks (framing start stairs at x=1024, y=915)
+  { x1: 695, y1: 670, x2: 915, y2: 748 },
+  { x1: 695, y1: 670, x2: 748, y2: 980 },
+  { x1: 1135, y1: 670, x2: 1355, y2: 748 },
+  { x1: 1302, y1: 670, x2: 1355, y2: 980 },
+]
+
 export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
   {
-    id: 13,
-    label: '5층 독방지옥 · 1/3 독방 복도',
+    id: 17,
+    label: '5층 독방지옥 · 1/4 독방 복도',
     arenaTex: 'arena-f5-r1',
     shape: 'corridor',
     pillars: [],
@@ -154,8 +178,8 @@ export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
     ],
   },
   {
-    id: 14,
-    label: '5층 독방지옥 · 2/3 파놉티콘 감시탑',
+    id: 18,
+    label: '5층 독방지옥 · 2/4 파놉티콘 감시탑',
     arenaTex: 'arena-f5-r2',
     shape: 'panopticon',
     pillars: [],
@@ -225,8 +249,25 @@ export const FLOOR5_ROOMS: readonly Floor5RoomSpec[] = [
     ],
   },
   {
-    id: 15,
-    label: '5층 독방지옥 · 3/3 고독판관 보스',
+    id: 19,
+    label: '5층 독방지옥 · 3/4 감옥 미로 (잠입!)',
+    arenaTex: 'arena-f5-maze',
+    shape: 'stealth',
+    pillars: [],
+    slowZones: [],
+    wallLanterns: [],
+    ironGates: [],
+    cageSpots: [],
+    initialSpawns: [
+      { kind: 'midboss-f5', x: 595, y: 360, elite: true },
+      { kind: 'midboss-f5', x: 1453, y: 790, elite: true },
+      { kind: 'midboss-f5', x: 1024, y: 590, elite: true },
+    ],
+    waves: [],
+  },
+  {
+    id: 20,
+    label: '5층 독방지옥 · 4/4 고독판관 보스',
     arenaTex: 'arena-f5-r3',
     shape: 'diamond',
     pillars: [
@@ -317,6 +358,31 @@ export function clampToFloor5Bounds(
       }
     }
     return { x, y }
+  }
+
+  if (shape === 'stealth') {
+    let nx = Math.max(200 + r * 0.4, Math.min(1848 - r * 0.4, x))
+    let ny = Math.max(280, Math.min(955, y))
+    const padX = r * 0.62
+    const padY = r * 0.52
+    for (const w of STEALTH_MAZE_WALLS) {
+      const minX = w.x1 - padX
+      const maxX = w.x2 + padX
+      const minY = w.y1 - padY
+      const maxY = w.y2 + padY
+      if (nx > minX && nx < maxX && ny > minY && ny < maxY) {
+        const dl = nx - minX
+        const dr = maxX - nx
+        const dt = ny - minY
+        const db = maxY - ny
+        const m = Math.min(dl, dr, dt, db)
+        if (m === dl) nx = minX
+        else if (m === dr) nx = maxX
+        else if (m === dt) ny = minY
+        else ny = maxY
+      }
+    }
+    return { x: nx, y: ny }
   }
 
   // corridor (rect bounds matching T-corridor arena + solid stone cell walls)

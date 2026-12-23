@@ -11,27 +11,33 @@ import { FLOOR8_ROOMS } from './floor8Layout.ts'
 export type AnyEnemyKind =
   | 'todo'
   | 'bat'
+  | 'midboss-f1'
   | 'boss'
   | 'chain'
   | 'wisp'
+  | 'midboss-f2'
   | 'boss-f2'
   | 'stake'
   | 'scarecrow'
   | 'tentacle'
+  | 'midboss-f3'
   | 'boss-f3'
   | 'jiangshi'
   | 'butterfly'
   | 'parrot'
   | 'doppelganger'
+  | 'midboss-f4'
   | 'boss-f4'
   | 'shadow'
   | 'jailer'
   | 'echo'
   | 'cage'
+  | 'midboss-f5'
   | 'boss-f5'
   | 'cheonnyeo'
   | 'geumgang'
   | 'brazierCore'
+  | 'midboss-f6'
   | 'boss-f6'
   | 'slime'
   | 'slimeMini'
@@ -102,24 +108,36 @@ export const ALL_FLOOR_ROOMS = [
   ...FLOOR8_ROOMS,
 ] as const
 export const TOTAL_ROOMS = ALL_FLOOR_ROOMS.length
-export const ACT1_FINAL_ROOM = 17
-export const ACT2_FIRST_ROOM = 18
+export const ACT1_FINAL_ROOM = 23
+export const ACT2_FIRST_ROOM = 24
 
 export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
 
 const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start: number; readonly end: number }[] = [
-  { floor: 1, start: 1, end: 3 },
-  { floor: 2, start: 4, end: 6 },
-  { floor: 3, start: 7, end: 9 },
-  { floor: 4, start: 10, end: 12 },
-  { floor: 5, start: 13, end: 15 },
-  { floor: 6, start: 16, end: 17 },
-  { floor: 7, start: 18, end: 19 },
-  { floor: 8, start: 20, end: 21 },
+  { floor: 1, start: 1, end: 4 },
+  { floor: 2, start: 5, end: 8 },
+  { floor: 3, start: 9, end: 12 },
+  { floor: 4, start: 13, end: 16 },
+  { floor: 5, start: 17, end: 20 },
+  { floor: 6, start: 21, end: 23 },
+  { floor: 7, start: 24, end: 25 },
+  { floor: 8, start: 26, end: 27 },
 ]
+
+export function isMidBossKind(kind: AnyEnemyKind): boolean {
+  return (
+    kind === 'midboss-f1' ||
+    kind === 'midboss-f2' ||
+    kind === 'midboss-f3' ||
+    kind === 'midboss-f4' ||
+    kind === 'midboss-f5' ||
+    kind === 'midboss-f6'
+  )
+}
 
 export function isBossKind(kind: AnyEnemyKind): boolean {
   return (
+    isMidBossKind(kind) ||
     kind === 'boss' ||
     kind === 'boss-f2' ||
     kind === 'boss-f3' ||
@@ -199,13 +217,31 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     initialAttackTimer: [0.75, 0.75],
     floor: 1,
   },
-  boss: {
-    texture: 'boss-f1',
-    scale: 0.62,
+  'midboss-f1': {
+    texture: 'midboss-f1',
+    scale: 0.44,
     originY: 0.94,
     isFloating: false,
-    maxHp: 3200,
-    radius: 60,
+    maxHp: 1800,
+    radius: 46,
+    speed: 92,
+    dmg: 16,
+    shadowScale: 1.45,
+    eyeColor: 0xf5c542,
+    eyeOffsetY: 74,
+    eyeScale: 0.72,
+    eyeAlpha: 0.72,
+    knockbackScale: 0.25,
+    initialAttackTimer: [1.5, 0],
+    floor: 1,
+  },
+  boss: {
+    texture: 'boss-f1',
+    scale: 0.66,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: 4200,
+    radius: 62,
     speed: 105,
     dmg: 16,
     shadowScale: 2.0,
@@ -281,13 +317,31 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     initialAttackTimer: [2.2, 0],
     floor: 2,
   },
-  'boss-f2': {
-    texture: 'boss-f2',
-    scale: 0.62,
+  'midboss-f2': {
+    texture: 'midboss-f2',
+    scale: 0.46,
     originY: 0.94,
     isFloating: false,
-    maxHp: 5400,
-    radius: 60,
+    maxHp: 2900,
+    radius: 48,
+    speed: 102,
+    dmg: 18,
+    shadowScale: 1.5,
+    eyeColor: 0x38bdf8,
+    eyeOffsetY: 78,
+    eyeScale: 0.75,
+    eyeAlpha: 0.75,
+    knockbackScale: 0.22,
+    initialAttackTimer: [1.5, 0],
+    floor: 2,
+  },
+  'boss-f2': {
+    texture: 'boss-f2',
+    scale: 0.68,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: 7200,
+    radius: 64,
     speed: 105,
     dmg: 18,
     shadowScale: 2.0,
@@ -343,13 +397,31 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     initialAttackTimer: [1.2, 0.8],
     floor: 3,
   },
-  'boss-f3': {
-    texture: 'boss-f3',
-    scale: 0.62,
+  'midboss-f3': {
+    texture: 'midboss-f3',
+    scale: 0.44,
     originY: 0.94,
     isFloating: false,
-    maxHp: 7200,
-    radius: 60,
+    maxHp: 3800,
+    radius: 46,
+    speed: 100,
+    dmg: 20,
+    shadowScale: 1.4,
+    eyeColor: 0xe5e0d5,
+    eyeOffsetY: 74,
+    eyeScale: 0.7,
+    eyeAlpha: 0.72,
+    knockbackScale: 0.22,
+    initialAttackTimer: [1.5, 0],
+    floor: 3,
+  },
+  'boss-f3': {
+    texture: 'boss-f3',
+    scale: 0.68,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: 9600,
+    radius: 64,
     speed: 105,
     dmg: 20,
     shadowScale: 2.0,
@@ -448,13 +520,31 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     initialAttackTimer: [1.6, 0.6],
     floor: 4,
   },
-  'boss-f4': {
-    texture: 'boss-f4',
-    scale: 0.62,
+  'midboss-f4': {
+    texture: 'midboss-f4',
+    scale: 0.46,
     originY: 0.94,
     isFloating: false,
-    maxHp: 9000,
-    radius: 60,
+    maxHp: 4600,
+    radius: 48,
+    speed: 112,
+    dmg: 20,
+    shadowScale: 1.45,
+    eyeColor: 0x22d3ee,
+    eyeOffsetY: 78,
+    eyeScale: 0.75,
+    eyeAlpha: 0.78,
+    knockbackScale: 0.2,
+    initialAttackTimer: [1.4, 0],
+    floor: 4,
+  },
+  'boss-f4': {
+    texture: 'boss-f4',
+    scale: 0.68,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: 12200,
+    radius: 64,
     speed: 105,
     dmg: 22,
     shadowScale: 2.0,
@@ -535,7 +625,7 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     scale: 0.48,
     originY: 0.94,
     isFloating: false,
-    maxHp: 320,
+    maxHp: 440,
     radius: 34,
     speed: 0,
     dmg: 0,
@@ -548,15 +638,33 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     initialAttackTimer: [99, 0],
     floor: 5,
   },
-  'boss-f5': {
-    texture: 'boss-f5',
-    scale: 0.64,
+  'midboss-f5': {
+    texture: 'midboss-f5',
+    scale: 0.5,
     originY: 0.94,
     isFloating: false,
-    maxHp: 11200,
-    radius: 64,
-    speed: 108,
-    dmg: 24,
+    maxHp: 5400,
+    radius: 50,
+    speed: 145,
+    dmg: 16,
+    shadowScale: 1.6,
+    eyeColor: 0xffb347,
+    eyeOffsetY: 84,
+    eyeScale: 0.8,
+    eyeAlpha: 0.82,
+    knockbackScale: 0,
+    initialAttackTimer: [2.0, 0],
+    floor: 5,
+  },
+  'boss-f5': {
+    texture: 'boss-f5',
+    scale: 0.72,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: 17500,
+    radius: 68,
+    speed: 120,
+    dmg: 28,
     shadowScale: 2.1,
     eyeColor: 0xffac1c,
     eyeOffsetY: 92,
@@ -617,7 +725,7 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     scale: 0.52,
     originY: 0.94,
     isFloating: false,
-    maxHp: 420,
+    maxHp: 560,
     radius: 42,
     speed: 0,
     dmg: 0,
@@ -631,15 +739,33 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     initialAttackTimer: [99, 0],
     floor: 6,
   },
-  'boss-f6': {
-    texture: 'boss-f6',
-    scale: 0.78,
+  'midboss-f6': {
+    texture: 'midboss-f6',
+    scale: 0.54,
     originY: 0.94,
     isFloating: false,
-    maxHp: 16500,
-    radius: 82,
-    speed: 86,
-    dmg: 28,
+    maxHp: 8800,
+    radius: 56,
+    speed: 138,
+    dmg: 26,
+    shadowScale: 1.85,
+    eyeColor: 0xff4b2b,
+    eyeOffsetY: 88,
+    eyeScale: 0.88,
+    eyeAlpha: 0.85,
+    knockbackScale: 0.14,
+    initialAttackTimer: [1.3, 0],
+    floor: 6,
+  },
+  'boss-f6': {
+    texture: 'boss-f6',
+    scale: 0.84,
+    originY: 0.94,
+    isFloating: false,
+    maxHp: 27000,
+    radius: 86,
+    speed: 98,
+    dmg: 34,
     shadowScale: 2.8,
     eyeColor: 0xff3b30,
     eyeOffsetY: 138,
@@ -718,10 +844,10 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     scale: 0.54,
     originY: 0.94,
     isFloating: false,
-    maxHp: 4800,
+    maxHp: 8500,
     radius: 64,
-    speed: 96,
-    dmg: 18,
+    speed: 112,
+    dmg: 24,
     shadowScale: 2.15,
     eyeColor: 0xffa726,
     eyeOffsetY: 108,
@@ -782,10 +908,10 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     scale: 0.64,
     originY: 0.94,
     isFloating: false,
-    maxHp: 6400,
+    maxHp: 10800,
     radius: 62,
-    speed: 102,
-    dmg: 20,
+    speed: 118,
+    dmg: 26,
     shadowScale: 2.15,
     eyeColor: 0xf43f5e,
     eyeOffsetY: 102,

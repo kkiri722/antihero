@@ -106,7 +106,7 @@ export function castBossF3TentacleErupt(inkPools: InkPoolEntity[], host: ArenaHo
 
 export class Floor3Controller implements FloorController {
   readonly floor = 3
-  readonly ownedEnemyKinds = ['scarecrow', 'tentacle', 'boss-f3'] as const
+  readonly ownedEnemyKinds = ['scarecrow', 'tentacle', 'midboss-f3', 'boss-f3'] as const
   readonly theme = {
     fogFill: 0x16171a,
     fogAlpha: 0.72,
@@ -120,10 +120,29 @@ export class Floor3Controller implements FloorController {
   private qteTriggered = false
   private tetherGfx?: Phaser.GameObjects.Graphics
   private tetherDrawn = false
+  private gazeGfx?: Phaser.GameObjects.Graphics
+  private freezeState: {
+    phase: 'idle' | 'warn' | 'watch'
+    timer: number
+    anchorX: number
+    anchorY: number
+    caught: boolean
+    stage75Done: boolean
+    stage38Done: boolean
+  } = {
+    phase: 'idle',
+    timer: 0,
+    anchorX: 0,
+    anchorY: 0,
+    caught: false,
+    stage75Done: false,
+    stage38Done: false,
+  }
 
   preload(scene: Phaser.Scene): void {
     scene.load.image('mob-scarecrow-f3', '/game/sprites/mob-scarecrow-f3.webp')
     scene.load.image('mob-tentacle-f3', '/game/sprites/mob-tentacle-f3.webp')
+    scene.load.image('midboss-f3', '/game/sprites/midboss-f3.webp')
     scene.load.image('boss-f3', '/game/sprites/boss-f3.webp')
     scene.load.image('boss-f3-rage', '/game/sprites/boss-f3-rage.webp')
     scene.load.image('pillar-f3', '/game/props/pillar-f3.webp')
@@ -135,6 +154,7 @@ export class Floor3Controller implements FloorController {
 
   init(host: ArenaHost): void {
     this.tetherGfx = host.scene.add.graphics().setDepth(26)
+    this.gazeGfx = host.scene.add.graphics().setDepth(41)
   }
 
   onRoomLoad(roomIndexInFloor: number, _roomNum: number, host: ArenaHost): void {
@@ -156,6 +176,20 @@ export class Floor3Controller implements FloorController {
       host.setBossBanner('3층 무명지옥 — 부적으로 안개를 걷어라!', 2.0)
       playSound('gong')
     } else if (roomIndexInFloor === 2) {
+      this.qteTriggered = false
+      this.freezeState = {
+        phase: 'idle',
+        timer: 0,
+        anchorX: 0,
+        anchorY: 0,
+        caught: false,
+        stage75Done: false,
+        stage38Done: false,
+      }
+      host.setBossBanner("중간보스 · 먹칠 판서 — \"눈을 뜨면… 멈춰라!\"", 2.2)
+      playSound('gong')
+    } else if (roomIndexInFloor === 3) {
+      this.qteTriggered = false
       host.setBossBanner("묵언판관 '백지두루마리' — \"이름 없는 자의 뜻 따윈… 아무도 모른다.\"", 1.9)
       playSound('gong')
     }
@@ -239,6 +273,111 @@ export class Floor3Controller implements FloorController {
         const baseAng = Math.atan2(dy, dx)
         for (const off of [-0.35, 0, 0.35]) {
           host.spawnEnemyOrb(e.x, e.y - 24, Math.cos(baseAng + off) * 260, Math.sin(baseAng + off) * 260, 11, 0.78)
+        }
+      }
+      return
+    }
+
+    // Mid-boss: 먹칠 판서 (Red Light Green Light "무궁화 꽃이 피었습니다!" + ink sweeps)
+    if (e.kind === 'midboss-f3') {
+      const gg = this.gazeGfx
+      if (gg) gg.clear()
+
+      if ((e.groggyTimer ?? 0) > 0) {
+        e.groggyTimer = Math.max(0, (e.groggyTimer ?? 0) - dt)
+        e.sprite.setTint(0xffe066)
+        if (e.groggyTimer <= 0) host.restoreEnemyTint(e)
+        return
+      }
+
+      const fs = this.freezeState
+      if (fs.phase === 'warn') {
+        fs.timer -= dt
+        e.sprite.setTint(0xfde047)
+        if (gg) {
+          const pulse = 0.25 + Math.sin(host.nowMs * 0.025) * 0.12
+          gg.lineStyle(4, 0xfde047, pulse + 0.35)
+          gg.strokeCircle(e.x, e.y - 52, 66 + (1 - Math.max(0, fs.timer / 1.15)) * 24)
+        }
+        if (fs.timer <= 0) {
+          fs.phase = 'watch'
+          fs.timer = 1.85
+          fs.anchorX = host.heroX
+          fs.anchorY = host.heroY
+          fs.caught = false
+          host.clearEnemyProjectiles()
+          host.setBossBanner('🔴 얼음! 움직이지 마! (1.8초)', 1.9)
+          playSound('gong')
+        }
+        return
+      }
+
+      if (fs.phase === 'watch') {
+        fs.timer -= dt
+        e.sprite.setTint(0xff4d5a)
+        const moved = Math.hypot(host.heroX - fs.anchorX, host.heroY - fs.anchorY)
+        if (gg) {
+          gg.fillStyle(0x991b1b, 0.16)
+          gg.fillRect(0, 0, 2048, 1152)
+          gg.lineStyle(4, 0xff2a2a, 0.8)
+          gg.strokeCircle(e.x, e.y - 52, 74 + Math.sin(host.nowMs * 0.02) * 8)
+          gg.lineStyle(3, moved > 12 ? 0xff4d5a : 0x4ade80, 0.9)
+          gg.strokeCircle(fs.anchorX, fs.anchorY - 12, 22)
+        }
+        if (!fs.caught && moved > 22) {
+          fs.caught = true
+          host.damageHero(20)
+          host.shakeCamera(180, 0.01)
+          host.spawnRing(host.heroX, host.heroY - 22, 0xff2a2a, 140)
+          host.spawnFloatingText(host.heroX, host.heroY - 68, '🚨 움직임 감지! -20', '#ff4d5a', 820)
+          playSound('hit')
+          playSound('gong')
+        }
+        if (fs.timer <= 0) {
+          fs.phase = 'idle'
+          if (gg) gg.clear()
+          host.restoreEnemyTint(e)
+          if (!fs.caught) {
+            e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.1))
+            e.groggyTimer = 2.4
+            host.spawnRing(e.x, e.y - 52, 0x4ade80, 210)
+            host.spawnFloatingText(host.heroX, host.heroY - 68, '✨ 통과! 보스 그로기!', '#4ade80', 850)
+            host.setBossBanner('⚡ 무궁화 통과! 2.4초 그로기!', 2.0)
+            playSound('clear')
+          } else {
+            e.attackTimer = 1.6
+            host.setBossBanner('발각! 다시 집중!', 1.5)
+          }
+        }
+        return
+      }
+
+      e.x += (dx / dist) * e.speed * 0.65 * moveMult * dt + e.vx * dt
+      e.y += (dy / dist) * e.speed * 0.65 * moveMult * dt + e.vy * dt
+      e.attackTimer -= dt
+
+      if ((!fs.stage75Done && e.hp <= e.maxHp * 0.75) || (!fs.stage38Done && e.hp <= e.maxHp * 0.38)) {
+        if (!fs.stage75Done && e.hp <= e.maxHp * 0.75) fs.stage75Done = true
+        else fs.stage38Done = true
+        fs.phase = 'warn'
+        fs.timer = 1.15
+        host.clearEnemyProjectiles()
+        host.setBossBanner('👁 무궁화 꽃이 피었습니다! 멈출 준비!', 1.4)
+        playSound('moktak')
+        return
+      }
+
+      if (e.attackTimer <= 0) {
+        e.patternStep = (e.patternStep + 1) % 3
+        if (e.patternStep === 0) {
+          e.attackTimer = 2.3
+          castBossF3InkWave(e, host)
+        } else if (e.patternStep === 1) {
+          e.attackTimer = 2.2
+          castBossF3CalligraphyStamp(e, host)
+        } else {
+          e.attackTimer = 2.4
+          castBossF3TentacleErupt(this.inkPools, host)
         }
       }
       return
@@ -395,7 +534,26 @@ export class Floor3Controller implements FloorController {
     return { blocked: false, dmg }
   }
 
+  onEnemyDeath(e: EnemyEntity): void {
+    if (e.kind === 'midboss-f3') {
+      this.gazeGfx?.clear()
+      this.freezeState.phase = 'idle'
+    }
+  }
+
   getBossMeta(boss: EnemyEntity, host: ArenaHost): BossHudMeta | null {
+    if (boss.kind === 'midboss-f3') {
+      return {
+        name: "지우개 사신 '먹칠 판서' [중간보스]",
+        invulnerable: false,
+        status:
+          this.freezeState.phase === 'watch'
+            ? '🔴 얼음! 움직이지 마!'
+            : (boss.groggyTimer ?? 0) > 0
+              ? '⚡ 무궁화 통과 · 그로기!'
+              : 'HP 75%·38% 무궁화 꽃이 피었습니다!',
+      }
+    }
     if (boss.kind !== 'boss-f3') return null
     const name = boss.isRage ? "묵언판관 '백지두루마리' [균열]" : "묵언판관 '백지두루마리'"
     if (host.bossWipe && host.bossWipe.boss === boss) {
@@ -416,6 +574,16 @@ export class Floor3Controller implements FloorController {
 
   clear(): void {
     this.qteTriggered = false
+    this.gazeGfx?.clear()
+    this.freezeState = {
+      phase: 'idle',
+      timer: 0,
+      anchorX: 0,
+      anchorY: 0,
+      caught: false,
+      stage75Done: false,
+      stage38Done: false,
+    }
     for (const ip of this.inkPools) {
       ip.sprite.destroy()
       ip.g.destroy()
@@ -433,6 +601,8 @@ export class Floor3Controller implements FloorController {
     this.clear()
     this.tetherGfx?.destroy()
     this.tetherGfx = undefined
+    this.gazeGfx?.destroy()
+    this.gazeGfx = undefined
   }
 
   private spawnInkPool(spec: InkPoolSpec, host: ArenaHost): InkPoolEntity {

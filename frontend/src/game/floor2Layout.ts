@@ -1,6 +1,6 @@
 import { BOSS_SPAWN, type Point2D, type SlowZoneSpec, type WaveSpawnSpec } from './floor1Layout.ts'
 
-export type Floor2EnemyKind = 'todo' | 'bat' | 'chain' | 'wisp' | 'boss-f2'
+export type Floor2EnemyKind = 'todo' | 'bat' | 'chain' | 'wisp' | 'midboss-f2' | 'boss-f2'
 
 export interface CollapseTileSpec {
   readonly x: number
@@ -40,9 +40,9 @@ export interface Floor2RoomSpec {
 
 export const FLOOR2_ROOMS: readonly Floor2RoomSpec[] = [
   {
-    room: 4,
+    room: 5,
     floor: 2,
-    label: '2층 404 무간지옥 · 1/3 단절의 초입',
+    label: '2층 404 무간지옥 · 1/4 단절의 초입',
     // 불규칙 3말뚝 배치(끊어진 질서): 중앙 십자 동선과 스폰 지점을 비운 채 좌우 양측에 무너지는 발판과 워프 쌍을 안전하게 소개한다.
     pillars: [
       { x: 650, y: 540 },
@@ -109,9 +109,9 @@ export const FLOOR2_ROOMS: readonly Floor2RoomSpec[] = [
     ],
   },
   {
-    room: 5,
+    room: 6,
     floor: 2,
-    label: '2층 404 무간지옥 · 2/3 끊어진 다리',
+    label: '2층 404 무간지옥 · 2/4 끊어진 다리',
     // 비대칭 4말뚝 + 양측 균열 발판 다리 + 대각선 302 워프 쌍
     pillars: [
       { x: 560, y: 495 },
@@ -179,9 +179,39 @@ export const FLOOR2_ROOMS: readonly Floor2RoomSpec[] = [
     ],
   },
   {
-    room: 6,
+    room: 7,
     floor: 2,
-    label: '2층 404 무간지옥 · 3/3 단절판관 보스',
+    label: '2층 404 무간지옥 · 3/4 게이트웨이 지킴이 (중간보스)',
+    pillars: [
+      { x: 640, y: 580 },
+      { x: 1408, y: 580 },
+    ],
+    slowZones: [],
+    collapseTiles: [
+      { x: 860, y: 690, size: 112 },
+      { x: 1188, y: 690, size: 112 },
+    ],
+    warpPairs: [
+      {
+        id: 'f2-mid-pair',
+        color: 0x38bdf8,
+        ax: 440,
+        ay: 640,
+        bx: 1608,
+        by: 640,
+        radius: 56,
+      },
+    ],
+    initialSpawns: [
+      { kind: 'midboss-f2', x: BOSS_SPAWN.x, y: BOSS_SPAWN.y, elite: true },
+      { kind: 'wisp', x: 560, y: 470, elite: false },
+    ],
+    waves: [],
+  },
+  {
+    room: 8,
+    floor: 2,
+    label: '2층 404 무간지옥 · 4/4 단절판관 보스',
     // 외곽 비대칭 4말뚝 + 사방 비상 워프 쌍 + 내측 사분면 무너지는 발판(보스 패턴 2 연동)
     pillars: [
       { x: 510, y: 540 },

@@ -111,6 +111,10 @@ export class DesktopInputAdapter {
     return res.state
   }
 
+  get isFHeld(): boolean {
+    return this.keys.f.isDown
+  }
+
   destroy(): void {
     this.scene.game.canvas.removeEventListener('contextmenu', this.onContextMenu)
     this.scene.input.off('pointerdown', this.onPointerDown)

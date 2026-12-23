@@ -203,6 +203,7 @@ export interface ArenaHost {
   readonly currentRoom: number
   readonly nowMs: number
   setHeroPos(x: number, y: number): void
+  damageEnemy?(e: EnemyEntity, rawDmg: number, knockX?: number, knockY?: number): void
   healHero(amount: number): void
   spawnHealOrb?(x: number, y: number, healAmount?: number, lifeSec?: number): void
   grantIFrame(minSec: number): void
@@ -285,4 +286,5 @@ export interface ArenaHost {
   getAct2TelegraphDuration?(baseSec: number): number
   readonly hasTxTraceEcho?: boolean
   readonly activeParryWindow?: boolean
+  readonly isFHeld?: boolean
 }

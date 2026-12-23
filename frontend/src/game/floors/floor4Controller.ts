@@ -91,7 +91,7 @@ export function castBossF4IllusionOrbs(
 
 export class Floor4Controller implements FloorController {
   readonly floor = 4
-  readonly ownedEnemyKinds = ['jiangshi', 'butterfly', 'parrot', 'doppelganger', 'boss-f4'] as const
+  readonly ownedEnemyKinds = ['jiangshi', 'butterfly', 'parrot', 'doppelganger', 'midboss-f4', 'boss-f4'] as const
   readonly theme = {
     fogFill: 0x0c0e1d,
     fogAlpha: 0.78,
@@ -159,6 +159,8 @@ export class Floor4Controller implements FloorController {
     scene.load.image('mob-jiangshi-f4', '/game/sprites/mob-jiangshi-f4.webp')
     scene.load.image('mob-butterfly-f4', '/game/sprites/mob-butterfly-f4.webp')
     scene.load.image('mob-parrot-f4', '/game/sprites/mob-parrot-f4.webp')
+    scene.load.image('midboss-f4', '/game/sprites/midboss-f4.webp')
+    scene.load.image('proj-mirror-chakram-f4', '/game/fx/proj-mirror-chakram-f4.webp')
     scene.load.image('boss-f4', '/game/sprites/boss-f4.webp')
     scene.load.image('boss-f4-rage', '/game/sprites/boss-f4-rage.webp')
     scene.load.image('pillar-f4', '/game/props/pillar-f4.webp')
@@ -190,6 +192,9 @@ export class Floor4Controller implements FloorController {
       host.setBossBanner('4층 거울지옥 — 함정 구슬 주의!', 2.0)
       playSound('gong')
     } else if (roomIndexInFloor === 2) {
+      host.setBossBanner("중간보스 · 만화경 호법 — \"어느 쪽이 진짜일까?\"", 2.0)
+      playSound('gong')
+    } else if (roomIndexInFloor === 3) {
       host.setBossBanner("투영판관 '천면거울' — \"닮은 얼굴들 속에서 진짜가 누군지 비춰보자…\"", 2.2)
       playSound('gong')
     }
@@ -870,6 +875,50 @@ export class Floor4Controller implements FloorController {
       return
     }
 
+    // Mid-boss: 만화경 호법 (real glows crimson-magenta vs translucent cyan fake clone!)
+    if (e.kind === 'midboss-f4') {
+      e.x += (dx / dist) * e.speed * 0.68 * moveMult * dt + e.vx * dt
+      e.y += (dy / dist) * e.speed * 0.68 * moveMult * dt + e.vy * dt
+      if (this.bossOverlayGfx) {
+        this.bossOverlayGfx.lineStyle(3, 0xf43f5e, 0.52 + Math.sin(host.nowMs * 0.01) * 0.2)
+        this.bossOverlayGfx.strokeCircle(e.x, e.y - 44, 58)
+        this.bossOverlayDrawn = true
+      }
+      e.attackTimer -= dt
+      if (!e.phaseSummoned && e.hp <= e.maxHp * 0.75) {
+        e.phaseSummoned = true
+        host.setBossBanner('만화경 호법 — 붉은 테두리가 진짜다!', 2.2)
+        host.spawnPortalEnemy('doppelganger', Phaser.Math.Clamp(e.x + (e.x > 1024 ? -220 : 220), 440, 1608), e.y, false)
+        playSound('gong')
+      }
+      if (e.attackTimer <= 0) {
+        e.patternStep = (e.patternStep + 1) % 2
+        if (e.patternStep === 0) {
+          e.attackTimer = 2.0
+          castBossF4ReflectVolley(e, dx, dy, host, () => e.hp <= 0)
+        } else {
+          e.attackTimer = 2.2
+          const baseAng = Math.atan2(dy, dx)
+          for (let k = 0; k < 8; k++) {
+            const ang = baseAng + (Math.PI * 2 * k) / 8
+            if (host.spawnSpecialEnemyProj) {
+              host.spawnSpecialEnemyProj(e.x, e.y - 44, Math.cos(ang) * 320, Math.sin(ang) * 320, {
+                texture: 'proj-mirror-chakram-f4',
+                dmg: 15,
+                scale: 0.26,
+                radius: 16,
+                life: 4.2,
+                spinRate: 10,
+              })
+            } else {
+              host.spawnEnemyOrb(e.x, e.y - 44, Math.cos(ang) * 320, Math.sin(ang) * 320, 15, 0.84, 1)
+            }
+          }
+        }
+      }
+      return
+    }
+
     // Boss: 천면거울 (A안: 진짜 분신 간파 + 저스트 F 카운터)
     const fLen = Math.hypot(dx, dy) || 1
     e.facingX = dx / fLen
@@ -1078,6 +1127,9 @@ export class Floor4Controller implements FloorController {
   }
 
   getBossMeta(boss: EnemyEntity): BossHudMeta | null {
+    if (boss.kind === 'midboss-f4') {
+      return { name: "쌍둥이 상 '만화경 호법' [중간보스]", invulnerable: false, status: '붉은 테두리가 진짜!' }
+    }
     if (boss.kind !== 'boss-f4') return null
     const name = boss.isRage ? "투영판관 '천면거울' [파쇄]" : "투영판관 '천면거울'"
     if (this.cloneTest.active) {

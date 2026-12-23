@@ -1,5 +1,7 @@
 import Phaser from 'phaser'
 import type { ArenaHost, EnemyEntity, ProjEntity } from '../arenaTypes.ts'
+import { segmentsIntersect } from '../combat/combatGeometry.ts'
+import { isBlockedByPillar } from '../bossMechanics.ts'
 import { ENEMY_ROLES, stepEchoAI, stepJailerAI, stepShadowAI } from '../enemyBehavior.ts'
 import { ARENA } from '../floor1Layout.ts'
 import {
@@ -8,6 +10,7 @@ import {
   FLOOR5_CENTER,
   FLOOR5_ROOMS,
   PANOPTICON_TOWER,
+  STEALTH_MAZE_WALLS,
   clampToFloor5Bounds,
   isPointIlluminated,
   type Floor5Shape,
@@ -54,8 +57,8 @@ export function castBossF5KeyBarrage(e: EnemyEntity, dx: number, dy: number, hos
   const baseAng = Math.atan2(dy, dx)
   const isRage = Boolean(e.isRage)
   const halfCount = isRage ? 5 : 4
-  const stepAng = isRage ? 0.15 : 0.17
-  const speed = isRage ? 360 : 315
+  const stepAng = isRage ? 0.14 : 0.16
+  const speed = isRage ? 395 : 345
   for (let k = -halfCount; k <= halfCount; k++) {
     const ang = baseAng + k * stepAng
     host.telegraphGfx.lineStyle(2, isRage ? 0xff4d5a : 0xffac1c, 0.48)
@@ -65,7 +68,7 @@ export function castBossF5KeyBarrage(e: EnemyEntity, dx: number, dy: number, hos
     if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
     for (let k = -halfCount; k <= halfCount; k++) {
       const ang = baseAng + k * stepAng
-      host.spawnEnemyOrb(e.x, e.y - 52, Math.cos(ang) * speed, Math.sin(ang) * speed, isRage ? 16 : 14, 0.85)
+      host.spawnEnemyOrb(e.x, e.y - 52, Math.cos(ang) * speed, Math.sin(ang) * speed, isRage ? 21 : 18, 0.85)
     }
     host.spawnRing(e.x, e.y - 52, isRage ? 0xff4d5a : 0xffac1c, 120)
   })
@@ -88,11 +91,11 @@ export function castBossF5MaceSlam(
     host.shakeCamera(200, 0.011)
     host.spawnRing(e.x, e.y - 16, isRage ? 0xff2a3c : 0xf59e0b, range)
     // Earthquake shockwave rings — dash (SPACE) over them!
-    host.spawnShockwaveRing(e.x, e.y - 12, 540, 325, isRage ? 20 : 16, 0xff6b35)
+    host.spawnShockwaveRing(e.x, e.y - 12, 560, 355, isRage ? 26 : 22, 0xff6b35)
     if (isRage) {
       host.scene.time.delayedCall(520, () => {
         if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0) {
-          host.spawnShockwaveRing(e.x, e.y - 12, 560, 345, 20, 0xff2a3c)
+          host.spawnShockwaveRing(e.x, e.y - 12, 590, 375, 26, 0xff2a3c)
         }
       })
     }
@@ -102,7 +105,7 @@ export function castBossF5MaceSlam(
     if (hDist <= range && host.dashTimer <= 0) {
       const angDiff = Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(hdy, hdx) - baseAng))
       if (angDiff <= spread) {
-        host.damageHero(isRage ? 24 : 20)
+        host.damageHero(isRage ? 30 : 26)
         onHeroDimmed()
       }
     }
@@ -152,7 +155,7 @@ export function castBossF5Blackout(triggerBlackout: (host: ArenaHost) => void, h
 
 export class Floor5Controller implements FloorController {
   readonly floor = 5
-  readonly ownedEnemyKinds = ['shadow', 'jailer', 'echo', 'cage', 'boss-f5'] as const
+  readonly ownedEnemyKinds = ['shadow', 'jailer', 'echo', 'cage', 'midboss-f5', 'boss-f5'] as const
   readonly theme = {
     fogFill: 0x030408,
     fogAlpha: 0.9,
@@ -179,7 +182,25 @@ export class Floor5Controller implements FloorController {
   private firstCageShown = false
   private firstCompressionShown = false
   private compressionTriggered = false
+  private cageStage66Triggered = false
+  private clearBlockToastCd = 0
   private corridorAllLit = false
+  private stealthGoalReached = false
+  private stealthAlarmCd = 0
+  private stealthGuards = new Map<
+    number,
+    {
+      pts: { x: number; y: number }[]
+      idx: number
+      speed: number
+      angle: number
+      pause: number
+      hitCd: number
+    }
+  >()
+  private stealthGoalRing?: Phaser.GameObjects.Image
+  private stealthGoalLabel?: Phaser.GameObjects.Text
+  private stealthSeals: { x: number; y: number; unlocked: boolean; hold: number; sprite: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text }[] = []
   private safeZoneGlow?: Phaser.GameObjects.Image
   private cageRing?: Phaser.GameObjects.Image
   private rageAura?: Phaser.GameObjects.Image
@@ -200,12 +221,14 @@ export class Floor5Controller implements FloorController {
     scene.load.image('mob-shadow-f5', '/game/sprites/mob-shadow-f5.webp')
     scene.load.image('mob-jailer-f5', '/game/sprites/mob-jailer-f5.webp')
     scene.load.image('mob-echo-f5', '/game/sprites/mob-echo-f5.webp')
+    scene.load.image('midboss-f5', '/game/sprites/midboss-f5.webp')
     scene.load.image('boss-f5', '/game/sprites/boss-f5.webp')
     scene.load.image('boss-f5-rage', '/game/sprites/boss-f5-rage.webp')
     scene.load.image('pillar-f5', '/game/props/pillar-f5.webp')
     scene.load.image('gate-f5', '/game/props/gate-f5.webp')
     scene.load.image('lantern-f5', '/game/props/lantern-f5.webp')
     scene.load.image('cage-f5', '/game/props/cage-f5.webp')
+    scene.load.image('seal-lock-f5', '/game/props/seal-lock-f5.webp')
   }
 
   init(host: ArenaHost): void {
@@ -224,7 +247,13 @@ export class Floor5Controller implements FloorController {
     this.firstCageShown = false
     this.firstCompressionShown = false
     this.compressionTriggered = false
+    this.cageStage66Triggered = false
+    this.clearBlockToastCd = 0
     this.corridorAllLit = false
+    this.stealthGoalReached = false
+    this.stealthAlarmCd = 0
+    this.stealthGuards.clear()
+    this.destroyStealthObjects()
     this.safeZoneGlow?.destroy()
     this.safeZoneGlow = undefined
     this.lanternBoostTimer = 0
@@ -246,6 +275,56 @@ export class Floor5Controller implements FloorController {
     }
 
     if (roomIndexInFloor === 2) {
+      // Room 19: Dedicated stone prison maze! 3 mini-wardens patrol lanes, walls block light, touch = reset to stairs!
+      host.setHeroPos(1024, 915)
+      this.stealthGoalRing = host.scene.add
+        .image(1024, 345, 'fx-ring-brush')
+        .setDepth(14)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(0xff4d5a)
+        .setScale(0.76, 0.52)
+        .setAlpha(0.78)
+      this.stealthGoalLabel = host.scene.add
+        .text(1024, 298, '🔒 봉인 0/2 해제 필요', {
+          fontFamily: 'Space Grotesk, Noto Sans KR, sans-serif',
+          fontSize: '14px',
+          fontStyle: 'bold',
+          color: '#fca5a5',
+          stroke: '#05080d',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5)
+        .setDepth(44)
+
+      for (const [sx, sy] of [[255, 585], [1793, 585]] as const) {
+        const ring = host.scene.add
+          .image(sx, sy, 'fx-ring-brush')
+          .setDepth(13)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setTint(0x22d3ee)
+          .setScale(0.62, 0.44)
+          .setAlpha(0.88)
+        const sprite = host.scene.add
+          .image(sx, sy + 18, 'seal-lock-f5')
+          .setOrigin(0.5, 0.85)
+          .setScale(0.42)
+          .setDepth(20 + sy * 0.01)
+        const label = host.scene.add
+          .text(sx, sy - 92, '🔒 열쇠 봉인', {
+            fontFamily: 'Space Grotesk, Noto Sans KR, sans-serif',
+            fontSize: '12px',
+            fontStyle: 'bold',
+            color: '#67e8f9',
+            stroke: '#05080d',
+            strokeThickness: 3,
+          })
+          .setOrigin(0.5)
+          .setDepth(44)
+        this.stealthSeals.push({ x: sx, y: sy, unlocked: false, hold: 0, sprite, ring, label })
+      }
+      host.setBossBanner('감옥 미로! 봉인 2개 가까이서 [F] 꾹 해제 후 탈출! (발각 시 초기화)', 3.2)
+      playSound('gong')
+    } else if (roomIndexInFloor === 3) {
       this.counterCooldown = 4.0
       const barCoords = [
         [635, 495], [1024, 345], [1413, 495], [1545, 615],
@@ -278,6 +357,7 @@ export class Floor5Controller implements FloorController {
 
   update(dt: number, nowSec: number, host: ArenaHost): void {
     this.roomElapsed += dt
+    this.clearBlockToastCd = Math.max(0, this.clearBlockToastCd - dt)
     this.lanternBoostTimer = Math.max(0, this.lanternBoostTimer - dt)
     this.lanternDimTimer = Math.max(0, this.lanternDimTimer - dt)
     this.blackoutTimer = Math.max(0, this.blackoutTimer - dt)
@@ -287,8 +367,8 @@ export class Floor5Controller implements FloorController {
       this.overlayDrawn = false
     }
 
-    // Room 14 first isolation teaching event
-    if (this.currentShape === 'panopticon' && !this.room14CageTriggered && this.roomElapsed >= 8.5) {
+    // Room 14 first isolation teaching event (triggers early so fast players still see it!)
+    if (this.currentShape === 'panopticon' && !this.room14CageTriggered && this.roomElapsed >= 3.5) {
       this.room14CageTriggered = true
       castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
     }
@@ -393,13 +473,16 @@ export class Floor5Controller implements FloorController {
     // Iron gates (Rooms 13 & 14)
     this.updateIronGates(dt, nowSec, host)
 
-    // Panopticon rotating watchtower searchlight (Room 14)
+    // Panopticon rotating watchtower searchlight (Room 18)
     this.updateSearchlight(dt, host)
+
+    // Stealth lantern hiding mini-game (Room 19)
+    this.updateStealthRoom(dt, nowSec, host)
 
     // Compression walls (Room 15)
     this.updateCompressionWalls(dt, nowSec, host)
 
-    // Dynamic lantern darkness redraw
+    // Dynamic lantern darkness redraw (keep maze clearly readable!)
     const heroLightRadius =
       this.blackoutTimer > 0
         ? HERO_BLACKOUT_LANTERN
@@ -409,13 +492,17 @@ export class Floor5Controller implements FloorController {
             ? HERO_BOOST_LANTERN
             : HERO_BASE_LANTERN
     this.activeLights.length = 0
-    this.activeLights.push({ x: host.heroX, y: host.heroY - 22, radius: heroLightRadius })
+    this.activeLights.push({ x: host.heroX, y: host.heroY - 22, radius: this.currentShape === 'stealth' ? 380 : heroLightRadius })
     for (const wl of this.wallLanterns) {
       if (wl.lit) {
         this.activeLights.push({ x: wl.x, y: wl.y - 12, radius: wl.radius })
       }
     }
-    host.redrawDynamicDarkness(0x030408, this.blackoutTimer > 0 ? 0.94 : 0.87, this.activeLights)
+    host.redrawDynamicDarkness(
+      0x030408,
+      this.currentShape === 'stealth' ? 0.38 : this.blackoutTimer > 0 ? 0.94 : 0.87,
+      this.activeLights
+    )
   }
 
   onProjectileStep(p: ProjEntity, host: ArenaHost): 'keep' | 'reflected' | 'destroyed' {
@@ -424,6 +511,15 @@ export class Floor5Controller implements FloorController {
       for (const wl of this.wallLanterns) {
         if (!wl.lit && Math.hypot(p.x - wl.x, p.y - (wl.y - 18)) <= 42) {
           this.igniteLantern(wl, host)
+        }
+      }
+    }
+
+    // Room 19 stone maze walls block projectiles
+    if (this.currentShape === 'stealth') {
+      for (const w of STEALTH_MAZE_WALLS) {
+        if (p.x >= w.x1 && p.x <= w.x2 && p.y >= w.y1 && p.y <= w.y2) {
+          return 'destroyed'
         }
       }
     }
@@ -597,6 +693,11 @@ export class Floor5Controller implements FloorController {
       return
     }
 
+    if (e.kind === 'midboss-f5') {
+      // Movement is driven directly by updateStealthRoom's 3-state MGS AI (patrol / ? / !)
+      return
+    }
+
     // Boss: 고독판관 '독방지기 무명' (+ HP 33% Rage Transformation!)
     if ((e.groggyTimer ?? 0) > 0) {
       e.groggyTimer = Math.max(0, (e.groggyTimer ?? 0) - dt)
@@ -621,20 +722,21 @@ export class Floor5Controller implements FloorController {
     e.attackTimer -= dt
 
     const stage = e.phaseStage ?? 0
-    if (stage === 0 && e.hp <= e.maxHp * 0.66) {
+    if (stage === 0 && !this.cageStage66Triggered && e.hp <= e.maxHp * 0.66) {
+      this.cageStage66Triggered = true
       e.phaseStage = 1
       castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
-      for (const sp of FLOOR5_ROOMS[2].bossPhase2Summons ?? []) {
+      for (const sp of FLOOR5_ROOMS[3].bossPhase2Summons ?? []) {
         host.spawnPortalEnemy(sp.kind, sp.x, sp.y, sp.elite)
       }
       host.setBossBanner('독방지기 무명 — "동료를 가두마! 케이지를 부숴보아라!"', 2.4)
       playSound('gong')
-    } else if (!this.compressionTriggered && e.hp <= e.maxHp * 0.5 && !this.soulIsolated) {
+    } else if (!this.compressionTriggered && e.hp <= e.maxHp * 0.5 && !this.soulIsolated && !this.pendingCage) {
       this.compressionTriggered = true
       castBossF5CompressWalls((h) => this.triggerCompression(h), host)
       host.setBossBanner('독방지기 무명 — "철창이 좁아진다! 중앙으로 모여라!"', 2.4)
       playSound('gong')
-    } else if (stage === 1 && e.hp <= e.maxHp * 0.33) {
+    } else if (stage === 1 && e.hp <= e.maxHp * 0.33 && !this.soulIsolated && !this.pendingCage) {
       e.phaseStage = 2
       e.isRage = true
       e.sprite.setTexture('boss-f5-rage')
@@ -764,19 +866,42 @@ export class Floor5Controller implements FloorController {
           return { blocked: false, dmg: Math.round(dmg * 1.5) }
         }
       }
-      // Room 13 side-cell bonus mechanic: enemies resist 25% until all 4 cell lanterns are lit
+      // Room 13 side-cell mandatory mechanic: enemies resist 50% until all 4 cell lanterns are lit
       if (this.currentShape === 'corridor' && !this.corridorAllLit) {
-        return { blocked: false, dmg: Math.max(1, Math.round(dmg * 0.75)) }
+        return { blocked: false, dmg: Math.max(1, Math.round(dmg * 0.5)) }
       }
     }
-    // Boss invulnerable while soul companion is caged!
-    if (e.kind === 'boss-f5' && this.soulIsolated) {
+    // Stealth patrol mid-boss is invincible — dodge behind pillars & reach exit portal!
+    if (e.kind === 'midboss-f5') {
+      if (!isDot && (e.immuneToastTimer ?? 0) <= 0) {
+        e.immuneToastTimer = 0.8
+        host.spawnFloatingText(e.x, e.y - 105, '은신 돌파! 기둥 뒤로!', '#fde047', 650)
+      }
+      return { blocked: true, dmg: 0 }
+    }
+    // Boss invulnerable while soul companion is caged (or warning ring is dropping)!
+    if (e.kind === 'boss-f5' && (this.soulIsolated || this.pendingCage !== null)) {
       if (!isDot && (e.immuneToastTimer ?? 0) <= 0) {
         e.immuneToastTimer = 0.5
         host.spawnRing(e.x, e.y - 54, 0xff4d5a, 78)
         host.spawnFloatingText(e.x, e.y - 135, '케이지 파괴 먼저!', '#ff6b74', 560)
       }
       return { blocked: true, dmg: 0 }
+    }
+    // Burst-proof HP gate at 66% so high-DPS builds can never skip the boss cage gimmick
+    if (e.kind === 'boss-f5' && !this.cageStage66Triggered) {
+      const gateHp = Math.ceil(e.maxHp * 0.66)
+      if (e.hp - dmg <= gateHp) {
+        this.cageStage66Triggered = true
+        e.phaseStage = 1
+        castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
+        for (const sp of FLOOR5_ROOMS[3].bossPhase2Summons ?? []) {
+          host.spawnPortalEnemy(sp.kind, sp.x, sp.y, sp.elite)
+        }
+        host.setBossBanner('독방지기 무명 — "동료를 가두마! 케이지를 부숴보아라!"', 2.4)
+        playSound('gong')
+        return { blocked: false, dmg: Math.max(0, e.hp - gateHp) }
+      }
     }
     return { blocked: false, dmg }
   }
@@ -848,7 +973,295 @@ export class Floor5Controller implements FloorController {
     }
   }
 
+  canClearRoom(host: ArenaHost): boolean {
+    if (this.currentShape === 'corridor' && !this.corridorAllLit) {
+      if (this.clearBlockToastCd <= 0) {
+        this.clearBlockToastCd = 2.0
+        const litCount = this.wallLanterns.filter((item) => item.lit).length
+        host.setNotice(`독방 등불 ${litCount}/${this.wallLanterns.length} 모두 점화해야 다음 구역 개방!`, 2.0)
+      }
+      return false
+    }
+    if (this.currentShape === 'panopticon') {
+      if (!this.room14CageTriggered) {
+        this.room14CageTriggered = true
+        castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
+        return false
+      }
+      if (this.pendingCage !== null || this.soulIsolated || host.enemies.some((o) => o.kind === 'cage' && o.hp > 0)) {
+        if (this.clearBlockToastCd <= 0) {
+          this.clearBlockToastCd = 2.0
+          host.setNotice('🔒 케이지를 부숴 동료를 구출해야 개방됩니다!', 2.0)
+        }
+        return false
+      }
+    }
+    if (this.currentShape === 'stealth') {
+      return this.stealthGoalReached
+    }
+    return true
+  }
+
+  private destroyStealthObjects(): void {
+    this.stealthGoalRing?.destroy()
+    this.stealthGoalRing = undefined
+    this.stealthGoalLabel?.destroy()
+    this.stealthGoalLabel = undefined
+    for (const s of this.stealthSeals) {
+      s.sprite.destroy()
+      s.ring.destroy()
+      s.label.destroy()
+    }
+    this.stealthSeals = []
+    this.stealthGuards.clear()
+  }
+
+  private isLineBlockedByMaze(x1: number, y1: number, x2: number, y2: number): boolean {
+    for (const w of STEALTH_MAZE_WALLS) {
+      if (
+        segmentsIntersect(x1, y1, x2, y2, w.x1, w.y1, w.x2, w.y1) ||
+        segmentsIntersect(x1, y1, x2, y2, w.x2, w.y1, w.x2, w.y2) ||
+        segmentsIntersect(x1, y1, x2, y2, w.x2, w.y2, w.x1, w.y2) ||
+        segmentsIntersect(x1, y1, x2, y2, w.x1, w.y2, w.x1, w.y1)
+      ) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private ensureStealthGuards(wardens: EnemyEntity[]): void {
+    if (this.stealthGuards.size > 0) return
+    const routes: { pts: { x: number; y: number }[]; speed: number; initAngle: number }[] = [
+      // West vertical patrol guard
+      { pts: [{ x: 595, y: 340 }, { x: 595, y: 815 }], speed: 128, initAngle: Math.PI * 0.5 },
+      // East vertical patrol guard (opposite phase)
+      { pts: [{ x: 1453, y: 815 }, { x: 1453, y: 340 }], speed: 128, initAngle: -Math.PI * 0.5 },
+      // Central horizontal sweep guard
+      { pts: [{ x: 640, y: 585 }, { x: 1408, y: 585 }], speed: 140, initAngle: 0 },
+    ]
+    wardens.forEach((w, i) => {
+      // Scale into compact mini-wardens for crisp multi-guard maze navigation!
+      w.baseScale = 0.34
+      w.sprite.setScale(0.34)
+      w.radius = 28
+      const r = routes[i % routes.length]
+      w.x = r.pts[0].x
+      w.y = r.pts[0].y
+      this.stealthGuards.set(w.id, {
+        pts: r.pts,
+        idx: 1,
+        speed: r.speed,
+        angle: r.initAngle,
+        pause: 0,
+        hitCd: 0,
+      })
+    })
+  }
+
+  private updateStealthRoom(dt: number, nowSec: number, host: ArenaHost): void {
+    if (this.currentShape !== 'stealth' || this.stealthGoalReached) return
+    const wardens = host.enemies.filter((o) => o.kind === 'midboss-f5' && o.hp > 0)
+    if (wardens.length === 0) return
+    this.ensureStealthGuards(wardens)
+
+    this.stealthAlarmCd = Math.max(0, this.stealthAlarmCd - dt)
+
+    // 1. Key seals inside left & right drain alcoves (approach + hold F to unlock!)
+    const SEAL_HOLD_SEC = 1.35
+    let unlockedCount = 0
+    for (const s of this.stealthSeals) {
+      if (s.unlocked) {
+        unlockedCount += 1
+        continue
+      }
+      const near = Math.hypot(host.heroX - s.x, host.heroY - s.y) <= 92
+      const pulse = 0.58 + Math.sin(nowSec * (near ? 8 : 5)) * 0.05
+      s.ring.setRotation(nowSec * (near && host.isFHeld ? 4.5 : 1.4)).setScale(pulse, pulse * 0.72)
+      if (near && host.isFHeld) {
+        s.hold = Math.min(SEAL_HOLD_SEC, s.hold + dt)
+        const pct = s.hold / SEAL_HOLD_SEC
+        s.ring.setTint(0xfde047).setAlpha(0.95)
+        s.sprite.setScale(0.42 + Math.sin(nowSec * 36) * 0.015)
+        s.label.setText(`🔓 해제 중 ${Math.round(pct * 100)}%`).setColor('#fde047')
+        if (this.overlayGfx) {
+          this.overlayGfx.lineStyle(6, 0x0f172a, 0.7)
+          this.overlayGfx.strokeCircle(s.x, s.y - 42, 34)
+          this.overlayGfx.lineStyle(6, 0xfde047, 0.95)
+          this.overlayGfx.beginPath()
+          this.overlayGfx.arc(s.x, s.y - 42, 34, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2, false)
+          this.overlayGfx.strokePath()
+          this.overlayDrawn = true
+        }
+        if (s.hold >= SEAL_HOLD_SEC) {
+          s.unlocked = true
+          s.hold = 0
+          unlockedCount += 1
+          s.sprite.setScale(0.42).setTint(0x475569).setAlpha(0.45)
+          s.ring.setTint(0x4ade80).setAlpha(0.28)
+          s.label.setText('✓ 해제').setColor('#4ade80')
+          host.spawnRing(s.x, s.y, 0x22d3ee, 155)
+          host.spawnFloatingText(s.x, s.y - 72, `봉인 해제 (${unlockedCount}/2)!`, '#22d3ee', 900)
+          playSound('clear')
+          playSound('gong')
+        }
+      } else {
+        s.hold = Math.max(0, s.hold - dt * 1.4)
+        s.sprite.setScale(0.42)
+        s.ring.setTint(near ? 0xfde047 : 0x22d3ee).setAlpha(near ? 0.95 : 0.88)
+        s.label
+          .setText(near ? '[F] 꾹 눌러 해제' : '🔒 열쇠 봉인')
+          .setColor(near ? '#fde047' : '#67e8f9')
+        if (s.hold > 0 && this.overlayGfx) {
+          const pct = s.hold / SEAL_HOLD_SEC
+          this.overlayGfx.lineStyle(5, 0x22d3ee, 0.65)
+          this.overlayGfx.beginPath()
+          this.overlayGfx.arc(s.x, s.y - 42, 34, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2, false)
+          this.overlayGfx.strokePath()
+          this.overlayDrawn = true
+        }
+      }
+    }
+
+    const gateOpen = unlockedCount >= this.stealthSeals.length
+    if (this.stealthGoalRing) {
+      this.stealthGoalRing
+        .setTint(gateOpen ? 0x4ade80 : 0xff4d5a)
+        .setRotation(nowSec * (gateOpen ? 2.2 : 0.7))
+        .setScale(gateOpen ? 0.8 + Math.sin(nowSec * 6) * 0.06 : 0.72, (gateOpen ? 0.8 + Math.sin(nowSec * 6) * 0.06 : 0.72) * 0.7)
+    }
+    if (this.stealthGoalLabel) {
+      this.stealthGoalLabel
+        .setText(gateOpen ? '▲ 탈출문 개방! (진입!)' : `🔒 봉인 ${unlockedCount}/2 해제 필요`)
+        .setColor(gateOpen ? '#4ade80' : '#fca5a5')
+    }
+
+    // 2. Move all 3 mini-wardens & test real wall-blocked lantern vision cones
+    let anyExposed = false
+    for (const w of wardens) {
+      const st = this.stealthGuards.get(w.id)
+      if (!st) continue
+      st.hitCd = Math.max(0, st.hitCd - dt)
+
+      if (st.pause > 0) {
+        st.pause -= dt
+        st.angle += Math.sin(nowSec * 2.8 + w.id) * 0.75 * dt
+      } else {
+        const target = st.pts[st.idx]
+        const tx = target.x - w.x
+        const ty = target.y - w.y
+        const td = Math.hypot(tx, ty)
+        if (td > 10) {
+          w.x += (tx / td) * st.speed * dt
+          w.y += (ty / td) * st.speed * dt
+          w.facingX = tx / td
+          const wantAng = Math.atan2(ty, tx)
+          const diff = Phaser.Math.Angle.Wrap(wantAng - st.angle)
+          st.angle += diff * Math.min(1, dt * 6.5)
+        } else {
+          st.idx = (st.idx + 1) % st.pts.length
+          st.pause = 0.55
+        }
+      }
+
+      const ox = w.x
+      const oy = w.y - 24
+      const coneRange = 285
+      const coneHalf = 0.42
+      const dxHero = host.heroX - ox
+      const dyHero = host.heroY - oy
+      const dHero = Math.hypot(dxHero, dyHero)
+      const angDiff = Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(dyHero, dxHero) - st.angle))
+      const inCone = dHero <= coneRange && angDiff <= coneHalf
+      const blocked =
+        this.isLineBlockedByMaze(ox, oy, host.heroX, host.heroY - 16) ||
+        isBlockedByPillar(ox, oy, host.heroX, host.heroY, host.pillars)
+      const exposed = (inCone && !blocked) || dHero <= 42
+      if (exposed) anyExposed = true
+
+      // Draw clipped vision fan (rays stopped by real stone maze walls!)
+      if (this.overlayGfx) {
+        const color = exposed ? 0xff2a3c : 0xffb347
+        this.overlayGfx.fillStyle(color, exposed ? 0.34 : 0.19)
+        this.overlayGfx.beginPath()
+        this.overlayGfx.moveTo(ox, oy)
+        const steps = 10
+        for (let k = 0; k <= steps; k++) {
+          const a = st.angle - coneHalf + (coneHalf * 2 * k) / steps
+          let rayLen = coneRange
+          for (let r = 28; r <= coneRange; r += 26) {
+            if (this.isLineBlockedByMaze(ox, oy, ox + Math.cos(a) * r, oy + Math.sin(a) * r)) {
+              rayLen = r - 12
+              break
+            }
+          }
+          this.overlayGfx.lineTo(ox + Math.cos(a) * rayLen, oy + Math.sin(a) * rayLen)
+        }
+        this.overlayGfx.closePath()
+        this.overlayGfx.fillPath()
+        this.overlayDrawn = true
+      }
+    }
+
+    // 3. Touch lantern light or guard -> instant full reset (position + seals 0/2 + guard positions)!
+    if (anyExposed && this.stealthAlarmCd <= 0) {
+      this.stealthAlarmCd = 1.0
+      if (host.dashTimer <= 0) host.damageHero(10)
+      host.shakeCamera(180, 0.01)
+      host.spawnRing(host.heroX, host.heroY - 22, 0xff2a3c, 130)
+      host.spawnFloatingText(host.heroX, host.heroY - 64, '🚨 발각! 미로 초기화!', '#ff4d5a', 900)
+      for (const s of this.stealthSeals) {
+        s.unlocked = false
+        s.hold = 0
+        s.sprite.setScale(0.42).clearTint().setAlpha(1)
+        s.ring.setTint(0x22d3ee).setAlpha(0.88)
+        s.label.setText('🔒 열쇠 봉인').setColor('#67e8f9')
+      }
+      if (this.stealthGoalRing) {
+        this.stealthGoalRing.setTint(0xff4d5a)
+      }
+      if (this.stealthGoalLabel) {
+        this.stealthGoalLabel.setText(`🔒 봉인 0/${this.stealthSeals.length} 해제 필요`).setColor('#fca5a5')
+      }
+      this.stealthGuards.clear()
+      host.setHeroPos(1024, 915)
+      host.clampHero()
+      playSound('gong')
+      return
+    }
+
+    // 4. Enter unlocked top ornate gate -> instant victory!
+    if (gateOpen && Math.hypot(host.heroX - 1024, host.heroY - 345) <= 78) {
+      this.stealthGoalReached = true
+      this.destroyStealthObjects()
+      host.healHero(25)
+      host.spawnRing(1024, 345, 0x4ade80, 240)
+      host.setBossBanner('✨ 미로 잠입 성공! HP +25 회복!', 2.2)
+      playSound('clear')
+      playSound('gong')
+      for (const w of wardens) {
+        w.hp = 0
+        w.sprite.destroy()
+        w.shadow.destroy()
+        w.eyeGlow.destroy()
+        const idx = host.enemies.indexOf(w)
+        if (idx !== -1) host.enemies.splice(idx, 1)
+      }
+    }
+  }
+
   getBossMeta(boss: EnemyEntity): BossHudMeta | null {
+    if (boss.kind === 'midboss-f5') {
+      const done = this.stealthSeals.filter((s) => s.unlocked).length
+      return {
+        name: "야간 순찰 '등불 교도관' [잠입 돌파]",
+        invulnerable: true,
+        status:
+          done >= this.stealthSeals.length
+            ? '▲ 탈출문 개방! 위로 탈출!'
+            : `열쇠 봉인 ${done}/2 · 기둥 은신 · 철쇄 소리 유인!`,
+      }
+    }
     if (boss.kind !== 'boss-f5') return null
     const name = boss.isRage ? "고독판관 '독방지기 무명' [광폭]" : "고독판관 '독방지기 무명'"
     if (this.soulIsolated) {
@@ -892,6 +1305,8 @@ export class Floor5Controller implements FloorController {
     this.safeZoneGlow = undefined
     this.rageAura?.destroy()
     this.rageAura = undefined
+    this.stealthGoalReached = false
+    this.destroyStealthObjects()
     this.soulIsolated = false
     this.activeLights = []
     this.searchlightExposure = 0
@@ -981,7 +1396,7 @@ export class Floor5Controller implements FloorController {
 
   private updateSearchlight(dt: number, host: ArenaHost): void {
     if (this.currentShape !== 'panopticon') return
-    this.searchlightAngle += 0.74 * dt
+    this.searchlightAngle += 0.9 * dt
     this.searchlightAlarmCd = Math.max(0, this.searchlightAlarmCd - dt)
 
     const ox = PANOPTICON_TOWER.x
@@ -989,25 +1404,31 @@ export class Floor5Controller implements FloorController {
     const heroInCone = this.isInSearchlight(host.heroX, host.heroY)
     if (heroInCone) {
       this.searchlightExposure += dt
-      if (this.searchlightExposure >= 0.82 && this.searchlightAlarmCd <= 0) {
-        this.searchlightAlarmCd = 2.6
+      if (this.searchlightExposure >= 0.4 && this.searchlightAlarmCd <= 0) {
+        this.searchlightAlarmCd = 1.45
         this.searchlightExposure = 0
-        host.spawnRing(host.heroX, host.heroY - 22, 0xff4d5a, 110)
-        host.spawnFloatingText(host.heroX, host.heroY - 66, '🚨 감시탑 포착!', '#ff4d5a', 680)
+        this.lanternDimTimer = Math.max(this.lanternDimTimer, 3.6)
+        if (host.dashTimer <= 0) {
+          host.damageHero(20)
+        }
+        host.shakeCamera(160, 0.008)
+        host.spawnRing(host.heroX, host.heroY - 22, 0xff2a3c, 130)
+        host.spawnFloatingText(host.heroX, host.heroY - 68, '🚨 감시탑 포착! -20', '#ff4d5a', 760)
         const baseAng = Math.atan2(host.heroY - oy, host.heroX - ox)
-        for (let k = -2; k <= 2; k++) {
-          const ang = baseAng + k * 0.19
-          host.spawnEnemyOrb(ox, oy, Math.cos(ang) * 340, Math.sin(ang) * 340, 15, 0.85)
+        for (let k = -3; k <= 3; k++) {
+          const ang = baseAng + k * 0.16
+          host.spawnEnemyOrb(ox, oy, Math.cos(ang) * 395, Math.sin(ang) * 395, 18, 0.88)
         }
         playSound('gong')
       }
     } else {
-      this.searchlightExposure = Math.max(0, this.searchlightExposure - dt * 0.8)
+      this.searchlightExposure = Math.max(0, this.searchlightExposure - dt * 0.6)
     }
 
     if (this.overlayGfx) {
-      const coneColor = heroInCone ? 0xff4d5a : 0xffb347
-      this.overlayGfx.fillStyle(coneColor, heroInCone ? 0.22 : 0.13)
+      const coneColor = heroInCone ? 0xff2a3c : 0xffb347
+      const coneAlpha = heroInCone ? 0.28 + Math.min(0.18, this.searchlightExposure * 0.4) : 0.16
+      this.overlayGfx.fillStyle(coneColor, coneAlpha)
       this.overlayGfx.beginPath()
       this.overlayGfx.moveTo(ox, oy)
       this.overlayGfx.arc(ox, oy, 560, this.searchlightAngle - 0.28, this.searchlightAngle + 0.28)
@@ -1123,8 +1544,8 @@ export class Floor5Controller implements FloorController {
       const heroNorm = Math.abs(host.heroX - DIAMOND_BOUNDS.cx) / rx + Math.abs(host.heroY - DIAMOND_BOUNDS.cy) / ry
       // Physically traps player inside shrinking diamond & burns anyone hugging the closing bars!
       if (heroNorm >= 0.88 && this.crushHitCd <= 0 && host.dashTimer <= 0) {
-        this.crushHitCd = 1.0
-        host.damageHero(16)
+        this.crushHitCd = 0.85
+        host.damageHero(24)
         host.shakeCamera(160, 0.009)
         host.spawnRing(host.heroX, host.heroY - 18, 0xff2a3c, 68)
         host.spawnFloatingText(host.heroX, host.heroY - 58, '철창 압살!', '#ff4d5a', 600)

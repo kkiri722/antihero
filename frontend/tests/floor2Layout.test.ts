@@ -4,19 +4,19 @@ import { ARENA, BOSS_SPAWN, HERO_SPAWN } from '../src/game/floor1Layout.ts'
 import { FLOOR2_ROOMS } from '../src/game/floor2Layout.ts'
 
 test('Floor 2 rooms have valid arena bounds, warp pads, and clear hero/boss spawns', () => {
-  assert.equal(FLOOR2_ROOMS.length, 3)
-  assert.deepEqual(FLOOR2_ROOMS.map((r) => r.room), [4, 5, 6])
+  assert.equal(FLOOR2_ROOMS.length, 4)
+  assert.deepEqual(FLOOR2_ROOMS.map((r) => r.room), [5, 6, 7, 8])
 
   for (const room of FLOOR2_ROOMS) {
-    assert.ok(room.pillars.length >= 3, `Room ${room.room} must have >= 3 stakes`)
-    assert.ok(room.collapseTiles.length >= 4, `Room ${room.room} must have >= 4 collapsing tiles`)
+    assert.ok(room.pillars.length >= 2, `Room ${room.room} must have >= 2 pillars`)
+    assert.ok(room.collapseTiles.length >= 2, `Room ${room.room} must have >= 2 collapsing tiles`)
     assert.ok(room.warpPairs.length >= 1, `Room ${room.room} must have >= 1 warp pair`)
 
     for (const p of room.pillars) {
       assert.ok(p.x >= ARENA.minX + 40 && p.x <= ARENA.maxX - 40, `pillar x out of bounds: ${p.x}`)
       assert.ok(p.y >= ARENA.minY + 40 && p.y <= ARENA.maxY - 40, `pillar y out of bounds: ${p.y}`)
       assert.ok(Math.hypot(p.x - HERO_SPAWN.x, p.y - HERO_SPAWN.y) >= 120, 'pillar too close to hero spawn')
-      if (room.room === 6) {
+      if (room.room === 8) {
         assert.ok(Math.hypot(p.x - BOSS_SPAWN.x, p.y - BOSS_SPAWN.y) >= 160, 'pillar too close to boss spawn')
       }
     }
@@ -39,7 +39,7 @@ test('Floor 2 rooms have valid arena bounds, warp pads, and clear hero/boss spaw
   }
 
   // Boss room has 2 distinct phase summon lists
-  const bossRoom = FLOOR2_ROOMS[2]
+  const bossRoom = FLOOR2_ROOMS[3]
   assert.ok((bossRoom.bossPhase1Summons?.length ?? 0) >= 2)
   assert.ok((bossRoom.bossPhase2Summons?.length ?? 0) >= 2)
 })

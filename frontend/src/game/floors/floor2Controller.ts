@@ -95,7 +95,7 @@ export function castBossF2PlantStake(host: ArenaHost): void {
 
 export class Floor2Controller implements FloorController {
   readonly floor = 2
-  readonly ownedEnemyKinds = ['chain', 'wisp', 'stake', 'boss-f2'] as const
+  readonly ownedEnemyKinds = ['chain', 'wisp', 'stake', 'midboss-f2', 'boss-f2'] as const
   readonly theme = {
     fogFill: 0x12060a,
     fogAlpha: 0.84,
@@ -115,6 +115,7 @@ export class Floor2Controller implements FloorController {
   preload(scene: Phaser.Scene): void {
     scene.load.image('mob-chain-f2', '/game/sprites/mob-chain-f2.webp')
     scene.load.image('mob-wisp-f2', '/game/sprites/mob-wisp-f2.webp')
+    scene.load.image('midboss-f2', '/game/sprites/midboss-f2.webp')
     scene.load.image('boss-f2', '/game/sprites/boss-f2.webp')
     scene.load.image('boss-f2-rage', '/game/sprites/boss-f2-rage.webp')
     scene.load.image('pillar-f2', '/game/props/pillar-f2.webp')
@@ -148,6 +149,9 @@ export class Floor2Controller implements FloorController {
       host.setBossBanner('2층 404 — 발판 붕괴 · 302 워프 주의!', 2.0)
       playSound('gong')
     } else if (roomIndexInFloor === 2) {
+      host.setBossBanner("중간보스 · 게이트웨이 지킴이 — \"링크가 끊겼다!\"", 2.0)
+      playSound('gong')
+    } else if (roomIndexInFloor === 3) {
       host.setBossBanner("단절판관 '허공나루' — \"링크가 끊긴 곳에서 어디로 가려는 게냐...\"", 1.8)
       playSound('gong')
     }
@@ -165,7 +169,7 @@ export class Floor2Controller implements FloorController {
     }
     this.activeBossF2 = null
     for (const o of host.enemies) {
-      if (o.kind === 'boss-f2' && o.hp > 0) {
+      if ((o.kind === 'boss-f2' || o.kind === 'midboss-f2') && o.hp > 0) {
         this.activeBossF2 = o
         break
       }
@@ -264,6 +268,48 @@ export class Floor2Controller implements FloorController {
         e.attackTimer = 2.4
         const ang = Math.atan2(dy, dx)
         host.spawnEnemyOrb(e.x, e.y - 46, Math.cos(ang) * 240, Math.sin(ang) * 240, 12, 0.78)
+      }
+      return
+    }
+
+    // Mid-boss: 게이트웨이 지킴이 (teleports between 302 warp pads + 1-stake preview)
+    if (e.kind === 'midboss-f2') {
+      const hasStake = host.enemies.some((o) => o.kind === 'stake' && o.hp > 0)
+      e.wasInvulnerable = hasStake
+      if (hasStake && this.tetherGfx) {
+        this.tetherGfx.lineStyle(4, 0xf43f5e, 0.55)
+        this.tetherGfx.strokeCircle(e.x, e.y - 48, 72)
+        this.tetherDrawn = true
+      }
+      e.x += (dx / dist) * e.speed * 0.72 * moveMult * dt + e.vx * dt
+      e.y += (dy / dist) * e.speed * 0.72 * moveMult * dt + e.vy * dt
+      e.attackTimer -= dt
+      if (!e.phaseSummoned && e.hp <= e.maxHp * 0.6) {
+        e.phaseSummoned = true
+        host.spawnEnemy('stake', 1024, 470, false)
+        host.setBossBanner('게이트웨이 지킴이 — 말뚝을 먼저 부숴라!', 2.0)
+        playSound('gong')
+      }
+      if (e.attackTimer <= 0) {
+        e.patternStep = (e.patternStep + 1) % 3
+        if (e.patternStep === 0) {
+          e.attackTimer = 2.1
+          castBossF2ChainVolley(e, dx, dy, host)
+        } else if (e.patternStep === 1 && this.warpPads.length >= 2) {
+          e.attackTimer = 2.0
+          const pad = this.warpPads[Math.floor(Math.random() * this.warpPads.length)]
+          host.spawnRing(e.x, e.y - 36, 0x38bdf8, 86)
+          e.x = pad.x
+          e.y = pad.y
+          host.spawnRing(e.x, e.y - 36, 0xf43f5e, 96)
+          const ang = Math.atan2(host.heroY - e.y, host.heroX - e.x)
+          for (let k = -2; k <= 2; k++) {
+            host.spawnEnemyOrb(e.x, e.y - 42, Math.cos(ang + k * 0.22) * 315, Math.sin(ang + k * 0.22) * 315, 14, 0.82)
+          }
+        } else {
+          e.attackTimer = 2.2
+          castBossF2TearFloor(this.collapseTiles, (s, temp) => this.spawnCollapseTile(s, host, temp), host)
+        }
       }
       return
     }
@@ -388,6 +434,14 @@ export class Floor2Controller implements FloorController {
   }
 
   getBossMeta(boss: EnemyEntity, host: ArenaHost): BossHudMeta | null {
+    if (boss.kind === 'midboss-f2') {
+      const hasStake = host.enemies.some((o) => o.kind === 'stake' && o.hp > 0)
+      return {
+        name: "끊긴 다리 '게이트웨이 지킴이' [중간보스]",
+        invulnerable: hasStake,
+        status: hasStake ? '연결된 말뚝 파괴 먼저!' : '302 워프 이동 주의!',
+      }
+    }
     if (boss.kind !== 'boss-f2') return null
     const name = boss.isRage ? "단절판관 '허공나루' [광폭]" : "단절판관 '허공나루'"
     if (host.bossWipe && host.bossWipe.boss === boss) {

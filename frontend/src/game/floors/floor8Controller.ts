@@ -27,12 +27,14 @@ interface LeakPuddle {
 interface ZombieCoreEntity {
   sprite: Phaser.GameObjects.Image
   glow: Phaser.GameObjects.Image
+  label: Phaser.GameObjects.Text
   x: number
   y: number
   vx: number
   vy: number
   state: 'waiting' | 'launched'
   reviveTimer: number
+  maxReviveTimer: number
   life: number
   hitIds: Set<number>
 }
@@ -109,7 +111,7 @@ export class Floor8Controller implements FloorController {
       host.setBossBanner('댕글링 포인터 — [SPACE]로 사슬 절단!', 2.2)
       playSound('gong')
     } else {
-      host.setBossBanner('8층 — 좀비 코어를 [F]로 투척!', 2.2)
+      host.setBossBanner('좀비 사망 → 코어 드롭! 가까이서 [F] 투척 (방치 시 부활)', 3.0)
       playSound('gong')
     }
   }
@@ -286,22 +288,37 @@ export class Floor8Controller implements FloorController {
     const sprite = host.scene.add
       .image(x, y - 16, 'fx-zombie-core-f8')
       .setDepth(21)
-      .setScale(0.34)
+      .setScale(0.36)
+    const label = host.scene.add
+      .text(x, y - 48, '[F] GC 투척', {
+        fontFamily: 'Space Grotesk, Noto Sans KR, sans-serif',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#67e8f9',
+        stroke: '#05080d',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setDepth(35)
     this.cores.push({
       sprite,
       glow,
+      label,
       x,
       y,
       vx: 0,
       vy: 0,
       state: 'waiting',
-      reviveTimer: 2.6,
+      reviveTimer: 3.2,
+      maxReviveTimer: 3.2,
       life: 6.0,
       hitIds: new Set(),
     })
   }
 
   private updateZombieCores(dt: number, nowSec: number, host: ArenaHost, boss?: EnemyEntity): void {
+    const tg = this.tetherGfx
+    if (tg && this.roomIndex !== 1) tg.clear()
     for (let i = this.cores.length - 1; i >= 0; i--) {
       const c = this.cores[i]
       if (c.state === 'waiting') {
@@ -309,18 +326,27 @@ export class Floor8Controller implements FloorController {
         const bob = Math.sin(nowSec * 9 + i) * 3
         c.sprite.setPosition(c.x, c.y - 16 + bob)
         c.glow.setPosition(c.x, c.y - 16 + bob)
-        const urgent = c.reviveTimer < 1.0
-        c.glow.setTint(urgent ? 0xff4d5a : 0x22d3ee).setAlpha(urgent ? 0.58 + Math.sin(nowSec * 22) * 0.25 : 0.42)
+        const urgent = c.reviveTimer < 1.1
+        const inRange = Math.hypot(host.heroX - c.x, host.heroY - c.y) <= 135
+        c.glow
+          .setTint(inRange ? 0xfde047 : urgent ? 0xff4d5a : 0x22d3ee)
+          .setAlpha(inRange ? 0.65 : urgent ? 0.58 + Math.sin(nowSec * 22) * 0.25 : 0.42)
+        c.label
+          .setPosition(c.x, c.y - 48 + bob)
+          .setText(inRange ? `[F] 투척! (${Math.max(0, c.reviveTimer).toFixed(1)}s)` : urgent ? `부활 ${Math.max(0, c.reviveTimer).toFixed(1)}s!` : `코어 ${Math.max(0, c.reviveTimer).toFixed(1)}s`)
+          .setColor(inRange ? '#fde047' : urgent ? '#ff6b74' : '#67e8f9')
+        if (tg) {
+          const pct = Math.max(0, c.reviveTimer / c.maxReviveTimer)
+          tg.lineStyle(inRange ? 3 : 2, inRange ? 0xfde047 : urgent ? 0xff4d5a : 0x22d3ee, inRange ? 0.9 : 0.55)
+          tg.strokeCircle(c.x, c.y - 16 + bob, 20 + pct * 22)
+        }
 
         // Pressing F near a waiting zombie core kicks/throws it toward the boss or nearest enemy!
-        if (
-          host.activeParryWindow &&
-          this.coreKickCooldown <= 0 &&
-          Math.hypot(host.heroX - c.x, host.heroY - c.y) <= 135
-        ) {
+        if (host.activeParryWindow && this.coreKickCooldown <= 0 && inRange) {
           this.coreKickCooldown = 0.25
           c.state = 'launched'
           c.life = 1.6
+          c.label.setVisible(false)
           const target = boss ?? host.enemies.find((e) => e.hp > 0 && Math.hypot(e.x - c.x, e.y - c.y) < 920)
           const ang = target ? Math.atan2(target.y - 36 - c.y, target.x - c.x) : Math.atan2(host.aimY, host.aimX)
           c.vx = Math.cos(ang) * 860
@@ -338,6 +364,7 @@ export class Floor8Controller implements FloorController {
           const ry = c.y
           c.sprite.destroy()
           c.glow.destroy()
+          c.label.destroy()
           this.cores.splice(i, 1)
           // Revive a half-HP zombie process unless killed by player F GC throw!
           const before = new Set(host.enemies.map((e) => e.id))
@@ -360,13 +387,13 @@ export class Floor8Controller implements FloorController {
       this.purgePuddlesNear(c.x, c.y, 92, host)
 
       let consumed = false
-      for (const e of host.enemies) {
+      for (const e of [...host.enemies]) {
         if (e.hp <= 0 || c.hitIds.has(e.id)) continue
         if (Math.hypot(e.x - c.x, e.y - 28 - (c.y - 16)) <= e.radius + 34) {
           c.hitIds.add(e.id)
           if (e.kind === 'boss-f8') {
             const bonus = Math.round(e.maxHp * 0.04)
-            e.hp = Math.max(1, e.hp - bonus)
+            host.damageEnemy?.(e, bonus, 0, 0)
             this.purgePuddlesNear(e.x, e.y, 260, host)
             host.triggerHitstop(0.1)
             host.shakeCamera(200, 0.011)
@@ -376,15 +403,16 @@ export class Floor8Controller implements FloorController {
             consumed = true
             break
           }
-          e.hp -= 220
+          host.damageEnemy?.(e, 260, c.vx * 0.25, c.vy * 0.25)
           host.spawnRing(e.x, e.y - 24, 0x22d3ee, 72)
-          host.spawnFloatingText(e.x, e.y - 52, 'GC -220!', '#22d3ee', 580)
+          host.spawnFloatingText(e.x, e.y - 52, 'GC -260!', '#22d3ee', 580)
         }
       }
 
       if (consumed || c.life <= 0) {
         c.sprite.destroy()
         c.glow.destroy()
+        c.label.destroy()
         this.cores.splice(i, 1)
       }
     }
@@ -497,7 +525,13 @@ export class Floor8Controller implements FloorController {
     }
 
     if (e.kind !== 'boss-f8') return
-    if ((e.groggyTimer ?? 0) > 0 || this.bossRushPhase !== 'idle') return
+    if ((e.groggyTimer ?? 0) > 0) {
+      e.groggyTimer = Math.max(0, (e.groggyTimer ?? 0) - dt)
+      e.sprite.setTint(0xffe066)
+      if (e.groggyTimer <= 0) host.restoreEnemyTint(e)
+      return
+    }
+    if (this.bossRushPhase !== 'idle') return
 
     const hpRatio = e.hp / e.maxHp
     if (!e.isRage && hpRatio <= 0.35) {
@@ -672,6 +706,7 @@ export class Floor8Controller implements FloorController {
     for (const c of this.cores) {
       c.sprite.destroy()
       c.glow.destroy()
+      c.label.destroy()
     }
     this.cores = []
     this.tetherGfx?.destroy()

@@ -10,15 +10,18 @@ import {
   computeClippedBeamLength,
 } from '../src/game/floor6Layout.ts'
 
-test('FLOOR6_ROOMS defines 2 Finale rooms with symmetric pillars, braziers, and King Yeomra', () => {
-  assert.equal(FLOOR6_ROOMS.length, 2)
-  assert.equal(FLOOR6_ROOMS[0].id, 16)
-  assert.equal(FLOOR6_ROOMS[1].id, 17)
+test('FLOOR6_ROOMS defines 3 Finale rooms with symmetric pillars, braziers, mid-boss, and King Yeomra', () => {
+  assert.equal(FLOOR6_ROOMS.length, 3)
+  assert.equal(FLOOR6_ROOMS[0].id, 21)
+  assert.equal(FLOOR6_ROOMS[1].id, 22)
+  assert.equal(FLOOR6_ROOMS[2].id, 23)
   assert.equal(FLOOR6_ROOMS[0].arenaTex, 'arena-f6')
   assert.equal(FLOOR6_ROOMS[1].arenaTex, 'arena-f6')
+  assert.equal(FLOOR6_ROOMS[2].arenaTex, 'arena-f6')
   assert.equal(FLOOR6_ROOMS[0].pillars.length, 4)
-  assert.equal(FLOOR6_ROOMS[1].braziers.length, 4)
-  assert.ok(FLOOR6_ROOMS[1].initialSpawns.some((s) => s.kind === 'boss-f6'))
+  assert.equal(FLOOR6_ROOMS[1].initialSpawns.some((s) => s.kind === 'midboss-f6'), true)
+  assert.equal(FLOOR6_ROOMS[2].braziers.length, 4)
+  assert.ok(FLOOR6_ROOMS[2].initialSpawns.some((s) => s.kind === 'boss-f6'))
 
   // Every corner brazier sits safely OUTSIDE the central rm -rf seal blast radius
   for (const b of FLOOR6_BRAZIERS) {

@@ -211,7 +211,7 @@ const ALL_PATCH_IDS: readonly ForbiddenPatchId[] = [
   'hot_reload',
 ]
 
-export const ACT2_DAMAGE_MULT_CAP = 2.5
+export const ACT2_DAMAGE_MULT_CAP = 2.0
 export const ACT2_TELEGRAPH_MIN_SEC = 0.8
 export const ACT2_BASE_PARRY_CD = 1.4
 export const ACT2_BASE_PARRY_WINDOW = 0.24
@@ -373,9 +373,9 @@ export class Act2LoadoutTracker {
 
   getDamageMult(): number {
     let mult = 1.0
-    if (this.hasPatch('oom_surge')) mult *= 1.4
-    if (this.hasPatch('glass_cannon') && this.parryBuffTimer > 0) mult *= 2.0
-    if (this.overclockStacks > 0) mult *= 1 + this.overclockStacks * 0.06
+    if (this.hasPatch('oom_surge')) mult *= 1.28
+    if (this.hasPatch('glass_cannon') && this.parryBuffTimer > 0) mult *= 1.6
+    if (this.overclockStacks > 0) mult *= 1 + this.overclockStacks * 0.05
     return Math.min(ACT2_DAMAGE_MULT_CAP, mult)
   }
 
@@ -399,15 +399,15 @@ export class Act2LoadoutTracker {
     const base = this.mutationCore ? MUTATION_CORE_META[this.mutationCore].cdSec : 3.5
     const lvBonus = this.mutationCore === 'tx_anchor' && this.coreLevel >= 2 ? 0.82 : 1.0
     let mult = lvBonus
-    if (this.legacyEcho === 'retry_queue') mult *= 0.82
-    if (this.hasPatch('nocache_serial')) mult *= 0.65
-    return base * Math.max(0.42, mult)
+    if (this.legacyEcho === 'retry_queue') mult *= 0.85
+    if (this.hasPatch('nocache_serial')) mult *= 0.75
+    return base * Math.max(0.5, mult)
   }
 
   getGimmickObjDmgMult(): number {
-    let mult = 1.5
-    if (this.legacyEcho === 'retry_queue') mult *= 1.35
-    if (this.hasPatch('sudo_unlock')) mult *= 1.6
+    let mult = 1.35
+    if (this.legacyEcho === 'retry_queue') mult *= 1.2
+    if (this.hasPatch('sudo_unlock')) mult *= 1.45
     return mult
   }
 
@@ -425,8 +425,8 @@ export class Act2LoadoutTracker {
   }
 
   getReflectedDmgMult(): number {
-    let mult = this.mutationCore === 'packet_parry' ? 3.0 : 2.2
-    if (this.legacyEcho === 'last_firewall') mult *= 1.4
+    let mult = this.mutationCore === 'packet_parry' ? 2.4 : 1.9
+    if (this.legacyEcho === 'last_firewall') mult *= 1.25
     return mult
   }
 

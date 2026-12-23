@@ -70,7 +70,7 @@ test('pillars clear hero spawn, boss spawn, and all enemy/wave/summon spawns', (
         Math.hypot(p.x - HERO_SPAWN.x, cy - HERO_SPAWN.y) >= 220,
         `Room ${room.room} pillar (${p.x},${p.y}) too close to hero spawn`
       )
-      if (room.room === 3) {
+      if (room.room === 4) {
         assert.ok(
           Math.hypot(p.x - BOSS_SPAWN.x, cy - BOSS_SPAWN.y) >= 300,
           `Room ${room.room} pillar (${p.x},${p.y}) too close to boss spawn`

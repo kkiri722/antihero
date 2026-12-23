@@ -8,15 +8,15 @@ import {
   clampToFloor8Bounds,
 } from '../src/game/floor8Layout.ts'
 
-test('FLOOR8_ROOMS defines 2 Orphan Memory Hell rooms with 3 outer anchors and boss HP 6400', () => {
+test('FLOOR8_ROOMS defines 2 Orphan Memory Hell rooms with 3 outer anchors and boss HP 10800', () => {
   assert.equal(FLOOR8_ROOMS.length, 2)
-  assert.equal(FLOOR8_ROOMS[0].id, 20)
-  assert.equal(FLOOR8_ROOMS[1].id, 21)
+  assert.equal(FLOOR8_ROOMS[0].id, 26)
+  assert.equal(FLOOR8_ROOMS[1].id, 27)
   assert.equal(FLOOR8_ROOMS[0].arenaTex, 'arena-f8-r1')
   assert.equal(FLOOR8_ROOMS[1].arenaTex, 'arena-f8-r2')
   assert.equal(FLOOR8_ANCHORS.length, 3)
   assert.ok(FLOOR8_ROOMS[1].initialSpawns.some((s) => s.kind === 'boss-f8'))
-  assert.equal(ENEMY_SPAWN_SPECS['boss-f8'].maxHp, 6400)
+  assert.equal(ENEMY_SPAWN_SPECS['boss-f8'].maxHp, 10800)
 })
 
 test('clampToFloor8Bounds constrains heap island and circular pointer ring', () => {

@@ -630,7 +630,7 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
   firePrimary(aimX: number, aimY: number): void {
     const h = this.host
     playSound('throw')
-    const dmg = Math.round(20 * h.tracker.getDamageMult())
+    const dmg = Math.round(16 * h.tracker.getDamageMult())
     const ox = h.heroX + aimX * 22
     const oy = h.heroY - 32 + aimY * 12
     const isOverclockMax = h.tracker.mutationCore === 'overclock_chain' && h.tracker.overclockStacks >= 5
@@ -674,10 +674,10 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
     }
 
     if (core === 'blood_compile') {
-      h.spendBloodCost(12)
+      h.spendBloodCost(14)
       h.shakeCamera(135, 0.007)
       const len = 460
-      const halfW = lv >= 2 ? 42 : 30
+      const halfW = lv >= 2 ? 38 : 28
       const ex = h.heroX + aimX * len
       const ey = h.heroY - 28 + aimY * len
       const gfx = h.scene.add.graphics().setDepth(35)
@@ -690,7 +690,7 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
       h.scene.tweens.add({ targets: gfx, alpha: 0, duration: 240, onComplete: () => gfx.destroy() })
 
       let hits = 0
-      const beamDmg = Math.round((lv >= 2 ? 175 : 135) * dmgMult)
+      const beamDmg = Math.round((lv >= 2 ? 138 : 105) * dmgMult)
       for (const e of [...h.enemies]) {
         const vx = ex - h.heroX
         const vy = ey - (h.heroY - 28)
@@ -702,19 +702,19 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
           const beforeHp = e.hp
           h.damageEnemy(e, beamDmg, aimX * 140, aimY * 140)
           if (lv >= 3 && beforeHp > 0 && e.hp <= 0) {
-            h.healHero(12)
+            h.healHero(8)
             h.spawnRing(e.x, e.y - 20, 0xf43f5e, 110)
           }
         }
       }
       if (hits > 0) {
-        h.healHero(Math.min(lv >= 2 ? 14 : 9, hits * (lv >= 2 ? 5 : 3)))
+        h.healHero(Math.min(lv >= 2 ? 10 : 6, hits * (lv >= 2 ? 4 : 2)))
       }
       return
     }
 
     if (core === 'packet_parry') {
-      const radius = 215
+      const radius = 175
       h.shakeCamera(110, 0.005)
       h.spawnRing(h.heroX, h.heroY - 28, 0x22d3ee, radius)
       let cleared = 0
@@ -748,7 +748,7 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
             const target = h.findNearestEnemy(ox, oy, 720)
             const ang = target ? Math.atan2(target.y - 24 - oy, target.x - ox) : baseAng
             h.spawnPlayerProj(ox, oy, Math.cos(ang) * (lv >= 2 ? 920 : 820), Math.sin(ang) * (lv >= 2 ? 920 : 820), {
-              dmg: Math.max(48, Math.round(odmg * h.tracker.getReflectedDmgMult())),
+              dmg: Math.max(36, Math.round(odmg * h.tracker.getReflectedDmgMult())),
               pierceLeft: lv >= 2 ? 2 : 0,
               homing: lv >= 3,
               strongHoming: lv >= 3,
@@ -778,7 +778,7 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
       h.shakeCamera(100, 0.005)
       h.spawnRing(h.heroX, h.heroY - 26, 0xfacc15, 165)
       h.spawnLightFlash(h.heroX, h.heroY - 26, 0xfacc15, 1.9, 180)
-      const pulseDmg = Math.round((lv >= 2 ? 82 : 62) * dmgMult)
+      const pulseDmg = Math.round((lv >= 2 ? 62 : 46) * dmgMult)
       for (const e of [...h.enemies]) {
         const d = Math.hypot(e.x - h.heroX, e.y - h.heroY)
         if (d <= 165) {
@@ -806,9 +806,9 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
     for (let i = h.projectiles.length - 1; i >= 0; i--) {
       if (h.projectiles[i].fromEnemy) h.removeProjAt(i)
     }
-    const dmg = Math.round(92 * h.tracker.getDamageMult())
-    for (let k = 0; k < 12; k++) {
-      const ang = (Math.PI * 2 * k) / 12
+    const dmg = Math.round(64 * h.tracker.getDamageMult())
+    for (let k = 0; k < 10; k++) {
+      const ang = (Math.PI * 2 * k) / 10
       h.spawnPlayerProj(h.heroX + Math.cos(ang) * 24, h.heroY - 28, Math.cos(ang) * 860, Math.sin(ang) * 860, {
         dmg,
         pierceLeft: 2,
@@ -821,7 +821,7 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
         clearsEnemyOrbs: true,
       })
     }
-    h.tracker.addOverclockStacks(5)
+    h.tracker.addOverclockStacks(3)
     h.spawnFloatingText(h.heroX, h.heroY - 90, 'REFLOG 오버드라이브!', '#fde047', 1000)
   }
 

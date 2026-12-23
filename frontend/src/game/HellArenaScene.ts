@@ -694,7 +694,7 @@ export class HellArenaScene extends Phaser.Scene {
 
   private queueSkippedRewardsBefore(targetRoom: number): void {
     if (targetRoom <= ACT1_FINAL_ROOM) {
-      const skipped = [3, 6, 9, 12, 15].filter((r) => r < targetRoom && !this.claimedRewardRooms.has(r))
+      const skipped = [4, 8, 12, 16, 20].filter((r) => r < targetRoom && !this.claimedRewardRooms.has(r))
       if (this.cfg.profile.mode === 'solo') {
         for (const r of skipped) {
           this.claimedRewardRooms.add(r)
@@ -706,9 +706,8 @@ export class HellArenaScene extends Phaser.Scene {
       }
       this.pendingJumpRewards.push(...skipped)
       } else if (targetRoom > ACT2_FIRST_ROOM) {
-        if (!this.claimedRewardRooms.has(18)) this.pendingJumpRewards.push(18)
-        if (targetRoom >= 20 && !this.claimedRewardRooms.has(19)) this.pendingJumpRewards.push(19)
-        if (targetRoom >= 21 && !this.claimedRewardRooms.has(20)) this.pendingJumpRewards.push(20)
+        if (!this.claimedRewardRooms.has(24)) this.pendingJumpRewards.push(24)
+        if (targetRoom >= 26 && !this.claimedRewardRooms.has(25)) this.pendingJumpRewards.push(25)
       }
   }
 
@@ -730,21 +729,21 @@ export class HellArenaScene extends Phaser.Scene {
     this.inputAdapter.reset()
 
     if (nextRoom === ACT2_FIRST_ROOM) {
-      this.pendingAct2PatchAfterCore = true
-      this.evolvedNotice = '건너뛴 7층 1방 강화 (변이 코어 → 패치)'
+      this.pendingAct2PatchAfterCore = false
+      this.evolvedNotice = '건너뛴 7층 1방 강화 (변이 코어 1종)'
       this.evolvedTimer = 99
       this.bus.emit('act2Choices', {
         title: '건너뛴 7층 · 변이 코어 1종 선택 (Lv.1)',
-        subtitle: '선택 후 금지된 패치를 1장 더 고르고 진행합니다.',
+        subtitle: '2막 전용 전투 스타일을 선택하고 진행합니다.',
         choices: this.act2Tracker.rollCoreChoices(),
       })
       this.emitHud()
       return true
     }
 
-    if (nextRoom === 19 || nextRoom === 20) {
+    if (nextRoom === 25) {
       const patches = this.act2Tracker.rollPatchChoices(3)
-      const isEvo = nextRoom === 19 && this.act2Tracker.mutationCore && this.act2Tracker.coreLevel < 3
+      const isEvo = Boolean(this.act2Tracker.mutationCore && this.act2Tracker.coreLevel < 3)
       const choices: Act2ChoiceCard[] = isEvo
         ? [
             {
@@ -760,10 +759,10 @@ export class HellArenaScene extends Phaser.Scene {
           ]
         : patches
       if (choices.length > 0) {
-        this.evolvedNotice = nextRoom === 19 ? '건너뛴 7층 보스 강화' : '건너뛴 8층 1방 패치 선택'
+        this.evolvedNotice = '건너뛴 7층 보스 강화'
         this.evolvedTimer = 99
         this.bus.emit('act2Choices', {
-          title: nextRoom === 19 ? '건너뛴 7층 보스 · 코어 진화 / 패치 선택' : '건너뛴 8층 · 금지된 패치 1장 선택',
+          title: '건너뛴 7층 보스 · 코어 진화 / 패치 선택',
           subtitle: '선택을 마치고 다음 방으로 진입합니다.',
           choices,
         })
@@ -1138,6 +1137,7 @@ export class HellArenaScene extends Phaser.Scene {
         self.host.spawnFloatingText(self.heroX, self.heroY - 72, `HP -${loss}!`, '#ff4d5a', 820)
       },
       restoreEnemyTint: (e) => self.restoreEnemyTint(e),
+      damageEnemy: (e, rawDmg, kx = 0, ky = 0) => self.damageEnemy(e, rawDmg, kx, ky),
       clampHero: () => {
         self.clampAndPushPillars(self.heroX, self.heroY, 20, (nx, ny) => {
           self.heroX = nx
@@ -1193,6 +1193,7 @@ export class HellArenaScene extends Phaser.Scene {
       getAct2TelegraphDuration: (baseSec) => self.act2Tracker.getTelegraphDuration(baseSec),
       get hasTxTraceEcho() { return self.isAct2 && self.act2Tracker.legacyEcho === 'tx_trace' },
       get activeParryWindow() { return self.activeParryWindowTimer > 0 },
+      get isFHeld() { return self.inputAdapter?.isFHeld ?? false },
     }
   }
 
@@ -2729,13 +2730,14 @@ export class HellArenaScene extends Phaser.Scene {
     this.prevHeroX = this.heroX
 
     // Check room clear (only when no active enemies, portals, or queued waves remain)
-    const activeHostiles = this.enemies.filter((e) => e.kind !== 'stake' && e.kind !== 'cage' && e.kind !== 'brazierCore')
+    const activeHostiles = this.enemies.filter((e) => e.hp > 0 && e.kind !== 'stake' && e.kind !== 'cage' && e.kind !== 'brazierCore')
     if (
       activeHostiles.length === 0 &&
       this.pendingPortalCount === 0 &&
       this.pendingWaves.length === 0 &&
       !this.roomPaused &&
-      !this.runEnded
+      !this.runEnded &&
+      (this.activeFloor.canClearRoom?.(this.host) ?? true)
     ) {
       if (!this.fogClearedForRoom) {
         this.fogClearedForRoom = true
@@ -2747,36 +2749,38 @@ export class HellArenaScene extends Phaser.Scene {
       const isStageBossRoom = isBossRoomNumber(this.currentRoom)
       if (!isStageBossRoom) {
         this.roomPaused = true
-        if (this.currentRoom === 18) {
-          this.pendingAct2PatchAfterCore = true
+        if (this.currentRoom === 24) {
+          this.pendingAct2PatchAfterCore = false
           this.evolvedNotice = '경사 투입구 돌파! 변이 코어 1종을 선택하세요'
           this.evolvedTimer = 1.8
           this.bus.emit('act2Choices', {
             title: '변이 코어 1종 선택 (Lv.1)',
-            subtitle: '2막 전용 전투 스타일을 선택합니다. 선택 후 금지된 패치를 1장 더 고릅니다.',
+            subtitle: '2막 전용 전투 스타일을 선택합니다.',
             choices: this.act2Tracker.rollCoreChoices(),
           })
           this.emitHud()
           return
         }
-        if (this.currentRoom === 20) {
-          const patchChoices = this.act2Tracker.rollPatchChoices(3)
-          if (patchChoices.length > 0) {
-            this.evolvedNotice = '끊어진 힙 섬 돌파! 금지된 패치 1장 선택'
-            this.evolvedTimer = 1.8
-            this.bus.emit('act2Choices', {
-              title: '금지된 패치 1개 선택 (중복 금지)',
-              subtitle: '강력한 장점과 제약을 함께 받아들여 8층 보스에 맞서라',
-              choices: patchChoices,
-            })
-            this.emitHud()
-            return
-          }
-        }
-        const baseHeal = Math.round((this.currentRoom === 16 ? 25 : 10) * (this.isAct2 ? this.act2Tracker.getRoomHealMult() : 1.0))
+        const isMidBossClear =
+          this.currentRoom === 3 ||
+          this.currentRoom === 7 ||
+          this.currentRoom === 11 ||
+          this.currentRoom === 15 ||
+          this.currentRoom === 19 ||
+          this.currentRoom === 22
+        const baseHeal = Math.round(
+          (isMidBossClear || this.currentRoom === 21 ? 25 : this.currentRoom === 26 ? 15 : 10) *
+            (this.isAct2 ? this.act2Tracker.getRoomHealMult() : 1.0)
+        )
         const heal = Math.min(baseHeal, this.heroMaxHp - this.heroHp)
         this.heroHp += heal
-        this.evolvedNotice = heal > 0 ? `구역 돌파! 다음 방으로 이동 (HP +${Math.round(heal)})` : '구역 돌파! 다음 방으로 이동...'
+        this.evolvedNotice = isMidBossClear
+          ? heal > 0
+            ? `중간보스 돌파! HP +${Math.round(heal)} · 층 보스 진입!`
+            : '중간보스 돌파! 층 보스 진입!'
+          : heal > 0
+            ? `구역 돌파! 다음 방으로 이동 (HP +${Math.round(heal)})`
+            : '구역 돌파! 다음 방으로 이동...'
         this.evolvedTimer = 1.4
         this.emitHud()
         this.roomAdvanceTimer = this.time.delayedCall(620, () => {
@@ -2797,10 +2801,10 @@ export class HellArenaScene extends Phaser.Scene {
             this.finishRun(true)
           }
         })
-      } else if (this.currentRoom === 19) {
+      } else if (this.currentRoom === 25) {
         // Act 2 Floor 7 cleared -> offer core evolution / patch choice and continue to Floor 8!
         this.roomPaused = true
-        this.claimedRewardRooms.add(19)
+        this.claimedRewardRooms.add(25)
         const patches = this.act2Tracker.rollPatchChoices(3)
         const choices: Act2ChoiceCard[] =
           this.act2Tracker.mutationCore && this.act2Tracker.coreLevel < 3
@@ -2826,7 +2830,7 @@ export class HellArenaScene extends Phaser.Scene {
           this.emitHud()
           return
         }
-        this.transitionToRoom(20)
+        this.transitionToRoom(26)
       } else if (this.currentRoom >= TOTAL_ROOMS) {
         // Act 2 Floor 8 cleared
         this.roomPaused = true
@@ -4027,7 +4031,7 @@ export class HellArenaScene extends Phaser.Scene {
     const boss = this.enemies.find((e) => isBossKind(e.kind))
     const roomLabel = ALL_FLOOR_ROOMS[this.currentRoom - 1]?.label ?? ALL_FLOOR_ROOMS[0].label
     const queuedCount = this.pendingWaves.reduce((sum, w) => sum + w.spawns.length, 0)
-    const activeHostiles = this.enemies.filter((e) => e.kind !== 'stake' && e.kind !== 'cage' && e.kind !== 'brazierCore').length
+    const activeHostiles = this.enemies.filter((e) => e.hp > 0 && e.kind !== 'stake' && e.kind !== 'cage' && e.kind !== 'brazierCore').length
     const bossMeta = boss ? this.enemyOwnerMap.get(boss.kind)?.getBossMeta?.(boss, this.host) ?? null : null
     const bossName = bossMeta?.name ?? null
     const bossInvulnerable = bossMeta?.invulnerable ?? false

@@ -39,7 +39,7 @@ export function castBossF1ProcrastinationSeal(host: ArenaHost): void {
 
 export class Floor1Controller implements FloorController {
   readonly floor = 1
-  readonly ownedEnemyKinds = ['todo', 'bat', 'boss'] as const
+  readonly ownedEnemyKinds = ['todo', 'bat', 'midboss-f1', 'boss'] as const
   readonly theme = {
     fogFill: 0x060911,
     fogAlpha: 0.86,
@@ -54,6 +54,8 @@ export class Floor1Controller implements FloorController {
     scene.load.image('pillar-f1', '/game/props/pillar-f1.webp')
     scene.load.image('mob-todo', '/game/sprites/mob-todo.webp')
     scene.load.image('mob-bat', '/game/sprites/mob-bat.webp')
+    scene.load.image('midboss-f1', '/game/sprites/midboss-f1.webp')
+    scene.load.image('proj-clock-f1', '/game/fx/proj-clock-f1.webp')
     scene.load.image('boss-f1', '/game/sprites/boss-f1.webp')
   }
 
@@ -66,7 +68,10 @@ export class Floor1Controller implements FloorController {
       host.spawnSlowZone(z.x, z.y, z.w, z.h)
     }
     if (roomIndexInFloor === 2) {
-      host.setBossBanner("태만판관 '만년초안' — \"내일 고치면 될 걸 왜 벌써 왔어...\"", 1.6)
+      host.setBossBanner("중간보스 · 스누즈 장승 — \"5분만 더 자자...\"", 2.0)
+      playSound('gong')
+    } else if (roomIndexInFloor === 3) {
+      host.setBossBanner("태만판관 '만년초안' — \"내일 고치면 될 걸 왜 벌써 왔어...\"", 1.8)
       playSound('gong')
     }
   }
@@ -159,6 +164,50 @@ export class Floor1Controller implements FloorController {
       return
     }
 
+    // Mid-boss: 스누즈 장승 (snappy 1-3 pacing)
+    if (e.kind === 'midboss-f1') {
+      e.x += (dx / dist) * e.speed * 0.65 * moveMult * dt + e.vx * dt
+      e.y += (dy / dist) * e.speed * 0.65 * moveMult * dt + e.vy * dt
+      e.attackTimer -= dt
+      if (!e.phaseSummoned && e.hp <= e.maxHp * 0.5) {
+        e.phaseSummoned = true
+        host.setBossBanner('스누즈 장승 — "알람 끈다... 5분만 더!"', 1.8)
+        host.spawnRing(e.x, e.y - 40, 0xf5c542, 165)
+        castBossF1ProcrastinationSeal(host)
+        host.scene.time.delayedCall(450, () => {
+          if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0) {
+            castBossF1ProcrastinationSeal(host)
+          }
+        })
+      }
+      if (e.attackTimer <= 0) {
+        e.patternStep = (e.patternStep + 1) % 2
+        if (e.patternStep === 0) {
+          e.attackTimer = 2.0
+          const baseAng = Math.atan2(dy, dx)
+          for (let k = -2; k <= 2; k++) {
+            const ang = baseAng + k * 0.24
+            if (host.spawnSpecialEnemyProj) {
+              host.spawnSpecialEnemyProj(e.x, e.y - 46, Math.cos(ang) * 300, Math.sin(ang) * 300, {
+                texture: 'proj-clock-f1',
+                dmg: 14,
+                scale: 0.26,
+                radius: 16,
+                life: 4.0,
+                spinRate: 0,
+              })
+            } else {
+              host.spawnEnemyOrb(e.x, e.y - 46, Math.cos(ang) * 290, Math.sin(ang) * 290, 14, 0.82)
+            }
+          }
+        } else {
+          e.attackTimer = 2.1
+          castBossF1ProcrastinationSeal(host)
+        }
+      }
+      return
+    }
+
     // Boss: 만년초안
     e.x += (dx / dist) * e.speed * 0.72 * moveMult * dt + e.vx * dt
     e.y += (dy / dist) * e.speed * 0.72 * moveMult * dt + e.vy * dt
@@ -190,7 +239,10 @@ export class Floor1Controller implements FloorController {
     }
   }
 
-  getBossMeta(): BossHudMeta {
+  getBossMeta(boss: EnemyEntity): BossHudMeta {
+    if (boss.kind === 'midboss-f1') {
+      return { name: "미룬 시계 '스누즈 장승' [중간보스]", invulnerable: false, status: null }
+    }
     return { name: "태만판관 '만년초안'", invulnerable: false, status: null }
   }
 

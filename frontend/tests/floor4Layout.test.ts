@@ -19,11 +19,12 @@ import {
 } from '../src/game/floor4Layout.ts'
 
 test('Floor 4 rooms define rect, octagon, and circle arenas with valid spawns and wall gaps', () => {
-  assert.equal(FLOOR4_ROOMS.length, 3)
+  assert.equal(FLOOR4_ROOMS.length, 4)
   assert.equal(FLOOR4_ROOMS[0].shape, 'rect')
   assert.equal(FLOOR4_ROOMS[1].shape, 'octagon')
-  assert.equal(FLOOR4_ROOMS[2].shape, 'circle')
-  assert.equal(FLOOR4_ROOMS[2].pillars.length, 6)
+  assert.equal(FLOOR4_ROOMS[2].shape, 'octagon')
+  assert.equal(FLOOR4_ROOMS[3].shape, 'circle')
+  assert.equal(FLOOR4_ROOMS[3].pillars.length, 6)
 
   // Room 1 central mirror wall leaves generous top/bottom clearance
   const wall = FLOOR4_ROOMS[0].mirrorWalls[0]
