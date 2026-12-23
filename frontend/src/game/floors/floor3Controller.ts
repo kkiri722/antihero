@@ -121,22 +121,29 @@ export class Floor3Controller implements FloorController {
   private tetherGfx?: Phaser.GameObjects.Graphics
   private tetherDrawn = false
   private gazeGfx?: Phaser.GameObjects.Graphics
+  private freezeBannerText?: Phaser.GameObjects.Text
+  private activeTimers: Phaser.Time.TimerEvent[] = []
+  private midWindupTimer = 0
+  private midAimAng = 0
+  private midPendingPattern: 'brush_slash' | 'dash_slash' | null = null
   private freezeState: {
     phase: 'idle' | 'warn' | 'watch'
     timer: number
+    duration: number
+    watchElapsed: number
     anchorX: number
     anchorY: number
     caught: boolean
-    stage75Done: boolean
-    stage38Done: boolean
+    triggered: boolean
   } = {
     phase: 'idle',
     timer: 0,
+    duration: 1.6,
+    watchElapsed: 0,
     anchorX: 0,
     anchorY: 0,
     caught: false,
-    stage75Done: false,
-    stage38Done: false,
+    triggered: false,
   }
 
   preload(scene: Phaser.Scene): void {
@@ -150,11 +157,25 @@ export class Floor3Controller implements FloorController {
     scene.load.image('fx-fog-f3', '/game/fx/fx-fog-f3.webp')
     scene.load.image('tex-inkpool', '/game/textures/decal-inkpool-f3.webp')
     scene.load.image('tex-inkpool-active', '/game/textures/decal-inkpool-f3-active.webp')
+    if (!scene.textures.exists('fx-slash-arc-f6')) {
+      scene.load.image('fx-slash-arc-f6', '/game/fx/fx-slash-arc-f6.webp')
+    }
   }
 
   init(host: ArenaHost): void {
     this.tetherGfx = host.scene.add.graphics().setDepth(26)
     this.gazeGfx = host.scene.add.graphics().setDepth(41)
+    this.freezeBannerText = host.scene.add
+      .text(1024, 385, '', {
+        fontFamily: 'East Sea Dokdo, Noto Sans KR, sans-serif',
+        fontSize: '46px',
+        color: '#fde047',
+        stroke: '#090a0f',
+        strokeThickness: 6,
+      })
+      .setOrigin(0.5)
+      .setDepth(42)
+      .setVisible(false)
   }
 
   onRoomLoad(roomIndexInFloor: number, _roomNum: number, host: ArenaHost): void {
@@ -177,16 +198,20 @@ export class Floor3Controller implements FloorController {
       playSound('gong')
     } else if (roomIndexInFloor === 2) {
       this.qteTriggered = false
+      this.midWindupTimer = 0
+      this.midPendingPattern = null
       this.freezeState = {
         phase: 'idle',
         timer: 0,
+        duration: 1.6,
+        watchElapsed: 0,
         anchorX: 0,
         anchorY: 0,
         caught: false,
-        stage75Done: false,
-        stage38Done: false,
+        triggered: false,
       }
-      host.setBossBanner("중간보스 · 먹칠 판서 — \"눈을 뜨면… 멈춰라!\"", 2.2)
+      this.freezeBannerText?.setVisible(false)
+      host.setBossBanner("중간보스 · 먹칠 판서 — 붓 검기를 피하고, 붉게 빛나면 멈춰라!", 2.2)
       playSound('gong')
     } else if (roomIndexInFloor === 3) {
       this.qteTriggered = false
@@ -214,10 +239,15 @@ export class Floor3Controller implements FloorController {
     return 'keep'
   }
 
-  beginEnemyFrame(): void {
+  beginEnemyFrame(host: ArenaHost): void {
     if (this.tetherDrawn) {
       this.tetherGfx?.clear()
       this.tetherDrawn = false
+    }
+    if (this.freezeState.phase !== 'idle' && !host.enemies.some((o) => o.kind === 'midboss-f3' && o.hp > 0)) {
+      this.freezeState.phase = 'idle'
+      this.gazeGfx?.clear()
+      this.freezeBannerText?.setVisible(false)
     }
   }
 
@@ -282,12 +312,13 @@ export class Floor3Controller implements FloorController {
       return
     }
 
-    // Mid-boss: 먹칠 판서 (Red Light Green Light "무궁화 꽃이 피었습니다!" + ink sweeps)
+    // Mid-boss: 먹칠 판서 (ink-brush sword-waves, single-stroke dash slash, clear fair Red Light Green Light)
     if (e.kind === 'midboss-f3') {
       const gg = this.gazeGfx
       if (gg) gg.clear()
 
       if ((e.groggyTimer ?? 0) > 0) {
+        this.freezeBannerText?.setVisible(false)
         e.groggyTimer = Math.max(0, (e.groggyTimer ?? 0) - dt)
         e.sprite.setTint(0xffe066)
         if (e.groggyTimer <= 0) host.restoreEnemyTint(e)
@@ -298,19 +329,32 @@ export class Floor3Controller implements FloorController {
       if (fs.phase === 'warn') {
         fs.timer -= dt
         e.sprite.setTint(0xfde047)
+        const ratio = Math.max(0, Math.min(1, fs.timer / fs.duration))
+        if (this.freezeBannerText) {
+          this.freezeBannerText
+            .setVisible(true)
+            .setColor('#fde047')
+            .setText('무궁화 꽃이 피었습니다!')
+            .setPosition(1024, 382)
+        }
         if (gg) {
-          const pulse = 0.25 + Math.sin(host.nowMs * 0.025) * 0.12
-          gg.lineStyle(4, 0xfde047, pulse + 0.35)
-          gg.strokeCircle(e.x, e.y - 52, 66 + (1 - Math.max(0, fs.timer / 1.15)) * 24)
+          gg.lineStyle(4, 0xfde047, 0.72)
+          gg.strokeCircle(e.x, e.y - 52, 68 + (1 - ratio) * 26)
+          // Clear shrinking gold countdown bar below banner
+          gg.fillStyle(0x090a0f, 0.72)
+          gg.fillRect(854, 418, 340, 12)
+          gg.fillStyle(0xfde047, 0.92)
+          gg.fillRect(856, 420, 336 * ratio, 8)
         }
         if (fs.timer <= 0) {
           fs.phase = 'watch'
-          fs.timer = 1.85
+          fs.duration = 1.6
+          fs.timer = 1.6
+          fs.watchElapsed = 0
           fs.anchorX = host.heroX
           fs.anchorY = host.heroY
           fs.caught = false
           host.clearEnemyProjectiles()
-          host.setBossBanner('🔴 얼음! 움직이지 마! (1.8초)', 1.9)
           playSound('gong')
         }
         return
@@ -318,55 +362,150 @@ export class Floor3Controller implements FloorController {
 
       if (fs.phase === 'watch') {
         fs.timer -= dt
+        fs.watchElapsed += dt
         e.sprite.setTint(0xff4d5a)
+        const ratio = Math.max(0, Math.min(1, fs.timer / fs.duration))
         const moved = Math.hypot(host.heroX - fs.anchorX, host.heroY - fs.anchorY)
-        if (gg) {
-          gg.fillStyle(0x991b1b, 0.16)
-          gg.fillRect(0, 0, 2048, 1152)
-          gg.lineStyle(4, 0xff2a2a, 0.8)
-          gg.strokeCircle(e.x, e.y - 52, 74 + Math.sin(host.nowMs * 0.02) * 8)
-          gg.lineStyle(3, moved > 12 ? 0xff4d5a : 0x4ade80, 0.9)
-          gg.strokeCircle(fs.anchorX, fs.anchorY - 12, 22)
+        const inGrace = fs.watchElapsed < 0.32
+        const tol = 48
+        if (this.freezeBannerText) {
+          this.freezeBannerText
+            .setVisible(true)
+            .setColor('#ff5c66')
+            .setText(fs.caught ? '움직였다!' : '멈춰! (이동 금지)')
+            .setPosition(1024, 382)
         }
-        if (!fs.caught && moved > 22) {
+        if (gg) {
+          // Subtle red border vignette (keeps arena crisp & readable)
+          gg.lineStyle(18, 0xdc2626, 0.38)
+          gg.strokeRect(9, 9, 2030, 1134)
+          // Shrinking red countdown bar
+          gg.fillStyle(0x090a0f, 0.76)
+          gg.fillRect(854, 418, 340, 12)
+          gg.fillStyle(0xff4d5a, 0.95)
+          gg.fillRect(856, 420, 336 * ratio, 8)
+          // Clear circular safe-zone ring around initial anchor
+          const ringColor = fs.caught ? 0xff4d5a : moved > tol * 0.55 ? 0xfbbf24 : 0x4ade80
+          gg.lineStyle(3.5, ringColor, 0.92)
+          gg.strokeCircle(fs.anchorX, fs.anchorY - 16, tol)
+          gg.lineStyle(4, 0xff4d5a, 0.78)
+          gg.strokeCircle(e.x, e.y - 52, 74 + Math.sin(host.nowMs * 0.02) * 8)
+        }
+        if (!fs.caught && !inGrace && moved > tol) {
           fs.caught = true
-          host.damageHero(20)
-          host.shakeCamera(180, 0.01)
-          host.spawnRing(host.heroX, host.heroY - 22, 0xff2a2a, 140)
-          host.spawnFloatingText(host.heroX, host.heroY - 68, '🚨 움직임 감지! -20', '#ff4d5a', 820)
+          host.damageHero(12)
+          host.shakeCamera(160, 0.008)
+          host.spawnRing(host.heroX, host.heroY - 22, 0xff4d5a, 130)
+          host.spawnFloatingText(host.heroX, host.heroY - 68, '움직였다! -12 HP', '#ff4d5a', 820)
           playSound('hit')
-          playSound('gong')
         }
         if (fs.timer <= 0) {
           fs.phase = 'idle'
           if (gg) gg.clear()
+          this.freezeBannerText?.setVisible(false)
           host.restoreEnemyTint(e)
           if (!fs.caught) {
-            e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.1))
-            e.groggyTimer = 2.4
-            host.spawnRing(e.x, e.y - 52, 0x4ade80, 210)
-            host.spawnFloatingText(host.heroX, host.heroY - 68, '✨ 통과! 보스 그로기!', '#4ade80', 850)
-            host.setBossBanner('⚡ 무궁화 통과! 2.4초 그로기!', 2.0)
+            e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.12))
+            e.groggyTimer = 2.8
+            host.spawnRing(e.x, e.y - 52, 0x4ade80, 220)
+            host.spawnFloatingText(host.heroX, host.heroY - 68, '통과! 보스 그로기!', '#4ade80', 850)
+            host.setBossBanner('⚡ 무궁화 통과! 2.8초 그로기!', 2.0)
             playSound('clear')
           } else {
             e.attackTimer = 1.6
-            host.setBossBanner('발각! 다시 집중!', 1.5)
           }
         }
         return
       }
 
-      e.x += (dx / dist) * e.speed * 0.65 * moveMult * dt + e.vx * dt
-      e.y += (dy / dist) * e.speed * 0.65 * moveMult * dt + e.vy * dt
+      // Active brush-weapon windup
+      if (this.midPendingPattern && this.midWindupTimer > 0) {
+        this.midWindupTimer -= dt
+        const cx = e.x
+        const cy = e.y - 44
+        if (this.midPendingPattern === 'brush_slash') {
+          for (const off of [-0.18, 0.18]) {
+            const a = this.midAimAng + off
+            host.telegraphGfx.lineStyle(3.5, 0xe2e8f0, 0.72)
+            host.telegraphGfx.lineBetween(cx, cy, cx + Math.cos(a) * 260, cy + Math.sin(a) * 260)
+          }
+        } else {
+          host.telegraphGfx.lineStyle(5, 0xe5e0d5, 0.78)
+          host.telegraphGfx.lineBetween(cx, cy, cx + Math.cos(this.midAimAng) * 240, cy + Math.sin(this.midAimAng) * 240)
+        }
+        e.sprite.setTint(0xcbd5e1)
+        if (this.midWindupTimer <= 0) {
+          host.restoreEnemyTint(e)
+          const pattern = this.midPendingPattern
+          const ang = this.midAimAng
+          this.midPendingPattern = null
+          if (pattern === 'brush_slash') {
+            playSound('throw')
+            host.shakeCamera(85, 0.004)
+            host.spawnRing(cx, cy, 0xcbd5e1, 88)
+            const firePair = (angleOffset: number, tint: number) => {
+              for (const off of [-0.18, 0.18]) {
+                const a = ang + off + angleOffset
+                if (host.spawnSpecialEnemyProj) {
+                  host.spawnSpecialEnemyProj(cx, cy, Math.cos(a) * 395, Math.sin(a) * 395, {
+                    texture: 'fx-slash-arc-f6',
+                    dmg: 15,
+                    scale: 0.44,
+                    radius: 26,
+                    life: 2.2,
+                    tint,
+                  })
+                } else {
+                  host.spawnEnemyOrb(cx, cy, Math.cos(a) * 310, Math.sin(a) * 310, 14, 0.85)
+                }
+              }
+            }
+            firePair(0, 0x334155)
+            const tm = host.scene.time.delayedCall(280, () => {
+              if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
+              if (this.freezeState.phase !== 'idle') return
+              playSound('throw')
+              firePair(0.12, 0xe2e8f0)
+            })
+            this.activeTimers.push(tm)
+          } else {
+            playSound('dash')
+            host.shakeCamera(110, 0.005)
+            host.spawnRing(cx, cy, 0x1e293b, 96)
+            e.x = Phaser.Math.Clamp(e.x + Math.cos(ang) * 215, ARENA.minX + 68, ARENA.maxX - 68)
+            e.y = Phaser.Math.Clamp(e.y + Math.sin(ang) * 165, ARENA.minY + 68, ARENA.maxY - 68)
+            host.spawnRing(e.x, e.y - 40, 0xe2e8f0, 110)
+            for (const off of [-0.52, 0.52]) {
+              const a = ang + off
+              if (host.spawnSpecialEnemyProj) {
+                host.spawnSpecialEnemyProj(e.x, e.y - 40, Math.cos(a) * 380, Math.sin(a) * 380, {
+                  texture: 'fx-slash-arc-f6',
+                  dmg: 15,
+                  scale: 0.42,
+                  radius: 24,
+                  life: 2.1,
+                  tint: 0xcbd5e1,
+                })
+              } else {
+                host.spawnEnemyOrb(e.x, e.y - 40, Math.cos(a) * 300, Math.sin(a) * 300, 14, 0.85)
+              }
+            }
+          }
+        }
+        return
+      }
+
+      e.x += (dx / dist) * e.speed * 0.68 * moveMult * dt + e.vx * dt
+      e.y += (dy / dist) * e.speed * 0.68 * moveMult * dt + e.vy * dt
       e.attackTimer -= dt
 
-      if ((!fs.stage75Done && e.hp <= e.maxHp * 0.75) || (!fs.stage38Done && e.hp <= e.maxHp * 0.38)) {
-        if (!fs.stage75Done && e.hp <= e.maxHp * 0.75) fs.stage75Done = true
-        else fs.stage38Done = true
+      if (!fs.triggered && e.hp <= e.maxHp * 0.55) {
+        fs.triggered = true
         fs.phase = 'warn'
-        fs.timer = 1.15
+        fs.duration = 1.6
+        fs.timer = 1.6
+        fs.watchElapsed = 0
         host.clearEnemyProjectiles()
-        host.setBossBanner('👁 무궁화 꽃이 피었습니다! 멈출 준비!', 1.4)
         playSound('moktak')
         return
       }
@@ -374,14 +513,18 @@ export class Floor3Controller implements FloorController {
       if (e.attackTimer <= 0) {
         e.patternStep = (e.patternStep + 1) % 3
         if (e.patternStep === 0) {
-          e.attackTimer = 2.3
-          castBossF3InkWave(e, host)
+          e.attackTimer = 2.15
+          this.midPendingPattern = 'brush_slash'
+          this.midWindupTimer = 0.36
+          this.midAimAng = Math.atan2(dy, dx)
         } else if (e.patternStep === 1) {
           e.attackTimer = 2.2
-          castBossF3CalligraphyStamp(e, host)
+          this.midPendingPattern = 'dash_slash'
+          this.midWindupTimer = 0.42
+          this.midAimAng = Math.atan2(dy, dx)
         } else {
-          e.attackTimer = 2.4
-          castBossF3TentacleErupt(this.inkPools, host)
+          e.attackTimer = 2.15
+          castBossF3CalligraphyStamp(e, host)
         }
       }
       return
@@ -578,15 +721,21 @@ export class Floor3Controller implements FloorController {
 
   clear(): void {
     this.qteTriggered = false
+    for (const tm of this.activeTimers) tm.remove(false)
+    this.activeTimers = []
+    this.midWindupTimer = 0
+    this.midPendingPattern = null
     this.gazeGfx?.clear()
+    this.freezeBannerText?.setVisible(false)
     this.freezeState = {
       phase: 'idle',
       timer: 0,
+      duration: 1.6,
+      watchElapsed: 0,
       anchorX: 0,
       anchorY: 0,
       caught: false,
-      stage75Done: false,
-      stage38Done: false,
+      triggered: false,
     }
     for (const ip of this.inkPools) {
       ip.sprite.destroy()
@@ -607,6 +756,8 @@ export class Floor3Controller implements FloorController {
     this.tetherGfx = undefined
     this.gazeGfx?.destroy()
     this.gazeGfx = undefined
+    this.freezeBannerText?.destroy()
+    this.freezeBannerText = undefined
   }
 
   private spawnInkPool(spec: InkPoolSpec, host: ArenaHost): InkPoolEntity {

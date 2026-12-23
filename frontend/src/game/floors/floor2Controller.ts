@@ -111,6 +111,10 @@ export class Floor2Controller implements FloorController {
   private warpLinkDrawn = false
   private tetherDrawn = false
   private activeBossF2: EnemyEntity | null = null
+  private activeTimers: Phaser.Time.TimerEvent[] = []
+  private midWindupTimer = 0
+  private midAimAng = 0
+  private midPendingPattern: 'slash' | 'warp_slash' | 'lance' | null = null
 
   preload(scene: Phaser.Scene): void {
     scene.load.image('mob-chain-f2', '/game/sprites/mob-chain-f2.webp')
@@ -124,6 +128,12 @@ export class Floor2Controller implements FloorController {
     scene.load.image('tile-collapse-f2-hole', '/game/fx/tile-collapse-f2-hole.webp')
     scene.load.image('tile-warp-f2', '/game/fx/tile-warp-f2.webp')
     scene.load.image('tile-warp-f2-active', '/game/fx/tile-warp-f2-active.webp')
+    if (!scene.textures.exists('fx-slash-arc-f6')) {
+      scene.load.image('fx-slash-arc-f6', '/game/fx/fx-slash-arc-f6.webp')
+    }
+    if (!scene.textures.exists('proj-sys-wave')) {
+      scene.load.image('proj-sys-wave', '/game/fx/proj-sys-wave.webp')
+    }
   }
 
   init(host: ArenaHost): void {
@@ -272,7 +282,7 @@ export class Floor2Controller implements FloorController {
       return
     }
 
-    // Mid-boss: 게이트웨이 지킴이 (teleports between 302 warp pads + 1-stake preview)
+    // Mid-boss: 게이트웨이 지킴이 (halberd sword-waves, warp blink slash, chain lance)
     if (e.kind === 'midboss-f2') {
       const hasStake = host.enemies.some((o) => o.kind === 'stake' && o.hp > 0)
       e.wasInvulnerable = hasStake
@@ -281,34 +291,136 @@ export class Floor2Controller implements FloorController {
         this.tetherGfx.strokeCircle(e.x, e.y - 48, 72)
         this.tetherDrawn = true
       }
-      e.x += (dx / dist) * e.speed * 0.72 * moveMult * dt + e.vx * dt
-      e.y += (dy / dist) * e.speed * 0.72 * moveMult * dt + e.vy * dt
-      e.attackTimer -= dt
+
       if (!e.phaseSummoned && e.hp <= e.maxHp * 0.6) {
         e.phaseSummoned = true
         host.spawnEnemy('stake', 1024, 470, false)
-        host.setBossBanner('게이트웨이 지킴이 — 말뚝을 먼저 부숴라!', 2.0)
+        host.setBossBanner('게이트웨이 지킴이 — 말뚝을 부수고 검기를 뚫어라!', 2.0)
         playSound('gong')
       }
+
+      const enraged = Boolean(e.phaseSummoned)
+      // Active weapon windup with crisp telegraph
+      if (this.midPendingPattern && this.midWindupTimer > 0) {
+        this.midWindupTimer -= dt
+        const cx = e.x
+        const cy = e.y - 44
+        if (this.midPendingPattern === 'slash') {
+          for (const off of [-0.24, 0, 0.24]) {
+            const a = this.midAimAng + off
+            host.telegraphGfx.lineStyle(3.5, 0xff3b52, 0.72)
+            host.telegraphGfx.lineBetween(cx, cy, cx + Math.cos(a) * 280, cy + Math.sin(a) * 280)
+          }
+        } else if (this.midPendingPattern === 'warp_slash') {
+          host.telegraphGfx.lineStyle(5, 0x38bdf8, 0.75)
+          host.telegraphGfx.strokeCircle(cx, cy, 88)
+          host.telegraphGfx.lineStyle(4, 0xff3b52, 0.8)
+          host.telegraphGfx.lineBetween(cx, cy, cx + Math.cos(this.midAimAng) * 240, cy + Math.sin(this.midAimAng) * 240)
+        } else if (this.midPendingPattern === 'lance') {
+          host.telegraphGfx.lineStyle(6, 0xf43f5e, 0.82)
+          host.telegraphGfx.lineBetween(cx, cy, cx + Math.cos(this.midAimAng) * 520, cy + Math.sin(this.midAimAng) * 520)
+        }
+        e.sprite.setTint(0xffc9cf)
+        if (this.midWindupTimer <= 0) {
+          host.restoreEnemyTint(e)
+          const pattern = this.midPendingPattern
+          const ang = this.midAimAng
+          this.midPendingPattern = null
+          if (pattern === 'slash') {
+            playSound('throw')
+            host.shakeCamera(90, 0.0045)
+            host.spawnRing(cx, cy, 0xff3b52, 92)
+            for (const off of [-0.24, 0, 0.24]) {
+              const a = ang + off
+              if (host.spawnSpecialEnemyProj) {
+                host.spawnSpecialEnemyProj(cx, cy, Math.cos(a) * 425, Math.sin(a) * 425, {
+                  texture: 'fx-slash-arc-f6',
+                  dmg: 16,
+                  scale: 0.42,
+                  radius: 26,
+                  life: 2.2,
+                  tint: 0xff3b52,
+                })
+              } else {
+                host.spawnEnemyOrb(cx, cy, Math.cos(a) * 340, Math.sin(a) * 340, 15, 0.88)
+              }
+            }
+          } else if (pattern === 'warp_slash') {
+            playSound('throw')
+            host.shakeCamera(110, 0.0055)
+            host.spawnRing(cx, cy, 0x38bdf8, 120)
+            if (host.spawnSpecialEnemyProj) {
+              host.spawnSpecialEnemyProj(cx, cy, Math.cos(ang) * 440, Math.sin(ang) * 440, {
+                texture: 'fx-slash-arc-f6',
+                dmg: 18,
+                scale: 0.5,
+                radius: 30,
+                life: 2.0,
+                tint: 0x38bdf8,
+              })
+            } else {
+              host.spawnEnemyOrb(cx, cy, Math.cos(ang) * 360, Math.sin(ang) * 360, 16, 0.92)
+            }
+            for (const off of [-0.42, 0.42]) {
+              const a = ang + off
+              host.spawnEnemyOrb(cx, cy, Math.cos(a) * 310, Math.sin(a) * 310, 13, 0.78)
+            }
+          } else {
+            playSound('dash')
+            host.shakeCamera(130, 0.0065)
+            host.spawnRing(cx, cy, 0xf43f5e, 110)
+            e.x = Phaser.Math.Clamp(e.x + Math.cos(ang) * 140, ARENA.minX + 60, ARENA.maxX - 60)
+            e.y = Phaser.Math.Clamp(e.y + Math.sin(ang) * 110, ARENA.minY + 60, ARENA.maxY - 60)
+            if (host.spawnSpecialEnemyProj) {
+              host.spawnSpecialEnemyProj(e.x, e.y - 42, Math.cos(ang) * 485, Math.sin(ang) * 485, {
+                texture: 'proj-sys-wave',
+                dmg: 17,
+                scale: 0.48,
+                radius: 24,
+                life: 2.4,
+                tint: 0xf43f5e,
+              })
+            } else {
+              host.spawnEnemyOrb(e.x, e.y - 42, Math.cos(ang) * 390, Math.sin(ang) * 390, 16, 0.92)
+            }
+            castBossF2TearFloor(this.collapseTiles, (s, temp) => this.spawnCollapseTile(s, host, temp), host)
+          }
+        }
+        return
+      }
+
+      e.x += (dx / dist) * e.speed * 0.78 * moveMult * dt + e.vx * dt
+      e.y += (dy / dist) * e.speed * 0.78 * moveMult * dt + e.vy * dt
+      e.attackTimer -= dt
       if (e.attackTimer <= 0) {
         e.patternStep = (e.patternStep + 1) % 3
         if (e.patternStep === 0) {
-          e.attackTimer = 2.1
-          castBossF2ChainVolley(e, dx, dy, host)
-        } else if (e.patternStep === 1 && this.warpPads.length >= 2) {
-          e.attackTimer = 2.0
-          const pad = this.warpPads[Math.floor(Math.random() * this.warpPads.length)]
+          e.attackTimer = enraged ? 1.75 : 2.15
+          this.midPendingPattern = 'slash'
+          this.midWindupTimer = 0.4
+          this.midAimAng = Math.atan2(dy, dx)
+        } else if (e.patternStep === 1) {
+          e.attackTimer = enraged ? 1.7 : 2.1
           host.spawnRing(e.x, e.y - 36, 0x38bdf8, 86)
-          e.x = pad.x
-          e.y = pad.y
-          host.spawnRing(e.x, e.y - 36, 0xf43f5e, 96)
-          const ang = Math.atan2(host.heroY - e.y, host.heroX - e.x)
-          for (let k = -2; k <= 2; k++) {
-            host.spawnEnemyOrb(e.x, e.y - 42, Math.cos(ang + k * 0.22) * 315, Math.sin(ang + k * 0.22) * 315, 14, 0.82)
+          if (this.warpPads.length >= 2) {
+            const pad = this.warpPads[Math.floor(Math.random() * this.warpPads.length)]
+            e.x = pad.x
+            e.y = pad.y
+          } else {
+            const flankAng = Math.atan2(dy, dx) + (Math.random() > 0.5 ? 1.2 : -1.2)
+            e.x = Phaser.Math.Clamp(host.heroX - Math.cos(flankAng) * 210, ARENA.minX + 70, ARENA.maxX - 70)
+            e.y = Phaser.Math.Clamp(host.heroY - Math.sin(flankAng) * 160, ARENA.minY + 70, ARENA.maxY - 70)
           }
+          playSound('dash')
+          host.spawnRing(e.x, e.y - 36, 0xf43f5e, 96)
+          this.midPendingPattern = 'warp_slash'
+          this.midWindupTimer = 0.36
+          this.midAimAng = Math.atan2(host.heroY - e.y, host.heroX - e.x)
         } else {
-          e.attackTimer = 2.2
-          castBossF2TearFloor(this.collapseTiles, (s, temp) => this.spawnCollapseTile(s, host, temp), host)
+          e.attackTimer = enraged ? 1.8 : 2.2
+          this.midPendingPattern = 'lance'
+          this.midWindupTimer = 0.42
+          this.midAimAng = Math.atan2(dy, dx)
         }
       }
       return
@@ -478,6 +590,10 @@ export class Floor2Controller implements FloorController {
       this.tetherGfx?.clear()
       this.tetherDrawn = false
     }
+    for (const tm of this.activeTimers) tm.remove(false)
+    this.activeTimers = []
+    this.midWindupTimer = 0
+    this.midPendingPattern = null
     this.activeBossF2 = null
   }
 
