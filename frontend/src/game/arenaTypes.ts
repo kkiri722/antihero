@@ -157,6 +157,7 @@ export interface TurretEntity {
   fireCd: number
   shotCount: number
   isMini?: boolean
+  isUlt?: boolean
 }
 
 export interface EmberMote {

@@ -235,22 +235,6 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
           radius: 34,
           isFirewallWave: true,
         })
-        const arcGfx = h.scene.add.graphics().setDepth(34)
-        arcGfx.lineStyle(9, 0xf87171, 0.9)
-        arcGfx.beginPath()
-        arcGfx.arc(0, 0, 56, baseAng - 0.85, baseAng + 0.85)
-        arcGfx.strokePath()
-        arcGfx.setPosition(h.heroX + aimX * 22, h.heroY - 28 + aimY * 22)
-        h.scene.tweens.add({
-          targets: arcGfx,
-          x: arcGfx.x + aimX * 165,
-          y: arcGfx.y + aimY * 165,
-          scaleX: 1.5,
-          scaleY: 1.5,
-          alpha: 0,
-          duration: 240,
-          onComplete: () => arcGfx.destroy(),
-        })
       }
     }
   }
@@ -311,14 +295,15 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
           }
         }
         fireVolley(0.42, 28)
-        h.scene.time.delayedCall(280, () => {
+        const tm = h.scene.time.delayedCall(280, () => {
           if (!h.isRunBlocked) fireVolley(0.35, 22)
         })
+        h.feUltTimers.push(tm)
       }
     } else if (h.mainAxis === 'backend') {
       const maxRegular = mainLv >= 2 ? 2 : 1
-      while (h.turrets.filter((t) => !t.isMini).length >= maxRegular) {
-        const oldIdx = h.turrets.findIndex((t) => !t.isMini)
+      while (h.turrets.filter((t) => !t.isMini && !t.isUlt).length >= maxRegular) {
+        const oldIdx = h.turrets.findIndex((t) => !t.isMini && !t.isUlt)
         if (oldIdx === -1) break
         const old = h.turrets.splice(oldIdx, 1)[0]
         old.sprite.destroy()
@@ -383,27 +368,6 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
       h.shakeCamera(95, 0.005)
       h.spawnRing(h.heroX, h.heroY - 28, color, clearRadius * 0.95)
       h.spawnLightFlash(h.heroX + aimX * 26, h.heroY - 28 + aimY * 26, color, 1.9, 170)
-
-      const slash = h.scene.add.graphics().setDepth(34)
-      slash.lineStyle(mainLv >= 3 ? 18 : 14, color, 0.94)
-      slash.beginPath()
-      slash.arc(0, 0, mainLv >= 3 ? 82 : 68, baseAng - 1.0, baseAng + 1.0)
-      slash.strokePath()
-      slash.lineStyle(5, 0xffd166, 0.8)
-      slash.beginPath()
-      slash.arc(0, 0, mainLv >= 3 ? 72 : 58, baseAng - 0.82, baseAng + 0.82)
-      slash.strokePath()
-      slash.setPosition(h.heroX + aimX * 24, h.heroY - 28 + aimY * 24)
-      h.scene.tweens.add({
-        targets: slash,
-        x: slash.x + aimX * 195,
-        y: slash.y + aimY * 195,
-        scaleX: 1.75,
-        scaleY: 1.75,
-        alpha: 0,
-        duration: 280,
-        onComplete: () => slash.destroy(),
-      })
 
       const waveOffsets = mainLv >= 3 ? [-0.22, 0, 0.22] : mainLv >= 2 ? [-0.14, 0.14] : [0]
       const waveDmg = Math.round((mainLv >= 3 ? 96 : mainLv >= 2 ? 92 : 98) * h.dmgMult)
@@ -586,7 +550,7 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
           .setScale(0.82)
           .setAlpha(0.42)
         const sprite = h.scene.add.image(tx, ty, 'turret-be').setOrigin(0.5, 0.94).setScale(0.32).setDepth(20 + ty * 0.01)
-        h.turrets.push({ sprite, shadow, glow, x: tx, y: ty, life: 5.5, fireCd: 0.15, shotCount: 0 })
+        h.turrets.push({ sprite, shadow, glow, x: tx, y: ty, life: 5.5, fireCd: 0.15, shotCount: 0, isUlt: true })
         h.spawnRing(tx, ty - 22, 0xf59e0b, 78)
       }
     } else {
@@ -799,6 +763,7 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
         }
       }
       if (cleared > 0) {
+        playSound('parry')
         const res = h.tracker.onParrySuccess(cleared)
         if (res.grantedShield) h.addShield(1, 3)
         h.flashHeroForeheadGold()
