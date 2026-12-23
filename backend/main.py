@@ -1,10 +1,13 @@
+import base64
+import os
+import secrets
 import time
 from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from backend.models import SummonRequest
 from backend.soul_parser import summon_repo_soul
@@ -60,6 +63,33 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def playtest_auth_middleware(request: Request, call_next):
+    expected = (os.getenv("PLAYTEST_CODE") or "").strip()
+    if expected and request.url.path not in ("/health", "/robots.txt"):
+        auth = request.headers.get("authorization") or ""
+        ok = False
+        if auth.lower().startswith("basic "):
+            try:
+                decoded = base64.b64decode(auth[6:].strip()).decode("utf-8")
+                _, _, pw = decoded.partition(":")
+                ok = secrets.compare_digest(pw, expected)
+            except Exception:
+                ok = False
+        if not ok:
+            return PlainTextResponse(
+                "비공개 테스트 중입니다. 입장 코드를 입력해주세요.",
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="Anti-Hero Playtest"'},
+            )
+    return await call_next(request)
+
+
+@app.get("/robots.txt")
+async def robots_txt():
+    return PlainTextResponse("User-agent: *\nDisallow: /\n")
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])

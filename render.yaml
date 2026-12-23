@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: anti-hero-playtest
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: PLAYTEST_CODE
+        sync: false

@@ -12,3 +12,4 @@ backend/.env
 .git/
 docs/
 .agents/
+assets/
