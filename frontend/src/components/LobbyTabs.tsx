@@ -292,10 +292,10 @@ export function BuildGuideView() {
           <ul className="flex flex-col gap-2 font-body text-[13px] text-on-surface-muted keep-all leading-relaxed">
             <li>
               <strong className="text-on-surface">일반 방 자동 진행:</strong> 정리 시{' '}
-              <span className="font-mono text-on-surface tabular-nums">+10 HP</span> 회복 후 바로 다음 방으로 이동해 (6층 21방은 +25 HP).
+              <span className="font-mono text-on-surface tabular-nums">+10 HP</span> 회복 후 바로 다음 방으로 이동해 (6층 20방은 +25 HP).
             </li>
             <li>
-              <strong className="text-on-surface">보스 대형 각성 (4·8·12·16·20방):</strong> 고른 축이{' '}
+              <strong className="text-on-surface">보스 대형 각성 (3·7·11·15·19방):</strong> 고른 축이{' '}
               <strong className="text-primary">즉시 +1레벨 진화</strong> +{' '}
               <span className="font-mono text-on-surface tabular-nums">+25 HP</span> 회복. 단독 모드는 공격력 +25% · 연사 +12% 자동 각성.
             </li>
@@ -322,10 +322,10 @@ export function BuildGuideView() {
               <strong className="text-on-surface">레거시 잔향 (4종):</strong> 출발 직군에 따라 1막의 흔적(잔상 회피 · 재시도 큐 · 트랜잭션 흔적 · 최후의 방화벽) 계승.
             </li>
             <li>
-              <strong className="text-on-surface">변이 코어 (4택 1) · 금지된 패치 (8종):</strong> 24방 클리어 시 코어 각성, 이후 25방 돌파 시 리스크-리턴 패치 조합.
+              <strong className="text-on-surface">변이 코어 (4택 1) · 금지된 패치 (8종):</strong> 23방 클리어 시 코어 각성, 이후 24방 돌파 시 리스크-리턴 패치 조합.
             </li>
             <li>
-              <strong className="text-on-surface">업보 각성 (하드):</strong> 1막 클리어 시 해금 · 적 HP +30% / 피해 +25% (플레이어 시작 버프 없음).
+              <strong className="text-on-surface">업보 각성 (하드):</strong> 2막 클리어 시 해금 · 적 HP +30% / 피해 +25% (플레이어 시작 버프 없음).
             </li>
           </ul>
         </section>
@@ -337,7 +337,7 @@ export function BuildGuideView() {
             1~8층 핵심 공략
           </h3>
           <span className="font-mono text-[11px] text-on-surface-dim">
-            1막 1~6층 (23방) · 2막 7~8층 (4방)
+            1막 1~6층 (22방) · 2막 7~8층 (4방)
           </span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

@@ -1,3 +1,4 @@
+import { ACT1_FINAL_ROOM } from '../game/enemyRegistry'
 import { ALL_AXES, AXIS_META, type RepoSoulProfile, type RunVerdict, type SoulAxis } from '../game/types'
 import {
   buildEvolutionSummary,
@@ -250,7 +251,7 @@ export function SoulVerdictModal({
                     🔥 업보 각성
                   </span>
                 )}
-                {verdict.cleared && (verdict.act ?? 1) === 1 && verdict.totalRooms >= 23 && (
+                {verdict.cleared && (verdict.act ?? 1) === 1 && verdict.totalRooms >= ACT1_FINAL_ROOM && (
                   <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-[#38bdf8] text-[#7dd3fc] bg-[#38bdf8]/12 w-fit">
                     ⚡ 제2막 [7층 휴지통 지옥] 해금됨 · Reflog 보존
                   </span>
@@ -412,7 +413,7 @@ export function SoulVerdictModal({
           </button>
 
           <div className="flex items-center gap-2.5 flex-wrap">
-            {verdict.cleared && (verdict.act ?? 1) === 1 && verdict.totalRooms >= 23 && onEnterAct2 && (
+            {verdict.cleared && (verdict.act ?? 1) === 1 && verdict.totalRooms >= ACT1_FINAL_ROOM && onEnterAct2 && (
               <button
                 type="button"
                 onClick={onEnterAct2}

@@ -21,15 +21,17 @@ import {
   writeRunCheckpoints,
   type RunCheckpoint,
 } from './game/runCheckpoints'
-import { ACT2_FIRST_ROOM, TOTAL_ROOMS, type FloorNumber } from './game/enemyRegistry'
+import { ACT1_FINAL_ROOM, ACT2_FIRST_ROOM, TOTAL_ROOMS, type FloorNumber } from './game/enemyRegistry'
 import { GameEventBus, type Act2ChoiceModalPayload } from './game/EventBus'
 import {
   installAudioUnlock,
+  isBgmAutoplayBlocked,
   isBgmEnabled,
   isMuted,
   setBgmSuspended,
   setBgmTrack,
   subscribeBgm,
+  subscribeBgmBlocked,
   subscribeMute,
   toggleBgm,
   toggleMuted,
@@ -50,8 +52,8 @@ interface ArenaSceneHandle {
 
 const LAST_URL_KEY = 'ah_v3_last_repo'
 const META_SAVE_KEY = 'ah_v3_awakened_repos'
-const ACT2_UNLOCKED_KEY = 'antihero_act2_unlocked'
-const ACT2_CLEARED_KEY = 'antihero_act2_cleared'
+const ACT2_UNLOCKED_KEY = 'antihero_act2_unlocked_v2'
+const ACT2_CLEARED_KEY = 'antihero_act2_cleared_v2'
 
 function readSavedRepos(): Record<string, SavedRepoEntry> {
   try {
@@ -116,6 +118,7 @@ function App() {
   } | null>(null)
   const [muted, setMuted] = useState<boolean>(() => isMuted())
   const [bgmEnabled, setBgmEnabled] = useState<boolean>(() => isBgmEnabled())
+  const [bgmAutoplayBlocked, setBgmAutoplayBlocked] = useState<boolean>(() => isBgmAutoplayBlocked())
   const [runSeed, setRunSeed] = useState(0)
   const [cutsceneNextScreen, setCutsceneNextScreen] = useState<'playing' | 'title'>('playing')
   const [gameLoading, setGameLoading] = useState(false)
@@ -173,9 +176,12 @@ function App() {
     installAudioUnlock()
     const offMute = subscribeMute(setMuted)
     const offBgm = subscribeBgm(setBgmEnabled)
+    const offBlocked = subscribeBgmBlocked(setBgmAutoplayBlocked)
+    setBgmAutoplayBlocked(isBgmAutoplayBlocked())
     return () => {
       offMute()
       offBgm()
+      offBlocked()
     }
   }, [])
 
@@ -336,6 +342,8 @@ function App() {
       window.localStorage.removeItem(META_SAVE_KEY)
       window.localStorage.removeItem(ACT2_UNLOCKED_KEY)
       window.localStorage.removeItem(ACT2_CLEARED_KEY)
+      window.localStorage.removeItem('antihero_act2_unlocked')
+      window.localStorage.removeItem('antihero_act2_cleared')
     } catch {
       // Ignore storage errors
     }
@@ -486,7 +494,7 @@ function App() {
           return next
         })
       }
-      if (res.cleared && (res.act ?? 1) === 1 && res.totalRooms >= 23 && res.reachedRoom >= res.totalRooms) {
+      if (res.cleared && (res.act ?? 1) === 1 && res.totalRooms >= ACT1_FINAL_ROOM && res.reachedRoom >= res.totalRooms) {
         try {
           window.localStorage.setItem(ACT2_UNLOCKED_KEY, 'true')
         } catch {
@@ -696,6 +704,7 @@ function App() {
         onResetAll={handleResetAll}
         muted={muted}
         bgmEnabled={bgmEnabled}
+        bgmAutoplayBlocked={bgmAutoplayBlocked}
         onToggleMute={handleToggleMute}
         onToggleBgm={handleToggleBgm}
         onSummon={(u) => void requestSummon(u)}

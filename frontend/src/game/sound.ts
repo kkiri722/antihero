@@ -131,6 +131,7 @@ const MASTER_GAIN = 0.42
 const limiter = new SoundLimiter(8)
 const muteListeners = new Set<(muted: boolean) => void>()
 const bgmListeners = new Set<(enabled: boolean) => void>()
+const bgmBlockedListeners = new Set<(blocked: boolean) => void>()
 
 let audioCtx: AudioContext | null = null
 let masterGain: GainNode | null = null
@@ -140,6 +141,8 @@ let unlockInstalled = false
 let cachedMuted: boolean | null = null
 let cachedBgmEnabled: boolean | null = null
 let bgmSuspended = false
+let bgmAutoplayBlocked = false
+let lastGestureUnlockFromBlockedAt = -1000
 let currentBgmTrack: BgmTrackId = 'lobby'
 let bgmAudio: HTMLAudioElement | null = null
 let bgmFadeTimer: number | null = null
@@ -225,7 +228,32 @@ export function setBgmEnabled(enabled: boolean): void {
   syncBgmPlayback()
 }
 
+function setBgmAutoplayBlocked(blocked: boolean): void {
+  if (bgmAutoplayBlocked === blocked) return
+  bgmAutoplayBlocked = blocked
+  bgmBlockedListeners.forEach((fn) => fn(blocked))
+}
+
+export function isBgmAutoplayBlocked(): boolean {
+  return bgmAutoplayBlocked
+}
+
+export function subscribeBgmBlocked(listener: (blocked: boolean) => void): () => void {
+  bgmBlockedListeners.add(listener)
+  return () => {
+    bgmBlockedListeners.delete(listener)
+  }
+}
+
 export function toggleBgm(): boolean {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  if (
+    isBgmEnabled() &&
+    (bgmAutoplayBlocked || now - lastGestureUnlockFromBlockedAt < 350)
+  ) {
+    unlockAudio()
+    return true
+  }
   const next = !isBgmEnabled()
   setBgmEnabled(next)
   if (next) {
@@ -369,6 +397,7 @@ function syncBgmPlayback(): void {
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise
           .then(() => {
+            setBgmAutoplayBlocked(false)
             if (shouldPlayNow()) {
               fadeBgmTo(audio, BGM_TARGET_VOLUME, BGM_FADE_IN_MS, false)
             } else {
@@ -377,12 +406,15 @@ function syncBgmPlayback(): void {
             }
           })
           .catch(() => {
+            setBgmAutoplayBlocked(true)
             armBgmRetryOnGesture()
           })
       } else {
+        setBgmAutoplayBlocked(false)
         fadeBgmTo(audio, BGM_TARGET_VOLUME, BGM_FADE_IN_MS, false)
       }
     } else {
+      setBgmAutoplayBlocked(false)
       fadeBgmTo(audio, BGM_TARGET_VOLUME, BGM_FADE_IN_MS, false)
     }
   } else {
@@ -463,6 +495,10 @@ export function installAudioUnlock(): void {
     window.removeEventListener('click', onGesture, true)
   }
   const onGesture = () => {
+    if (bgmAutoplayBlocked) {
+      lastGestureUnlockFromBlockedAt =
+        typeof performance !== 'undefined' ? performance.now() : Date.now()
+    }
     unlockAudio()
     cleanup()
   }
@@ -482,6 +518,7 @@ export function installAudioUnlock(): void {
         playPromise
           .then(() => {
             userInteracted = true
+            setBgmAutoplayBlocked(false)
             cleanup()
             if (shouldPlayNow()) {
               fadeBgmTo(audio, BGM_TARGET_VOLUME, BGM_FADE_IN_MS, false)
@@ -491,8 +528,9 @@ export function installAudioUnlock(): void {
             }
           })
           .catch(() => {
-            // Browser blocked autoplay — keep gesture listeners armed
+            // Browser blocked autoplay — keep gesture listeners armed and surface waiting state
             audio.volume = 0
+            setBgmAutoplayBlocked(true)
           })
       }
     }

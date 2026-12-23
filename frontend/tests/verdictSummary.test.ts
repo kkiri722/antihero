@@ -42,12 +42,12 @@ test('formatDuration and formatRoomReached produce readable Korean summaries', (
   assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 15, totalRooms: 15 })), '5층 독방지옥 돌파 (15/15방)')
   assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 16, totalRooms: 17 })), '6층 염라전 1/2방')
   assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 17, totalRooms: 17 })), '6층 염라전 돌파 (17/17방)')
-  // Current 23-room Act 1 and 27-room Act 2 layouts
-  assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 4, totalRooms: 23 })), '1층 나태지옥 4/4방')
-  assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 20, totalRooms: 23 })), '5층 독방지옥 4/4방')
-  assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 23, totalRooms: 23 })), '6층 염라전 돌파 (23/23방)')
-  assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 24, totalRooms: 27 })), '7층 휴지통 지옥 1/2방')
-  assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 27, totalRooms: 27 })), '8층 고아 메모리 지옥 돌파 (27/27방)')
+  // Current 22-room Act 1 and 26-room Act 2 layouts
+  assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 3, totalRooms: 22 })), '1층 나태지옥 3/3방')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 19, totalRooms: 22 })), '5층 독방지옥 4/4방')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 22, totalRooms: 22 })), '6층 염라전 돌파 (22/22방)')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: false, reachedRoom: 23, totalRooms: 26 })), '7층 휴지통 지옥 1/2방')
+  assert.equal(formatRoomReached(makeVerdict({ cleared: true, reachedRoom: 26, totalRooms: 26 })), '8층 고아 메모리 지옥 돌파 (26/26방)')
 })
 
 test('evaluateRecordProgress detects first run, room PB, first clear, and non-PB runs', () => {

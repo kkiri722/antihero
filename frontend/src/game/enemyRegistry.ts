@@ -11,7 +11,6 @@ import { FLOOR8_ROOMS } from './floor8Layout.ts'
 export type AnyEnemyKind =
   | 'todo'
   | 'bat'
-  | 'midboss-f1'
   | 'boss'
   | 'chain'
   | 'wisp'
@@ -108,25 +107,24 @@ export const ALL_FLOOR_ROOMS = [
   ...FLOOR8_ROOMS,
 ] as const
 export const TOTAL_ROOMS = ALL_FLOOR_ROOMS.length
-export const ACT1_FINAL_ROOM = 23
-export const ACT2_FIRST_ROOM = 24
+export const ACT1_FINAL_ROOM = 22
+export const ACT2_FIRST_ROOM = 23
 
 export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
 
 export const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start: number; readonly end: number }[] = [
-  { floor: 1, start: 1, end: 4 },
-  { floor: 2, start: 5, end: 8 },
-  { floor: 3, start: 9, end: 12 },
-  { floor: 4, start: 13, end: 16 },
-  { floor: 5, start: 17, end: 20 },
-  { floor: 6, start: 21, end: 23 },
-  { floor: 7, start: 24, end: 25 },
-  { floor: 8, start: 26, end: 27 },
+  { floor: 1, start: 1, end: 3 },
+  { floor: 2, start: 4, end: 7 },
+  { floor: 3, start: 8, end: 11 },
+  { floor: 4, start: 12, end: 15 },
+  { floor: 5, start: 16, end: 19 },
+  { floor: 6, start: 20, end: 22 },
+  { floor: 7, start: 23, end: 24 },
+  { floor: 8, start: 25, end: 26 },
 ]
 
 export function isMidBossKind(kind: AnyEnemyKind): boolean {
   return (
-    kind === 'midboss-f1' ||
     kind === 'midboss-f2' ||
     kind === 'midboss-f3' ||
     kind === 'midboss-f4' ||
@@ -215,24 +213,6 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     eyeAlpha: 0.6,
     knockbackScale: ENEMY_ROLES.bat.knockbackScale,
     initialAttackTimer: [0.75, 0.75],
-    floor: 1,
-  },
-  'midboss-f1': {
-    texture: 'midboss-f1',
-    scale: 0.44,
-    originY: 0.94,
-    isFloating: false,
-    maxHp: 1800,
-    radius: 46,
-    speed: 92,
-    dmg: 16,
-    shadowScale: 1.45,
-    eyeColor: 0xf5c542,
-    eyeOffsetY: 74,
-    eyeScale: 0.72,
-    eyeAlpha: 0.72,
-    knockbackScale: 0.25,
-    initialAttackTimer: [1.5, 0],
     floor: 1,
   },
   boss: {

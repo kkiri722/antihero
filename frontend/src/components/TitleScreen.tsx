@@ -20,6 +20,7 @@ interface TitleScreenProps {
   onResetAll: () => void
   muted: boolean
   bgmEnabled: boolean
+  bgmAutoplayBlocked: boolean
   onToggleMute: () => void
   onToggleBgm: () => void
   onSummon: (githubUrl: string) => void
@@ -70,6 +71,7 @@ export function TitleScreen({
   onResetAll,
   muted,
   bgmEnabled,
+  bgmAutoplayBlocked,
   onToggleMute,
   onToggleBgm,
   onSummon,
@@ -243,13 +245,23 @@ export function TitleScreen({
             type="button"
             onClick={onToggleBgm}
             aria-pressed={bgmEnabled}
-            title={muted && bgmEnabled ? '전체 음소거 해제 시 BGM이 재생됩니다' : 'BGM 켜기/끄기'}
+            title={
+              !bgmEnabled
+                ? 'BGM 켜기'
+                : muted
+                  ? '전체 음소거 해제 시 BGM이 재생됩니다'
+                  : bgmAutoplayBlocked
+                    ? '클릭하여 메인 테마곡 재생'
+                    : 'BGM 켜기/끄기'
+            }
             className={`px-2.5 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
               !bgmEnabled
                 ? 'border-danger/60 text-danger hover:border-danger'
                 : muted
                   ? 'border-white/12 text-on-surface-dim hover:border-primary hover:text-primary'
-                  : 'border-white/12 text-on-surface-muted hover:border-primary hover:text-primary'
+                  : bgmAutoplayBlocked
+                    ? 'border-primary/70 text-primary shadow-[0_0_12px_rgba(245,197,66,0.22)] hover:border-primary'
+                    : 'border-white/12 text-on-surface-muted hover:border-primary hover:text-primary'
             }`}
           >
             {bgmEnabled ? 'BGM' : 'BGM OFF'}
@@ -626,6 +638,16 @@ export function TitleScreen({
         )}
         {tab === 'story' && <StoryBookView onGoToGate={() => setTab('gate')} />}
       </main>
+
+      {bgmAutoplayBlocked && bgmEnabled && !muted && (
+        <div
+          className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full border border-primary/40 bg-[#080a10]/85 backdrop-blur-md font-body text-[12px] text-primary/95 shadow-[0_6px_24px_rgba(0,0,0,0.65)] whitespace-nowrap"
+          role="status"
+          aria-live="polite"
+        >
+          🔊 화면을 클릭하면 메인 테마곡이 재생됩니다
+        </div>
+      )}
     </div>
   )
 }

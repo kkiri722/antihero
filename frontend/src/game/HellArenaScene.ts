@@ -716,7 +716,7 @@ export class HellArenaScene extends Phaser.Scene {
 
   private queueSkippedRewardsBefore(targetRoom: number): void {
     if (targetRoom <= ACT1_FINAL_ROOM) {
-      const skipped = [4, 8, 12, 16, 20].filter((r) => r < targetRoom && !this.claimedRewardRooms.has(r))
+      const skipped = [3, 7, 11, 15, 19].filter((r) => r < targetRoom && !this.claimedRewardRooms.has(r))
       if (this.cfg.profile.mode === 'solo') {
         for (const r of skipped) {
           this.claimedRewardRooms.add(r)
@@ -727,10 +727,12 @@ export class HellArenaScene extends Phaser.Scene {
         return
       }
       this.pendingJumpRewards.push(...skipped)
-      } else if (targetRoom > ACT2_FIRST_ROOM) {
-        if (!this.claimedRewardRooms.has(24)) this.pendingJumpRewards.push(24)
-        if (targetRoom >= 26 && !this.claimedRewardRooms.has(25)) this.pendingJumpRewards.push(25)
+    } else if (targetRoom > ACT2_FIRST_ROOM) {
+      if (!this.claimedRewardRooms.has(ACT2_FIRST_ROOM)) this.pendingJumpRewards.push(ACT2_FIRST_ROOM)
+      if (targetRoom >= ACT2_FIRST_ROOM + 2 && !this.claimedRewardRooms.has(ACT2_FIRST_ROOM + 1)) {
+        this.pendingJumpRewards.push(ACT2_FIRST_ROOM + 1)
       }
+    }
   }
 
   private openNextPendingJumpReward(): boolean {
@@ -763,7 +765,7 @@ export class HellArenaScene extends Phaser.Scene {
       return true
     }
 
-    if (nextRoom === 25) {
+    if (nextRoom === ACT2_FIRST_ROOM + 1) {
       const patches = this.act2Tracker.rollPatchChoices(3)
       const isEvo = Boolean(this.act2Tracker.mutationCore && this.act2Tracker.coreLevel < 3)
       const choices: Act2ChoiceCard[] = isEvo
@@ -2791,7 +2793,7 @@ export class HellArenaScene extends Phaser.Scene {
       const isStageBossRoom = isBossRoomNumber(this.currentRoom)
       if (!isStageBossRoom) {
         this.roomPaused = true
-        if (this.currentRoom === 24) {
+        if (this.currentRoom === ACT2_FIRST_ROOM) {
           this.pendingAct2PatchAfterCore = false
           this.evolvedNotice = '경사 투입구 돌파! 변이 코어 1종을 선택하세요'
           this.evolvedTimer = 1.8
@@ -2804,14 +2806,13 @@ export class HellArenaScene extends Phaser.Scene {
           return
         }
         const isMidBossClear =
-          this.currentRoom === 3 ||
-          this.currentRoom === 7 ||
-          this.currentRoom === 11 ||
-          this.currentRoom === 15 ||
-          this.currentRoom === 19 ||
-          this.currentRoom === 22
+          this.currentRoom === 6 ||
+          this.currentRoom === 10 ||
+          this.currentRoom === 14 ||
+          this.currentRoom === 18 ||
+          this.currentRoom === 21
         const baseHeal = Math.round(
-          (isMidBossClear || this.currentRoom === 21 ? 25 : this.currentRoom === 26 ? 15 : 10) *
+          (isMidBossClear || this.currentRoom === 20 ? 25 : this.currentRoom === ACT2_FIRST_ROOM + 2 ? 15 : 10) *
             (this.isAct2 ? this.act2Tracker.getRoomHealMult() : 1.0)
         )
         const heal = Math.min(baseHeal, this.heroMaxHp - this.heroHp)
@@ -2843,10 +2844,10 @@ export class HellArenaScene extends Phaser.Scene {
             this.finishRun(true)
           }
         })
-      } else if (this.currentRoom === 25) {
+      } else if (this.currentRoom === ACT2_FIRST_ROOM + 1) {
         // Act 2 Floor 7 cleared -> offer core evolution / patch choice and continue to Floor 8!
         this.roomPaused = true
-        this.claimedRewardRooms.add(25)
+        this.claimedRewardRooms.add(ACT2_FIRST_ROOM + 1)
         const patches = this.act2Tracker.rollPatchChoices(3)
         const choices: Act2ChoiceCard[] =
           this.act2Tracker.mutationCore && this.act2Tracker.coreLevel < 3

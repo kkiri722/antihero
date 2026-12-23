@@ -1,4 +1,4 @@
-import { FLOOR_ROOM_RANGES, getFloorNumberForRoom, getRoomIndexInFloor } from './enemyRegistry.ts'
+import { ACT1_FINAL_ROOM, FLOOR_ROOM_RANGES, getFloorNumberForRoom, getRoomIndexInFloor } from './enemyRegistry.ts'
 import { AXIS_META, type RepoSoulProfile, type RunVerdict, type SoulAxis } from './types.ts'
 
 const FLOOR_DISPLAY_NAMES: Record<number, string> = {
@@ -43,7 +43,7 @@ export function formatDuration(sec: number): string {
 }
 
 export function formatRoomReached(verdict: RunVerdict): string {
-  if (verdict.totalRooms >= 23) {
+  if (verdict.totalRooms >= ACT1_FINAL_ROOM) {
     const floor = getFloorNumberForRoom(verdict.reachedRoom)
     const range = FLOOR_ROOM_RANGES.find((r) => r.floor === floor)
     const name = FLOOR_DISPLAY_NAMES[floor] ?? `${floor}층`
