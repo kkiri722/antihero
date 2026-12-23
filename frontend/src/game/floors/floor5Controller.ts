@@ -68,7 +68,18 @@ export function castBossF5KeyBarrage(e: EnemyEntity, dx: number, dy: number, hos
     if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
     for (let k = -halfCount; k <= halfCount; k++) {
       const ang = baseAng + k * stepAng
-      host.spawnEnemyOrb(e.x, e.y - 52, Math.cos(ang) * speed, Math.sin(ang) * speed, isRage ? 21 : 18, 0.85)
+      const useWave = k === 0 || (isRage && Math.abs(k) === 2)
+      if (useWave && host.spawnSpecialEnemyProj) {
+        host.spawnSpecialEnemyProj(e.x, e.y - 52, Math.cos(ang) * speed, Math.sin(ang) * speed, {
+          texture: 'proj-sys-wave',
+          dmg: isRage ? 21 : 18,
+          scale: 0.46,
+          radius: 22,
+          life: 2.8,
+        })
+      } else {
+        host.spawnEnemyOrb(e.x, e.y - 52, Math.cos(ang) * speed, Math.sin(ang) * speed, isRage ? 21 : 18, 0.85)
+      }
     }
     host.spawnRing(e.x, e.y - 52, isRage ? 0xff4d5a : 0xffac1c, 120)
   })
@@ -216,6 +227,20 @@ export class Floor5Controller implements FloorController {
   private overlayGfx?: Phaser.GameObjects.Graphics
   private overlayDrawn = false
   private compression: CompressionState = { phase: 'idle', timer: 0, factor: 0, barSprites: [], barGlows: [] }
+  private compressionLocks: {
+    x: number
+    y: number
+    taps: number
+    idleSinceTap: number
+    broken: boolean
+    sprite: Phaser.GameObjects.Image
+    ring: Phaser.GameObjects.Image
+    label: Phaser.GameObjects.Text
+    barBg: Phaser.GameObjects.Rectangle
+    barFill: Phaser.GameObjects.Rectangle
+    baseScale: number
+  }[] = []
+  private prevFHeld = false
 
   preload(scene: Phaser.Scene): void {
     scene.load.image('mob-shadow-f5', '/game/sprites/mob-shadow-f5.webp')
@@ -588,6 +613,14 @@ export class Floor5Controller implements FloorController {
       return
     }
 
+    if (this.compression.phase === 'active') {
+      // Freeze boss & prison minions while player focuses on rapid [F] lock mashing
+      e.vx = 0
+      e.vy = 0
+      if (e.kind === 'boss-f5') e.sprite.setTint(0xff9ca8)
+      return
+    }
+
     if (e.kind === 'shadow') {
       const lit = isPointIlluminated(e.x, e.y, this.activeLights) || this.isInSearchlight(e.x, e.y)
       const { mx, my } = stepShadowAI({
@@ -754,12 +787,12 @@ export class Floor5Controller implements FloorController {
     if (!host.raidMechanicActive && !host.bossWipe && !this.soulIsolated && this.compression.phase !== 'warning') {
       this.counterCooldown -= dt
       if (this.counterCooldown <= 0) {
-        this.counterCooldown = isRage ? 6.8 : 8.2
+        this.counterCooldown = isRage ? 5.0 : 6.0
         host.startJustSpaceCounter({
           title: '철퇴 강타 — 노란 구간에 F!',
           boss: e,
-          durationSec: 1.25,
-          windowSec: 0.48,
+          durationSec: 1.05,
+          windowSec: 0.44,
           onSuccess: () => {
             this.blackoutTimer = 0
             this.lanternDimTimer = 0
@@ -774,8 +807,8 @@ export class Floor5Controller implements FloorController {
             }
             host.clearEnemyProjectiles()
             e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.05))
-            e.groggyTimer = 2.5
-            e.attackTimer = 2.8
+            e.groggyTimer = 1.9
+            e.attackTimer = 2.1
             host.spawnLightFlash(e.x, e.y - 54, 0xffb347, 3.4, 340)
             host.spawnRing(e.x, e.y - 54, 0xfde047, 250)
             host.spawnHealOrb?.(e.x, e.y + 46, 14, 18)
@@ -797,29 +830,28 @@ export class Floor5Controller implements FloorController {
       const cdMult = isRage ? 0.78 : 1.0
       if (this.soulIsolated) {
         // Keep boss calmer while player is destroying the cage
-        e.attackTimer = 2.6 * cdMult
+        e.attackTimer = 1.9 * cdMult
         castBossF5KeyBarrage(e, dx, dy, host)
         return
       }
       e.patternStep = (e.patternStep + 1) % 6
       if (e.patternStep === 0) {
-        e.attackTimer = 2.4 * cdMult
+        e.attackTimer = 1.75 * cdMult
         castBossF5KeyBarrage(e, dx, dy, host)
       } else if (e.patternStep === 1) {
-        e.attackTimer = 2.8 * cdMult
+        e.attackTimer = 2.05 * cdMult
         castBossF5MaceSlam(e, dx, dy, () => {
           this.lanternDimTimer = Math.max(this.lanternDimTimer, 3.2)
         }, host)
       } else if (e.patternStep === 2) {
-        e.attackTimer = 2.6 * cdMult
-        if (this.compression.phase === 'active') castBossF5KeyBarrage(e, dx, dy, host)
-        else castBossF5SummonShadows(e, host)
+        e.attackTimer = 1.9 * cdMult
+        castBossF5SummonShadows(e, host)
       } else if (e.patternStep === 3) {
-        e.attackTimer = 2.9 * cdMult
+        e.attackTimer = 2.1 * cdMult
         if (this.compression.phase === 'idle') castBossF5CompressWalls((h) => this.triggerCompression(h), host)
         else castBossF5KeyBarrage(e, dx, dy, host)
       } else if (e.patternStep === 4) {
-        e.attackTimer = 2.7 * cdMult
+        e.attackTimer = 1.95 * cdMult
         if (!host.enemies.some((o) => o.kind === 'cage' && o.hp > 0)) {
           castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
         } else {
@@ -828,7 +860,7 @@ export class Floor5Controller implements FloorController {
           }, host)
         }
       } else {
-        e.attackTimer = 2.8 * cdMult
+        e.attackTimer = 2.0 * cdMult
         castBossF5Blackout((h) => this.triggerBlackout(h), host)
       }
     }
@@ -932,8 +964,8 @@ export class Floor5Controller implements FloorController {
       const boss = host.enemies.find((o) => o.kind === 'boss-f5' && o.hp > 0)
       if (boss) {
         boss.hp = Math.max(1, boss.hp - Math.round(boss.maxHp * 0.06))
-        boss.groggyTimer = 3.0
-        boss.attackTimer = 3.2
+        boss.groggyTimer = 2.2
+        boss.attackTimer = 2.4
       }
       host.triggerHitstop(0.08)
       host.shakeCamera(200, 0.011)
@@ -957,6 +989,7 @@ export class Floor5Controller implements FloorController {
       this.blackoutTimer = 0
       this.compression.phase = 'idle'
       this.compression.factor = 0
+      this.clearCompressionLocks()
       for (const sp of this.compression.barSprites) sp.setAlpha(0)
       for (const gl of this.compression.barGlows) gl.setAlpha(0)
       for (const wl of this.wallLanterns) wl.lit = true
@@ -1284,7 +1317,7 @@ export class Floor5Controller implements FloorController {
       return { name, invulnerable: false, status: '🌑 소등! 벽 등불을 켜거나 F 철퇴 패링으로 점화!' }
     }
     if (this.compression.phase === 'warning' || this.compression.phase === 'active') {
-      return { name, invulnerable: false, status: '⛓️ 철창 압축 중 — 중앙 안전 레인 유지!' }
+      return { name, invulnerable: false, status: '🔓 자물쇠 2곳 [F] 빠르게 10연타! (천천히 누르면 감소)' }
     }
     if (boss.isRage) {
       return { name, invulnerable: false, status: '🔥 광폭화 — 공격 속도·탄막 대폭 강화!' }
@@ -1306,6 +1339,8 @@ export class Floor5Controller implements FloorController {
     for (const sp of this.compression.barSprites) sp.destroy()
     for (const gl of this.compression.barGlows) gl.destroy()
     this.compression = { phase: 'idle', timer: 0, factor: 0, barSprites: [], barGlows: [] }
+    this.clearCompressionLocks()
+    this.prevFHeld = false
     this.pendingCage?.ring?.destroy()
     this.pendingCage?.glow?.destroy()
     this.pendingCage = null
@@ -1526,11 +1561,87 @@ export class Floor5Controller implements FloorController {
         .setAlpha(0.32)
       host.spawnFloatingText(DIAMOND_BOUNDS.cx, DIAMOND_BOUNDS.cy - 20, '안전 구역', '#4ade80', 2200)
     }
-    host.setNotice('⚠️ 철창 압살 예고! 중앙 녹색 구역으로 대피!', 2.2)
+    host.setNotice('⚠️ 철창 압살 예고! 양쪽 자물쇠를 [F] 연타로 부숴라!', 2.4)
     playSound('gong')
   }
 
+  suppressContactDamage(_e: EnemyEntity): boolean {
+    return this.compression.phase === 'active'
+  }
+
+  private clearCompressionLocks(): void {
+    for (const lk of this.compressionLocks) {
+      lk.sprite.destroy()
+      lk.ring.destroy()
+      lk.label.destroy()
+      lk.barBg.destroy()
+      lk.barFill.destroy()
+    }
+    this.compressionLocks = []
+  }
+
+  private spawnCompressionLocks(host: ArenaHost): void {
+    this.clearCompressionLocks()
+    const coords = [
+      { x: DIAMOND_BOUNDS.cx - 195, y: DIAMOND_BOUNDS.cy + 16 },
+      { x: DIAMOND_BOUNDS.cx + 195, y: DIAMOND_BOUNDS.cy + 16 },
+    ]
+    for (const c of coords) {
+      const ring = host.scene.add
+        .image(c.x, c.y - 6, 'fx-ring-brush')
+        .setDepth(21)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(0xff4d5a)
+        .setScale(0.72, 0.72 * 0.7)
+        .setAlpha(0.78)
+      const baseScale = 0.34
+      const sprite = host.scene.add
+        .image(c.x, c.y, 'seal-lock-f5')
+        .setOrigin(0.5, 0.78)
+        .setScale(baseScale)
+        .setTint(0xffc9cf)
+        .setDepth(22 + c.y * 0.01)
+      const label = host.scene.add
+        .text(c.x, c.y - 72, '[F] 빠르게 0/10', {
+          fontFamily: 'Noto Sans KR, sans-serif',
+          fontSize: '13px',
+          fontStyle: 'bold',
+          color: '#fde047',
+          stroke: '#080808',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5)
+        .setDepth(32)
+      const barBg = host.scene.add
+        .rectangle(c.x, c.y - 54, 78, 8, 0x0a0a0d, 0.92)
+        .setStrokeStyle(1, 0x52525b, 0.9)
+        .setDepth(32)
+      const barFill = host.scene.add
+        .rectangle(c.x - 37, c.y - 54, 0, 6, 0xfde047, 1)
+        .setOrigin(0, 0.5)
+        .setDepth(33)
+      this.compressionLocks.push({
+        x: c.x,
+        y: c.y,
+        taps: 0,
+        idleSinceTap: 0,
+        broken: false,
+        sprite,
+        ring,
+        label,
+        barBg,
+        barFill,
+        baseScale,
+      })
+      host.spawnRing(c.x, c.y - 12, 0xff4d5a, 78)
+    }
+  }
+
   private updateCompressionWalls(dt: number, nowSec: number, host: ArenaHost): void {
+    const fNow = Boolean(host.isFHeld)
+    const fJustTapped = fNow && !this.prevFHeld
+    this.prevFHeld = fNow
+
     const comp = this.compression
     if (comp.phase === 'idle') return
     comp.timer -= dt
@@ -1541,30 +1652,106 @@ export class Floor5Controller implements FloorController {
       }
       if (comp.timer <= 0) {
         comp.phase = 'active'
-        comp.timer = 4.5
+        comp.timer = 9.0
         this.safeZoneGlow?.destroy()
         this.safeZoneGlow = undefined
+        host.clearEnemyProjectiles()
+        this.spawnCompressionLocks(host)
         host.shakeCamera(140, 0.006)
+        host.setBossBanner('보스 정지! 자물쇠 2곳 [F] 빠르게 10연타!', 2.4)
       }
     } else if (comp.phase === 'active') {
-      comp.factor = Math.min(0.4, comp.factor + dt * 0.34)
-      this.crushHitCd = Math.max(0, this.crushHitCd - dt)
-      const rx = DIAMOND_BOUNDS.rx * (1 - comp.factor)
-      const ry = DIAMOND_BOUNDS.ry * (1 - comp.factor)
-      const heroNorm = Math.abs(host.heroX - DIAMOND_BOUNDS.cx) / rx + Math.abs(host.heroY - DIAMOND_BOUNDS.cy) / ry
-      // Physically traps player inside shrinking diamond & burns anyone hugging the closing bars!
-      if (heroNorm >= 0.88 && this.crushHitCd <= 0 && host.dashTimer <= 0) {
-        this.crushHitCd = 0.85
-        host.damageHero(24)
-        host.shakeCamera(160, 0.009)
-        host.spawnRing(host.heroX, host.heroY - 18, 0xff2a3c, 68)
-        host.spawnFloatingText(host.heroX, host.heroY - 58, '철창 압살!', '#ff4d5a', 600)
+      comp.factor = Math.min(0.4, comp.factor + dt * 0.24)
+      // Rapid F-mash lock cores: 10 taps required, drains quickly if tapping slows down!
+      let brokenCount = 0
+      const needTaps = 10
+      const decayGraceSec = 0.22
+      const decayRate = 4.2
+      for (const lk of this.compressionLocks) {
+        if (lk.broken) {
+          brokenCount += 1
+          continue
+        }
+        lk.idleSinceTap += dt
+        const draining = lk.taps > 0 && lk.idleSinceTap > decayGraceSec
+        if (draining) {
+          lk.taps = Math.max(0, lk.taps - decayRate * dt)
+        }
+        const near = Math.hypot(host.heroX - lk.x, host.heroY - lk.y) <= 108
+        const pulse = (near ? 0.82 : 0.7) + Math.sin(nowSec * (near ? 12 : 4.5)) * 0.07
+        lk.ring.setRotation(nowSec * (near ? 4.6 : 1.4)).setScale(pulse, pulse * 0.7).setTint(near ? (draining ? 0xff4d5a : 0xfde047) : 0xff4d5a)
+        const shown = Math.floor(lk.taps)
+        lk.label
+          .setText(draining ? `더 빠르게! ${shown}/${needTaps}` : `[F] 빠르게 ${shown}/${needTaps}`)
+          .setColor(draining ? '#ff6b74' : near ? '#fde047' : '#ff9ca8')
+        const pct = Math.max(0, Math.min(1, lk.taps / needTaps))
+        lk.barFill.width = Math.round(74 * pct)
+        lk.barFill.setFillStyle(draining ? 0xff4d5a : pct >= 0.7 ? 0x4ade80 : 0xfde047, 1)
+
+        if (near && fJustTapped) {
+          lk.taps = Math.min(needTaps, lk.taps + 1)
+          lk.idleSinceTap = 0
+          playSound('moktak')
+          host.shakeCamera(42, 0.0036)
+          host.spawnRing(lk.x, lk.y - 12, lk.taps >= 7 ? 0x4ade80 : 0xfde047, 52 + lk.taps * 3)
+          lk.sprite.setScale(lk.baseScale * 1.36, lk.baseScale * 0.82)
+          host.scene.tweens.add({
+            targets: lk.sprite,
+            scaleX: lk.baseScale,
+            scaleY: lk.baseScale,
+            duration: 95,
+            ease: 'Quad.easeOut',
+          })
+          if (lk.taps >= needTaps) {
+            lk.broken = true
+            brokenCount += 1
+            host.spawnLightFlash(lk.x, lk.y - 16, 0xfde047, 2.5, 240)
+            host.spawnRing(lk.x, lk.y - 16, 0x4ade80, 130)
+            lk.sprite.destroy()
+            lk.ring.destroy()
+            lk.label.destroy()
+            lk.barBg.destroy()
+            lk.barFill.destroy()
+            playSound('hit')
+            host.spawnFloatingText(lk.x, lk.y - 72, `자물쇠 파쇄 (${brokenCount}/${this.compressionLocks.length})!`, '#4ade80', 900)
+          } else {
+            host.spawnFloatingText(lk.x, lk.y - 76, `딱! ${Math.floor(lk.taps)}/${needTaps}`, '#fde047', 280)
+          }
+        }
       }
-      if (comp.timer <= 0) {
+
+      if (this.compressionLocks.length > 0 && brokenCount >= this.compressionLocks.length) {
+        this.clearCompressionLocks()
+        comp.phase = 'retracting'
+        comp.timer = 1.0
+        host.clearEnemyProjectiles()
+        const boss = host.enemies.find((o) => o.kind === 'boss-f5' && o.hp > 0)
+        if (boss) {
+          host.restoreEnemyTint(boss)
+          boss.hp = Math.max(1, boss.hp - Math.round(boss.maxHp * 0.06))
+          boss.groggyTimer = 2.5
+          boss.attackTimer = 2.6
+          host.spawnLightFlash(boss.x, boss.y - 54, 0xfde047, 3.2, 300)
+          host.spawnRing(boss.x, boss.y - 54, 0xfde047, 240)
+        }
+        host.triggerHitstop(0.07)
+        host.shakeCamera(180, 0.011)
+        host.setBossBanner('🔓 철창 해제! 역충격 + 2.5초 그로기!', 2.2)
+        playSound('clear')
+      } else if (comp.timer <= 0) {
+        this.clearCompressionLocks()
         comp.phase = 'retracting'
         comp.timer = 1.2
+        const boss = host.enemies.find((o) => o.kind === 'boss-f5' && o.hp > 0)
+        if (boss) host.restoreEnemyTint(boss)
+        if (host.killHeroInstant) {
+          host.killHeroInstant('자물쇠 해제 실패 — 철창 압살 즉사!')
+        } else {
+          host.damageHero(9999)
+        }
       }
     } else {
+      this.clearCompressionLocks()
       comp.factor = Math.max(0, comp.factor - dt * 0.28)
       if (comp.factor <= 0.001) {
         comp.factor = 0

@@ -39,6 +39,14 @@ export function castBossF3InkWave(e: EnemyEntity, host: ArenaHost): void {
     }
   }
   fireRing(0)
+  const aimAng = Math.atan2(host.heroY - 24 - (e.y - 54), host.heroX - e.x)
+  host.spawnSpecialEnemyProj?.(e.x, e.y - 54, Math.cos(aimAng) * 350, Math.sin(aimAng) * 350, {
+    texture: 'proj-sys-wave',
+    dmg: 16,
+    scale: 0.46,
+    radius: 22,
+    life: 2.8,
+  })
   host.scene.time.delayedCall(340, () => {
     if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0 && e.sprite.active) {
       fireRing(Math.PI / 14)
@@ -126,6 +134,13 @@ export class Floor3Controller implements FloorController {
   private midWindupTimer = 0
   private midAimAng = 0
   private midPendingPattern: 'brush_slash' | 'dash_slash' | null = null
+  private midDashActive = false
+  private midDashTimer = 0
+  private midDashStartX = 0
+  private midDashStartY = 0
+  private midDashToX = 0
+  private midDashToY = 0
+  private midAfterimageCd = 0
   private freezeState: {
     phase: 'idle' | 'warn' | 'watch'
     timer: number
@@ -200,6 +215,8 @@ export class Floor3Controller implements FloorController {
       this.qteTriggered = false
       this.midWindupTimer = 0
       this.midPendingPattern = null
+      this.midDashActive = false
+      this.midDashTimer = 0
       this.freezeState = {
         phase: 'idle',
         timer: 0,
@@ -418,6 +435,49 @@ export class Floor3Controller implements FloorController {
         return
       }
 
+      // Smooth ink-glide dash with afterimages (replaces 1-frame snap)
+      if (this.midDashActive) {
+        this.midDashTimer -= dt
+        const p = 1 - Math.max(0, this.midDashTimer / 0.22)
+        const ease = 1 - (1 - p) * (1 - p)
+        e.x = this.midDashStartX + (this.midDashToX - this.midDashStartX) * ease
+        e.y = this.midDashStartY + (this.midDashToY - this.midDashStartY) * ease
+        this.midAfterimageCd -= dt
+        if (this.midAfterimageCd <= 0) {
+          this.midAfterimageCd = 0.055
+          const ghost = host.scene.add
+            .image(e.x, e.y, e.sprite.texture.key)
+            .setOrigin(e.sprite.originX, e.sprite.originY)
+            .setScale(e.baseScale)
+            .setFlipX(e.sprite.flipX)
+            .setTint(0x1e293b)
+            .setAlpha(0.42)
+            .setDepth(19)
+          host.scene.tweens.add({ targets: ghost, alpha: 0, duration: 200, onComplete: () => ghost.destroy() })
+        }
+        if (this.midDashTimer <= 0) {
+          this.midDashActive = false
+          const ang = this.midAimAng
+          host.spawnRing(e.x, e.y - 40, 0xe2e8f0, 110)
+          for (const off of [-0.52, 0.52]) {
+            const a = ang + off
+            if (host.spawnSpecialEnemyProj) {
+              host.spawnSpecialEnemyProj(e.x, e.y - 40, Math.cos(a) * 380, Math.sin(a) * 380, {
+                texture: 'fx-slash-arc-f6',
+                dmg: 15,
+                scale: 0.42,
+                radius: 24,
+                life: 2.1,
+                tint: 0xcbd5e1,
+              })
+            } else {
+              host.spawnEnemyOrb(e.x, e.y - 40, Math.cos(a) * 300, Math.sin(a) * 300, 14, 0.85)
+            }
+          }
+        }
+        return
+      }
+
       // Active brush-weapon windup
       if (this.midPendingPattern && this.midWindupTimer > 0) {
         this.midWindupTimer -= dt
@@ -470,26 +530,15 @@ export class Floor3Controller implements FloorController {
             this.activeTimers.push(tm)
           } else {
             playSound('dash')
-            host.shakeCamera(110, 0.005)
-            host.spawnRing(cx, cy, 0x1e293b, 96)
-            e.x = Phaser.Math.Clamp(e.x + Math.cos(ang) * 215, ARENA.minX + 68, ARENA.maxX - 68)
-            e.y = Phaser.Math.Clamp(e.y + Math.sin(ang) * 165, ARENA.minY + 68, ARENA.maxY - 68)
-            host.spawnRing(e.x, e.y - 40, 0xe2e8f0, 110)
-            for (const off of [-0.52, 0.52]) {
-              const a = ang + off
-              if (host.spawnSpecialEnemyProj) {
-                host.spawnSpecialEnemyProj(e.x, e.y - 40, Math.cos(a) * 380, Math.sin(a) * 380, {
-                  texture: 'fx-slash-arc-f6',
-                  dmg: 15,
-                  scale: 0.42,
-                  radius: 24,
-                  life: 2.1,
-                  tint: 0xcbd5e1,
-                })
-              } else {
-                host.spawnEnemyOrb(e.x, e.y - 40, Math.cos(a) * 300, Math.sin(a) * 300, 14, 0.85)
-              }
-            }
+            host.shakeCamera(95, 0.0045)
+            host.spawnRing(cx, cy, 0x1e293b, 92)
+            this.midDashActive = true
+            this.midDashTimer = 0.22
+            this.midAfterimageCd = 0
+            this.midDashStartX = e.x
+            this.midDashStartY = e.y
+            this.midDashToX = Phaser.Math.Clamp(e.x + Math.cos(ang) * 215, ARENA.minX + 68, ARENA.maxX - 68)
+            this.midDashToY = Phaser.Math.Clamp(e.y + Math.sin(ang) * 165, ARENA.minY + 68, ARENA.maxY - 68)
           }
         }
         return
@@ -513,17 +562,17 @@ export class Floor3Controller implements FloorController {
       if (e.attackTimer <= 0) {
         e.patternStep = (e.patternStep + 1) % 3
         if (e.patternStep === 0) {
-          e.attackTimer = 2.15
+          e.attackTimer = 1.55
           this.midPendingPattern = 'brush_slash'
-          this.midWindupTimer = 0.36
+          this.midWindupTimer = 0.3
           this.midAimAng = Math.atan2(dy, dx)
         } else if (e.patternStep === 1) {
-          e.attackTimer = 2.2
+          e.attackTimer = 1.6
           this.midPendingPattern = 'dash_slash'
-          this.midWindupTimer = 0.42
+          this.midWindupTimer = 0.34
           this.midAimAng = Math.atan2(dy, dx)
         } else {
-          e.attackTimer = 2.15
+          e.attackTimer = 1.55
           castBossF3CalligraphyStamp(e, host)
         }
       }
@@ -536,8 +585,8 @@ export class Floor3Controller implements FloorController {
     const isWipeCasting = host.bossWipe?.boss === e
     const nowInvuln = isWipeCasting || invState.invulnerable
     if (e.wasInvulnerable && !nowInvuln && !isWipeCasting) {
-      e.groggyTimer = 1.8
-      host.setBossBarrierCooldown(10.0)
+      e.groggyTimer = 1.4
+      host.setBossBarrierCooldown(7.5)
       playSound('clear')
       host.shakeCamera(120, 0.006)
       host.spawnRing(e.x, e.y - 45, 0xf5c542, 210)
@@ -609,10 +658,10 @@ export class Floor3Controller implements FloorController {
       host.startKeySequenceGimmick({
         title: '이름 각인 — 지워지기 전에 키를 입력하라!',
         length: 5,
-        durationSec: 4.8,
+        durationSec: 3.8,
         onSuccess: () => {
           e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.1))
-          e.groggyTimer = 3.0
+          e.groggyTimer = 2.2
           host.spawnRing(e.x, e.y - 54, 0x4ade80, 220)
           host.spawnHealOrb?.(e.x, e.y + 48, 16, 18)
           host.setBossBanner('⚡ 각인 성공! 3초 그로기!', 2.0)
@@ -638,16 +687,16 @@ export class Floor3Controller implements FloorController {
       const cdMult = e.isRage ? 0.85 : 1.0
       e.patternStep = (e.patternStep + 1) % 4
       if (e.patternStep === 0) {
-        e.attackTimer = 2.5 * cdMult
+        e.attackTimer = 1.8 * cdMult
         castBossF3InkWave(e, host)
       } else if (e.patternStep === 1) {
-        e.attackTimer = 2.4 * cdMult
+        e.attackTimer = 1.75 * cdMult
         castBossF3CalligraphyStamp(e, host)
       } else if (e.patternStep === 2) {
-        e.attackTimer = 2.6 * cdMult
+        e.attackTimer = 1.9 * cdMult
         castBossF3BlankFogSurge(this.fogClouds, (spec, temp) => this.spawnFogCloud(spec, host, temp))
       } else {
-        e.attackTimer = 2.7 * cdMult
+        e.attackTimer = 1.95 * cdMult
         if (host.bossBarrierCooldown <= 0 && !invState.invulnerable) {
           castBossF3TentacleErupt(this.inkPools, host)
         } else {
@@ -725,6 +774,8 @@ export class Floor3Controller implements FloorController {
     this.activeTimers = []
     this.midWindupTimer = 0
     this.midPendingPattern = null
+    this.midDashActive = false
+    this.midDashTimer = 0
     this.gazeGfx?.clear()
     this.freezeBannerText?.setVisible(false)
     this.freezeState = {

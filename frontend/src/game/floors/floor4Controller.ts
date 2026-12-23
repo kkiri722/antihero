@@ -45,11 +45,22 @@ export function castBossF4ReflectVolley(
   const half = isRage ? 4 : 3
   const stepAng = isRage ? 0.16 : 0.18
   const spd = isRage ? 395 : 335
-  const fireWave = (offsetAng: number, waveSpd: number) => {
+  const fireWave = (offsetAng: number, waveSpd: number, sendWave: boolean) => {
     if (shouldCancel?.() || host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
     for (let k = -half; k <= half; k++) {
       const ang = baseAng + offsetAng + k * stepAng
-      host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * waveSpd, Math.sin(ang) * waveSpd, 15, 0.86, 2)
+      if (sendWave && k === 0 && host.spawnSpecialEnemyProj) {
+        host.spawnSpecialEnemyProj(e.x, e.y - 54, Math.cos(ang) * waveSpd, Math.sin(ang) * waveSpd, {
+          texture: 'proj-sys-wave',
+          dmg: 16,
+          scale: 0.46,
+          radius: 22,
+          life: 3.4,
+          mirrorBouncesLeft: 2,
+        })
+      } else {
+        host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * waveSpd, Math.sin(ang) * waveSpd, 15, 0.86, 2)
+      }
     }
     host.spawnRing(e.x, e.y - 54, 0x22d3ee, 118)
   }
@@ -59,8 +70,8 @@ export function castBossF4ReflectVolley(
     host.telegraphGfx.lineBetween(e.x, e.y - 54, e.x + Math.cos(ang) * 210, e.y - 54 + Math.sin(ang) * 210)
   }
   return [
-    host.scene.time.delayedCall(420, () => fireWave(0, spd)),
-    host.scene.time.delayedCall(740, () => fireWave(stepAng * 0.5, spd * 0.92)),
+    host.scene.time.delayedCall(420, () => fireWave(0, spd, true)),
+    host.scene.time.delayedCall(740, () => fireWave(stepAng * 0.5, spd * 0.92, false)),
   ]
 }
 
@@ -146,7 +157,7 @@ export class Floor4Controller implements FloorController {
     selectLabel: null,
     selectedId: null,
   }
-  private counterCooldown = 3.8
+  private counterCooldown = 2.6
   private bossOverlayDrawn = false
   private prismState: { phase: 'idle' | 'telegraph' | 'active'; timer: number; hitCd: number; pairIdx: number } = {
     phase: 'idle',
@@ -176,7 +187,7 @@ export class Floor4Controller implements FloorController {
   onRoomLoad(roomIndexInFloor: number, _roomNum: number, host: ArenaHost): void {
     const layout = FLOOR4_ROOMS[roomIndexInFloor] ?? FLOOR4_ROOMS[0]
     this.currentShape = layout.shape
-    this.counterCooldown = 3.8
+    this.counterCooldown = 2.6
     this.cloneTestTriggered = false
     this.prismState = { phase: 'idle', timer: 3.6, hitCd: 0, pairIdx: 0 }
     for (const p of layout.pillars) {
@@ -668,7 +679,7 @@ export class Floor4Controller implements FloorController {
           p.x = mw.x + nx * (mw.halfWidth + p.radius * 0.6 + 2)
           p.mirrorBouncesLeft = (p.mirrorBouncesLeft ?? 0) - 1
           p.hitIds.clear()
-          p.sprite.setRotation(Math.atan2(p.vy, p.vx))
+          if (!p.spinRate) p.sprite.setRotation(Math.atan2(p.vy, p.vx))
           host.spawnRing(p.x, p.y, 0xc084fc, 22)
           return 'reflected'
         }
@@ -712,7 +723,7 @@ export class Floor4Controller implements FloorController {
     p.y = pil.y + ny * (r + p.radius * 0.75 + 4)
     p.mirrorBouncesLeft = (p.mirrorBouncesLeft ?? 0) - 1
     p.hitIds.clear()
-    p.sprite.setRotation(Math.atan2(p.vy, p.vx))
+    if (!p.spinRate) p.sprite.setRotation(Math.atan2(p.vy, p.vx))
     host.spawnRing(p.x, p.y, 0xc084fc, 24)
     return true
   }
@@ -985,16 +996,16 @@ export class Floor4Controller implements FloorController {
     if (!host.raidMechanicActive && !host.bossWipe) {
       this.counterCooldown -= dt
       if (this.counterCooldown <= 0) {
-        this.counterCooldown = e.isRage ? 6.5 : 8.0
+        this.counterCooldown = e.isRage ? 4.8 : 5.8
         host.startJustSpaceCounter({
           title: '거울 역상 — 노란 구간에 F!',
           boss: e,
-          durationSec: 1.25,
-          windowSec: 0.48,
+          durationSec: 1.05,
+          windowSec: 0.44,
           onSuccess: () => {
             host.clearEnemyProjectiles()
             e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.06))
-            e.groggyTimer = 2.8
+            e.groggyTimer = 2.1
             host.setBossBanner('⚡ 카운터! 2.8초 그로기!', 2.0)
           },
           onFail: () => {
@@ -1014,20 +1025,20 @@ export class Floor4Controller implements FloorController {
       const cdMult = e.isRage ? 0.82 : 1.0
       e.patternStep = (e.patternStep + 1) % 4
       if (e.patternStep === 0) {
-        e.attackTimer = 2.4 * cdMult
+        e.attackTimer = 1.75 * cdMult
         this.volleyTimers.push(...castBossF4ReflectVolley(e, dx, dy, host, () => this.cloneTest.active))
       } else if (e.patternStep === 1) {
-        e.attackTimer = 2.5 * cdMult
+        e.attackTimer = 1.85 * cdMult
         castBossF4IllusionOrbs(e, (x, y, fake, h) => this.spawnFloorOrb(x, y, fake, h), host)
       } else if (e.patternStep === 2) {
-        e.attackTimer = 2.6 * cdMult
+        e.attackTimer = 1.9 * cdMult
         if (!host.bossWipe && !host.raidMechanicActive) {
           castBossF4SummonDoppelganger(e, 1, host)
         } else {
           this.volleyTimers.push(...castBossF4ReflectVolley(e, dx, dy, host, () => this.cloneTest.active))
         }
       } else {
-        e.attackTimer = 2.5 * cdMult
+        e.attackTimer = 1.85 * cdMult
         if (host.bossWipe || host.raidMechanicActive) {
           this.volleyTimers.push(...castBossF4ReflectVolley(e, dx, dy, host, () => this.cloneTest.active))
         } else if (e.isRage) {

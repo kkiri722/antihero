@@ -62,6 +62,18 @@ export function segmentsIntersect(
   return false
 }
 
+const TEXTURE_ROTATION_OFFSET: Readonly<Record<string, number>> = {
+  'proj-clock-f1': Math.PI / 4,
+}
+
+/**
+ * Returns the Phaser rotation angle (radians) aligning a projectile texture's nose
+ * with its velocity vector `(vx, vy)`.
+ */
+export function resolveProjRotation(texture: string, vx: number, vy: number): number {
+  return Math.atan2(vy, vx) + (TEXTURE_ROTATION_OFFSET[texture] ?? 0)
+}
+
 /**
  * Fixed-rate (10fps) projectile history ring buffer for Floor 10 3-second rewind.
  * Opt-in only on Floor 10 so other floors pay zero memory/GC overhead.

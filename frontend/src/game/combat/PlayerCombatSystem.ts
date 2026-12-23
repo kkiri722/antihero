@@ -743,6 +743,7 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
             const ang = target ? Math.atan2(target.y - 44 - oy, target.x - ox) : baseAng
             p.vx = Math.cos(ang) * 880
             p.vy = Math.sin(ang) * 880
+            if (!p.spinRate) p.sprite.setRotation(ang)
           } else {
             h.removeProjAt(i)
             const target = h.findNearestEnemy(ox, oy, 720)

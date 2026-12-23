@@ -68,6 +68,7 @@ export class Floor8Controller implements FloorController {
   private bossRushHitHero = false
   private auraPulse = 0
   private coreKickCooldown = 0
+  private qteTriggered = false
   private bossWasteDelayTimers: Phaser.Time.TimerEvent[] = []
 
   preload(scene: Phaser.Scene): void {
@@ -443,7 +444,7 @@ export class Floor8Controller implements FloorController {
     }
     if (this.bossRushTimer <= 0) {
       this.bossRushPhase = 'idle'
-      boss.attackTimer = boss.isRage ? 1.5 : 2.0
+      boss.attackTimer = boss.isRage ? 1.15 : 1.45
     }
   }
 
@@ -518,7 +519,8 @@ export class Floor8Controller implements FloorController {
     if (this.bossRushPhase !== 'idle') return
 
     const hpRatio = e.hp / e.maxHp
-    if (!e.isRage && hpRatio <= 0.35) {
+    if (!e.isRage && !this.qteTriggered && hpRatio <= 0.35 && !host.raidMechanicActive) {
+      this.qteTriggered = true
       e.isRage = true
       e.speed = 122
       e.sprite.setTexture('boss-f8-rage')
@@ -537,12 +539,34 @@ export class Floor8Controller implements FloorController {
           .setScale(2.3)
           .setAlpha(0.32)
       }
-      const spec = FLOOR8_ROOMS[this.roomIndex]
-      if (spec?.bossRageSummons) {
-        for (const s of spec.bossRageSummons) {
-          host.spawnPortalEnemy(s.kind, s.x, s.y, s.elite)
-        }
-      }
+      host.startKeySequenceGimmick({
+        title: '메모리 해제 — 폭주하기 전에 차단하라!',
+        length: 5,
+        durationSec: 3.9,
+        onSuccess: () => {
+          host.clearEnemyProjectiles()
+          e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.08))
+          e.groggyTimer = 2.4
+          host.spawnLightFlash(e.x, e.y - 54, 0x22d3ee, 3.0, 280)
+          host.spawnRing(e.x, e.y - 54, 0x22d3ee, 240)
+          host.spawnHealOrb?.(e.x, e.y + 52, 18, 18)
+          host.setBossBanner('⚡ 해제 성공! 폭주 차단 + 2.4초 그로기!', 2.2)
+          playSound('clear')
+        },
+        onFail: () => {
+          host.damageHero(28)
+          host.spawnShockwaveRing(e.x, e.y - 16, 680, 390, 24, 0xff2a3c)
+          this.spawnLeakPuddle(host.heroX, host.heroY, host)
+          const spec = FLOOR8_ROOMS[this.roomIndex]
+          if (spec?.bossRageSummons) {
+            for (const s of spec.bossRageSummons) {
+              host.spawnPortalEnemy(s.kind, s.x, s.y, s.elite)
+            }
+          }
+          host.setBossBanner('해제 실패! 메모리 누수 폭주!', 2.2)
+        },
+      })
+      return
     }
 
     if (dist > 220) {
@@ -561,15 +585,27 @@ export class Floor8Controller implements FloorController {
 
     const step = e.patternStep % 4
     e.patternStep += 1
-    e.attackTimer = e.isRage ? 2.0 : 2.5
+    e.attackTimer = e.isRage ? 1.5 : 1.85
 
     if (step === 0) {
       // Fan barrage
       const baseAng = Math.atan2(host.heroY - 22 - (e.y - 48), host.heroX - e.x)
       const count = e.isRage ? 9 : 7
+      const mid = (count - 1) / 2
       for (let i = 0; i < count; i++) {
-        const ang = baseAng + (i - (count - 1) / 2) * 0.16
-        host.spawnEnemyOrb(e.x, e.y - 48, Math.cos(ang) * 335, Math.sin(ang) * 335, 16, 0.85)
+        const ang = baseAng + (i - mid) * 0.16
+        const useWave = i === mid || (e.isRage && Math.abs(i - mid) === 2)
+        if (useWave && host.spawnSpecialEnemyProj) {
+          host.spawnSpecialEnemyProj(e.x, e.y - 48, Math.cos(ang) * 380, Math.sin(ang) * 380, {
+            texture: 'proj-sys-wave',
+            dmg: 18,
+            scale: 0.46,
+            radius: 22,
+            life: 2.8,
+          })
+        } else {
+          host.spawnEnemyOrb(e.x, e.y - 48, Math.cos(ang) * 335, Math.sin(ang) * 335, 16, 0.85)
+        }
       }
       host.spawnRing(e.x, e.y - 48, 0xff4d5a, 120)
     } else if (step === 1) {
@@ -581,7 +617,7 @@ export class Floor8Controller implements FloorController {
       this.bossRushDirX = dx / len
       this.bossRushDirY = dy / len
       this.bossRushPhase = 'telegraph'
-      this.bossRushTimer = host.getAct2TelegraphDuration ? host.getAct2TelegraphDuration(0.9) : 0.9
+      this.bossRushTimer = host.getAct2TelegraphDuration ? host.getAct2TelegraphDuration(0.68) : 0.68
       host.setBossBanner('포인터 바늘 돌진 예고! 측면으로 이탈하라!', 1.5)
     } else {
       // Spawn leaking sludge puddles + 1 zombie escort so GC core throw stays active
@@ -737,6 +773,7 @@ export class Floor8Controller implements FloorController {
     for (const t of this.bossWasteDelayTimers) t.remove(false)
     this.bossWasteDelayTimers = []
     this.bossRushPhase = 'idle'
+    this.qteTriggered = false
   }
 
   destroy(): void {

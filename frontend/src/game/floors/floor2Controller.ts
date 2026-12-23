@@ -50,7 +50,17 @@ export function castBossF2ChainVolley(e: EnemyEntity, dx: number, dy: number, ho
     }
     for (let k = -3; k <= 3; k++) {
       const ang = baseAng + k * 0.21
-      host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * 320, Math.sin(ang) * 320, 15, 0.9)
+      if (k === 0 && host.spawnSpecialEnemyProj) {
+        host.spawnSpecialEnemyProj(e.x, e.y - 54, Math.cos(ang) * 370, Math.sin(ang) * 370, {
+          texture: 'proj-sys-wave',
+          dmg: 17,
+          scale: 0.46,
+          radius: 22,
+          life: 2.8,
+        })
+      } else {
+        host.spawnEnemyOrb(e.x, e.y - 54, Math.cos(ang) * 320, Math.sin(ang) * 320, 15, 0.9)
+      }
     }
     host.spawnRing(e.x, e.y - 40, 0xe63946, 130)
   })
@@ -115,6 +125,13 @@ export class Floor2Controller implements FloorController {
   private midWindupTimer = 0
   private midAimAng = 0
   private midPendingPattern: 'slash' | 'warp_slash' | 'lance' | null = null
+  private midMovePhase: 'idle' | 'warp_out' | 'warp_in' | 'dash' = 'idle'
+  private midMoveTimer = 0
+  private midMoveStartX = 0
+  private midMoveStartY = 0
+  private midMoveToX = 0
+  private midMoveToY = 0
+  private midAfterimageCd = 0
 
   preload(scene: Phaser.Scene): void {
     scene.load.image('mob-chain-f2', '/game/sprites/mob-chain-f2.webp')
@@ -300,6 +317,80 @@ export class Floor2Controller implements FloorController {
       }
 
       const enraged = Boolean(e.phaseSummoned)
+      // Smooth telegraphed warp / sliding lance dash (replaces 1-frame teleport snaps)
+      if (this.midMovePhase !== 'idle') {
+        this.midMoveTimer -= dt
+        if (this.midMovePhase === 'warp_out') {
+          const p = 1 - Math.max(0, this.midMoveTimer / 0.24)
+          e.sprite.setAlpha(Math.max(0.12, 1 - p * 0.88))
+          e.sprite.setScale(e.baseScale * (1 - p * 0.22), e.baseScale * (1 + p * 0.16))
+          host.telegraphGfx.lineStyle(2.5, 0x38bdf8, 0.45 + p * 0.35)
+          host.telegraphGfx.lineBetween(this.midMoveStartX, this.midMoveStartY - 36, this.midMoveToX, this.midMoveToY - 36)
+          host.telegraphGfx.strokeCircle(this.midMoveToX, this.midMoveToY - 30, 56 - p * 18)
+          if (this.midMoveTimer <= 0) {
+            e.x = this.midMoveToX
+            e.y = this.midMoveToY
+            playSound('dash')
+            host.spawnRing(e.x, e.y - 36, 0x38bdf8, 96)
+            host.spawnLightFlash(e.x, e.y - 36, 0x38bdf8, 1.4, 180)
+            this.midMovePhase = 'warp_in'
+            this.midMoveTimer = 0.22
+          }
+          return
+        }
+        if (this.midMovePhase === 'warp_in') {
+          const p = 1 - Math.max(0, this.midMoveTimer / 0.22)
+          e.sprite.setAlpha(0.18 + p * 0.82)
+          e.sprite.setScale(e.baseScale * (0.82 + p * 0.18), e.baseScale * (1.14 - p * 0.14))
+          if (this.midMoveTimer <= 0) {
+            e.sprite.setAlpha(1)
+            e.sprite.setScale(e.baseScale)
+            this.midMovePhase = 'idle'
+            this.midPendingPattern = 'warp_slash'
+            this.midWindupTimer = 0.38
+            this.midAimAng = Math.atan2(host.heroY - e.y, host.heroX - e.x)
+          }
+          return
+        }
+        // Smooth lance slide dash with translucent afterimages
+        const p = 1 - Math.max(0, this.midMoveTimer / 0.2)
+        const ease = 1 - (1 - p) * (1 - p)
+        e.x = this.midMoveStartX + (this.midMoveToX - this.midMoveStartX) * ease
+        e.y = this.midMoveStartY + (this.midMoveToY - this.midMoveStartY) * ease
+        this.midAfterimageCd -= dt
+        if (this.midAfterimageCd <= 0) {
+          this.midAfterimageCd = 0.055
+          const ghost = host.scene.add
+            .image(e.x, e.y, e.sprite.texture.key)
+            .setOrigin(e.sprite.originX, e.sprite.originY)
+            .setScale(e.baseScale)
+            .setFlipX(e.sprite.flipX)
+            .setTint(0xf43f5e)
+            .setAlpha(0.38)
+            .setDepth(19)
+          host.scene.tweens.add({ targets: ghost, alpha: 0, duration: 190, onComplete: () => ghost.destroy() })
+        }
+        if (this.midMoveTimer <= 0) {
+          this.midMovePhase = 'idle'
+          const ang = this.midAimAng
+          host.spawnRing(e.x, e.y - 36, 0xf43f5e, 110)
+          if (host.spawnSpecialEnemyProj) {
+            host.spawnSpecialEnemyProj(e.x, e.y - 42, Math.cos(ang) * 485, Math.sin(ang) * 485, {
+              texture: 'proj-sys-wave',
+              dmg: 17,
+              scale: 0.48,
+              radius: 24,
+              life: 2.4,
+              tint: 0xf43f5e,
+            })
+          } else {
+            host.spawnEnemyOrb(e.x, e.y - 42, Math.cos(ang) * 390, Math.sin(ang) * 390, 16, 0.92)
+          }
+          castBossF2TearFloor(this.collapseTiles, (s, temp) => this.spawnCollapseTile(s, host, temp), host)
+        }
+        return
+      }
+
       // Active weapon windup with crisp telegraph
       if (this.midPendingPattern && this.midWindupTimer > 0) {
         this.midWindupTimer -= dt
@@ -367,23 +458,15 @@ export class Floor2Controller implements FloorController {
             }
           } else {
             playSound('dash')
-            host.shakeCamera(130, 0.0065)
-            host.spawnRing(cx, cy, 0xf43f5e, 110)
-            e.x = Phaser.Math.Clamp(e.x + Math.cos(ang) * 140, ARENA.minX + 60, ARENA.maxX - 60)
-            e.y = Phaser.Math.Clamp(e.y + Math.sin(ang) * 110, ARENA.minY + 60, ARENA.maxY - 60)
-            if (host.spawnSpecialEnemyProj) {
-              host.spawnSpecialEnemyProj(e.x, e.y - 42, Math.cos(ang) * 485, Math.sin(ang) * 485, {
-                texture: 'proj-sys-wave',
-                dmg: 17,
-                scale: 0.48,
-                radius: 24,
-                life: 2.4,
-                tint: 0xf43f5e,
-              })
-            } else {
-              host.spawnEnemyOrb(e.x, e.y - 42, Math.cos(ang) * 390, Math.sin(ang) * 390, 16, 0.92)
-            }
-            castBossF2TearFloor(this.collapseTiles, (s, temp) => this.spawnCollapseTile(s, host, temp), host)
+            host.shakeCamera(110, 0.0055)
+            host.spawnRing(cx, cy, 0xf43f5e, 92)
+            this.midMovePhase = 'dash'
+            this.midMoveTimer = 0.2
+            this.midAfterimageCd = 0
+            this.midMoveStartX = e.x
+            this.midMoveStartY = e.y
+            this.midMoveToX = Phaser.Math.Clamp(e.x + Math.cos(ang) * 140, ARENA.minX + 60, ARENA.maxX - 60)
+            this.midMoveToY = Phaser.Math.Clamp(e.y + Math.sin(ang) * 110, ARENA.minY + 60, ARENA.maxY - 60)
           }
         }
         return
@@ -395,31 +478,38 @@ export class Floor2Controller implements FloorController {
       if (e.attackTimer <= 0) {
         e.patternStep = (e.patternStep + 1) % 3
         if (e.patternStep === 0) {
-          e.attackTimer = enraged ? 1.75 : 2.15
+          e.attackTimer = enraged ? 1.35 : 1.65
           this.midPendingPattern = 'slash'
-          this.midWindupTimer = 0.4
+          this.midWindupTimer = 0.34
           this.midAimAng = Math.atan2(dy, dx)
         } else if (e.patternStep === 1) {
-          e.attackTimer = enraged ? 1.7 : 2.1
+          e.attackTimer = enraged ? 1.3 : 1.6
           host.spawnRing(e.x, e.y - 36, 0x38bdf8, 86)
+          let destX = e.x
+          let destY = e.y
           if (this.warpPads.length >= 2) {
-            const pad = this.warpPads[Math.floor(Math.random() * this.warpPads.length)]
-            e.x = pad.x
-            e.y = pad.y
+            const candidates = this.warpPads.filter(
+              (wp) => Math.hypot(wp.x - e.x, wp.y - e.y) > 120 && Math.hypot(wp.x - host.heroX, wp.y - host.heroY) > 180
+            )
+            const pool = candidates.length > 0 ? candidates : this.warpPads
+            const pad = pool[Math.floor(Math.random() * pool.length)]
+            destX = pad.x
+            destY = pad.y
           } else {
             const flankAng = Math.atan2(dy, dx) + (Math.random() > 0.5 ? 1.2 : -1.2)
-            e.x = Phaser.Math.Clamp(host.heroX - Math.cos(flankAng) * 210, ARENA.minX + 70, ARENA.maxX - 70)
-            e.y = Phaser.Math.Clamp(host.heroY - Math.sin(flankAng) * 160, ARENA.minY + 70, ARENA.maxY - 70)
+            destX = Phaser.Math.Clamp(host.heroX - Math.cos(flankAng) * 210, ARENA.minX + 70, ARENA.maxX - 70)
+            destY = Phaser.Math.Clamp(host.heroY - Math.sin(flankAng) * 160, ARENA.minY + 70, ARENA.maxY - 70)
           }
-          playSound('dash')
-          host.spawnRing(e.x, e.y - 36, 0xf43f5e, 96)
-          this.midPendingPattern = 'warp_slash'
-          this.midWindupTimer = 0.36
-          this.midAimAng = Math.atan2(host.heroY - e.y, host.heroX - e.x)
+          this.midMovePhase = 'warp_out'
+          this.midMoveTimer = 0.24
+          this.midMoveStartX = e.x
+          this.midMoveStartY = e.y
+          this.midMoveToX = destX
+          this.midMoveToY = destY
         } else {
-          e.attackTimer = enraged ? 1.8 : 2.2
+          e.attackTimer = enraged ? 1.35 : 1.65
           this.midPendingPattern = 'lance'
-          this.midWindupTimer = 0.42
+          this.midWindupTimer = 0.34
           this.midAimAng = Math.atan2(dy, dx)
         }
       }
@@ -432,8 +522,8 @@ export class Floor2Controller implements FloorController {
     const isWipeCasting = host.bossWipe?.boss === e
     const nowInvuln = isWipeCasting || invState.invulnerable
     if (e.wasInvulnerable && !nowInvuln && !isWipeCasting) {
-      e.groggyTimer = 1.8
-      host.setBossBarrierCooldown(10.0)
+      e.groggyTimer = 1.4
+      host.setBossBarrierCooldown(7.5)
       playSound('clear')
       host.shakeCamera(120, 0.006)
       host.spawnRing(e.x, e.y - 45, 0xf5c542, 210)
@@ -484,7 +574,7 @@ export class Floor2Controller implements FloorController {
           host.spawnPortalEnemy(sp.kind as SpawnableEnemyKind, sp.x, sp.y, sp.elite)
         }
       })
-    } else if (stage === 1 && e.hp <= e.maxHp * 0.3) {
+    } else if (stage === 1 && e.hp <= e.maxHp * 0.3 && !host.bossWipe && !host.raidMechanicActive) {
       e.phaseStage = 2
       e.isRage = true
       e.sprite.setTexture('boss-f2-rage')
@@ -494,24 +584,42 @@ export class Floor2Controller implements FloorController {
       host.spawnLightFlash(e.x, e.y - 68, 0xff4d2a, 3.5, 280)
       host.spawnRing(e.x, e.y - 52, 0xf43f5e, 220)
       host.setNotice('🔥 허공나루 [광폭]!', 2.0)
-      host.startBossMapWipe(e, 'f2_404_pulse', () => {
-        castBossF2PlantStake(host)
-        for (const sp of FLOOR2_ROOMS[3].bossPhase2Summons ?? []) {
-          host.spawnPortalEnemy(sp.kind as SpawnableEnemyKind, sp.x, sp.y, sp.elite)
-        }
+      host.startKeySequenceGimmick({
+        title: '연결 복구 — 끊어지기 전에 입력하라!',
+        length: 4,
+        durationSec: 3.8,
+        onSuccess: () => {
+          host.clearEnemyProjectiles()
+          e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.08))
+          e.groggyTimer = 2.2
+          host.spawnRing(e.x, e.y - 52, 0x4ade80, 220)
+          host.spawnHealOrb?.(e.x, e.y + 48, 14, 18)
+          host.setBossBanner('⚡ 링크 복구! 2.2초 그로기!', 2.0)
+          playSound('clear')
+        },
+        onFail: () => {
+          host.damageHero(26)
+          host.spawnShockwaveRing(e.x, e.y - 16, 620, 360, 22, 0xf43f5e)
+          castBossF2PlantStake(host)
+          for (const sp of FLOOR2_ROOMS[3].bossPhase2Summons ?? []) {
+            host.spawnPortalEnemy(sp.kind as SpawnableEnemyKind, sp.x, sp.y, sp.elite)
+          }
+          host.setBossBanner('연결 복구 실패! 404 단절 충격파!', 2.0)
+        },
       })
+      return
     }
     if (e.attackTimer <= 0 && !host.bossWipe) {
       const cdMult = e.isRage ? 0.84 : 1.0
       e.patternStep = (e.patternStep + 1) % 3
       if (e.patternStep === 0) {
-        e.attackTimer = 2.6 * cdMult
+        e.attackTimer = 1.85 * cdMult
         castBossF2ChainVolley(e, dx, dy, host)
       } else if (e.patternStep === 1) {
-        e.attackTimer = 2.4 * cdMult
+        e.attackTimer = 1.75 * cdMult
         castBossF2TearFloor(this.collapseTiles, (spec, temp) => this.spawnCollapseTile(spec, host, temp), host)
       } else {
-        e.attackTimer = 2.8 * cdMult
+        e.attackTimer = 2.0 * cdMult
         if (host.bossBarrierCooldown <= 0 && !invState.invulnerable) {
           castBossF2PlantStake(host)
         } else {
@@ -594,6 +702,8 @@ export class Floor2Controller implements FloorController {
     this.activeTimers = []
     this.midWindupTimer = 0
     this.midPendingPattern = null
+    this.midMovePhase = 'idle'
+    this.midMoveTimer = 0
     this.activeBossF2 = null
   }
 

@@ -4,7 +4,7 @@ import { isBossKind } from '../enemyRegistry'
 import { ARENA } from '../floor1Layout'
 import type { FloorController } from '../floors'
 import type { AxisBreakdown, SoulAxis } from '../types'
-import { ProjectileHistoryRing } from './combatGeometry'
+import { ProjectileHistoryRing, resolveProjRotation } from './combatGeometry'
 
 export interface PlayerProjOptions {
   dmg: number
@@ -208,6 +208,7 @@ export class ProjectileSystem {
       isParryTarget?: boolean
       spinRate?: number
       bouncesLeft?: number
+      mirrorBouncesLeft?: number
       tint?: number
     }
   ): ProjEntity {
@@ -217,6 +218,9 @@ export class ProjectileSystem {
       .image(x, y, opts.texture)
       .setScale(effScale)
       .setDepth(opts.isParryTarget ? 36 : h.activeFloor.floor === 5 ? 43 : 32)
+    if (!opts.spinRate && (vx !== 0 || vy !== 0)) {
+      sprite.setRotation(resolveProjRotation(opts.texture, vx, vy))
+    }
     if (opts.tint) sprite.setTint(opts.tint)
     const glow = opts.isParryTarget
       ? h.scene.add
@@ -246,6 +250,7 @@ export class ProjectileSystem {
       isParryTarget: opts.isParryTarget,
       spinRate: opts.spinRate,
       bouncesLeft: opts.bouncesLeft,
+      mirrorBouncesLeft: opts.mirrorBouncesLeft,
     }
     this.list.push(proj)
     return proj

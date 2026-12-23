@@ -477,7 +477,7 @@ export class Floor7Controller implements FloorController {
       if (this.sealedFloorHpRatio !== null) {
         this.sealWasteTimer -= dt
         if (this.sealWasteTimer <= 0) {
-          this.sealWasteTimer = 2.45
+          this.sealWasteTimer = 1.75
           this.launchCompressedWaste(e, host, false)
         }
         return
@@ -488,17 +488,29 @@ export class Floor7Controller implements FloorController {
 
       const step = e.patternStep % 4
       e.patternStep += 1
-      const cdBase = e.isRage ? 2.1 : 2.65
+      const cdBase = e.isRage ? 1.6 : 1.95
       e.attackTimer = cdBase
 
       if (step === 0) {
         // Pattern 1: Scrap fan volley
         const baseAng = Math.atan2(host.heroY - 22 - (e.y - 52), host.heroX - e.x)
         const count = e.isRage ? 9 : 7
+        const mid = (count - 1) / 2
         const spread = e.isRage ? 0.14 : 0.17
         for (let i = 0; i < count; i++) {
-          const ang = baseAng + (i - (count - 1) / 2) * spread
-          host.spawnEnemyOrb(e.x, e.y - 52, Math.cos(ang) * 320, Math.sin(ang) * 320, 16, 0.85)
+          const ang = baseAng + (i - mid) * spread
+          const useWave = i === mid || (e.isRage && Math.abs(i - mid) === 2)
+          if (useWave && host.spawnSpecialEnemyProj) {
+            host.spawnSpecialEnemyProj(e.x, e.y - 52, Math.cos(ang) * 360, Math.sin(ang) * 360, {
+              texture: 'proj-sys-wave',
+              dmg: 17,
+              scale: 0.46,
+              radius: 22,
+              life: 2.8,
+            })
+          } else {
+            host.spawnEnemyOrb(e.x, e.y - 52, Math.cos(ang) * 320, Math.sin(ang) * 320, 16, 0.85)
+          }
         }
         host.spawnRing(e.x, e.y - 52, e.isRage ? 0xff4b2b : 0xf59e0b, 130)
       } else if (step === 1) {
@@ -512,7 +524,7 @@ export class Floor7Controller implements FloorController {
           })
           this.bossWasteDelayTimers.push(t)
         }
-        e.attackTimer = e.isRage ? 2.8 : 3.2
+        e.attackTimer = e.isRage ? 2.0 : 2.3
       } else if (step === 2) {
         // Pattern 3: Suction + Compression Slam
         const warnSec = host.getAct2TelegraphDuration ? host.getAct2TelegraphDuration(0.95) : 0.95
@@ -605,7 +617,7 @@ export class Floor7Controller implements FloorController {
         this.sealedFloorHpRatio = null
         this.sealWasteTimer = 0
         boss.armorBrokenTimer = brokeSeal ? 11.0 : 9.5
-        boss.groggyTimer = brokeSeal ? 3.0 : 2.8
+        boss.groggyTimer = brokeSeal ? 2.2 : 2.0
         this.bossSlamActive = false
         const bonusDmg = brokeSeal ? Math.round(boss.maxHp * 0.1) : 340
         boss.hp = Math.max(1, boss.hp - bonusDmg)

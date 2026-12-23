@@ -1222,6 +1222,7 @@ export class HellArenaScene extends Phaser.Scene {
       get hasTxTraceEcho() { return self.isAct2 && self.act2Tracker.legacyEcho === 'tx_trace' },
       get activeParryWindow() { return self.activeParryWindowTimer > 0 },
       get isFHeld() { return self.inputAdapter?.isFHeld ?? false },
+      killHeroInstant: (reason) => self.killHeroInstant(reason),
     }
   }
 
@@ -2196,6 +2197,7 @@ export class HellArenaScene extends Phaser.Scene {
               const ang = target ? Math.atan2(target.y - 48 - p.y, target.x - p.x) : Math.atan2(-p.vy, -p.vx)
               p.vx = Math.cos(ang) * 880
               p.vy = Math.sin(ang) * 880
+              if (!p.spinRate) p.sprite.setRotation(ang)
               this.spawnRing(p.x, p.y, 0xfde047, 130)
               this.host.spawnFloatingText(this.heroX, this.heroY - 96, 'PERFECT PARRY!', '#fde047', 850)
             } else {
@@ -3228,7 +3230,7 @@ export class HellArenaScene extends Phaser.Scene {
     onDetonate: () => void
   ): void {
     if (this.bossWipe) return
-    const maxTimer = kind === 'f2_404_pulse' ? 2.3 : kind === 'f4_mirror_flash' ? 2.6 : 2.5
+    const maxTimer = kind === 'f2_404_pulse' ? 1.7 : kind === 'f4_mirror_flash' ? 1.9 : 1.85
     const dmg = kind === 'f2_404_pulse' ? 32 : kind === 'f4_mirror_flash' ? 40 : 36
     this.tweens.add({
       targets: boss,
@@ -3545,10 +3547,20 @@ export class HellArenaScene extends Phaser.Scene {
     this.time.delayedCall(55, () => {
       if (e.sprite.active) this.restoreEnemyTint(e)
     })
+    if (!isDot && !isShared) {
+      this.spawnHitSparks(
+        e.x,
+        e.y - (isBoss ? 52 : 24),
+        hitFromX ?? 0,
+        hitFromY ?? -1,
+        isCrit ? 0xf5c542 : 0xfff3c4,
+        isCrit ? 5 : 2
+      )
+    }
     if (isCrit) {
       playSound('crit')
-      this.hitstopTimer = 0.032
-      this.cameras.main.shake(65, 0.003)
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.042)
+      this.cameras.main.shake(75, 0.0045)
     }
     this.spawnDamageText(e.x + (Math.random() * 18 - 9), e.y - (isBoss ? 128 : 50), dmg, isCrit)
 
@@ -3595,9 +3607,21 @@ export class HellArenaScene extends Phaser.Scene {
         }
       }
       this.spawnRing(e.x, e.y - 24, isBoss ? 0xf5c542 : 0xe63946, isBoss ? 195 : 58)
-      if (e.elite || isBoss) {
-        this.spawnLightFlash(e.x, e.y - 24, isBoss ? 0xf5c542 : 0xe63946, isBoss ? 3.2 : 1.7, isBoss ? 360 : 180)
+      if (isBoss) {
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.11)
+        this.cameras.main.shake(260, 0.013)
+        this.spawnLightFlash(e.x, e.y - 24, 0xf5c542, 3.2, 360)
+      } else if (e.elite) {
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.068)
+        this.cameras.main.shake(150, 0.008)
+        this.spawnLightFlash(e.x, e.y - 24, 0xe63946, 1.7, 180)
+      } else {
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.028)
+        this.cameras.main.shake(55, 0.0032)
       }
+      this.spawnDeathPop(e, hitFromX ?? 0, hitFromY ?? -1, isBoss)
+      this.spawnDeathDebris(e.x, e.y - (isBoss ? 48 : 22), isBoss ? 0xf5c542 : e.elite ? 0xf59e0b : 0xe63946, isBoss ? 22 : e.elite ? 12 : 6, isBoss)
+      this.spawnKillDecal(e.x, e.y - 4, isBoss ? 110 : e.elite ? 62 : 40)
       owner?.onEnemyDeath?.(e, this.host)
       e.sprite.destroy()
       e.shadow.destroy()
@@ -3605,6 +3629,87 @@ export class HellArenaScene extends Phaser.Scene {
       const idx = this.enemies.indexOf(e)
       if (idx !== -1) this.enemies.splice(idx, 1)
     }
+  }
+
+  private spawnHitSparks(x: number, y: number, dirX: number, dirY: number, color: number, count: number): void {
+    const baseAng = Math.atan2(-dirY, -dirX)
+    for (let i = 0; i < count; i++) {
+      const ang = baseAng + (Math.random() - 0.5) * 1.4
+      const spd = 75 + Math.random() * 145
+      const chip = this.add
+        .rectangle(x, y, 4 + Math.random() * 4, 2.5, color, 0.95)
+        .setDepth(36)
+        .setRotation(ang)
+      this.tweens.add({
+        targets: chip,
+        x: x + Math.cos(ang) * spd * 0.22,
+        y: y + Math.sin(ang) * spd * 0.22,
+        scaleX: 0.2,
+        alpha: 0,
+        duration: 145 + Math.random() * 65,
+        ease: 'Quad.easeOut',
+        onComplete: () => chip.destroy(),
+      })
+    }
+  }
+
+  private spawnDeathPop(e: EnemyEntity, hitFromX: number, hitFromY: number, isBoss: boolean): void {
+    const pop = this.add
+      .image(e.x, e.y, e.sprite.texture.key)
+      .setOrigin(e.sprite.originX, e.sprite.originY)
+      .setScale(e.sprite.scaleX * 1.08, e.sprite.scaleY * 1.08)
+      .setFlipX(e.sprite.flipX)
+      .setTintFill(0xffffff)
+      .setDepth(34)
+    const dist = isBoss ? 48 : 30
+    this.tweens.add({
+      targets: pop,
+      x: e.x - hitFromX * dist,
+      y: e.y - hitFromY * dist - (isBoss ? 14 : 8),
+      scaleX: e.sprite.scaleX * (isBoss ? 1.45 : 0.45),
+      scaleY: e.sprite.scaleY * (isBoss ? 1.45 : 0.45),
+      alpha: 0,
+      duration: isBoss ? 300 : 185,
+      ease: 'Quad.easeOut',
+      onComplete: () => pop.destroy(),
+    })
+  }
+
+  private spawnDeathDebris(x: number, y: number, color: number, count: number, isBoss: boolean): void {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.55
+      const reach = (isBoss ? 90 : 42) + Math.random() * (isBoss ? 150 : 65)
+      const size = (isBoss ? 7 : 4.5) + Math.random() * 4.5
+      const shardColor = i % 3 === 0 ? 0x1e2430 : color
+      const shard = this.add
+        .rectangle(x, y, size, size * 0.65, shardColor, 0.95)
+        .setDepth(33)
+        .setRotation(Math.random() * Math.PI)
+      this.tweens.add({
+        targets: shard,
+        x: x + Math.cos(ang) * reach,
+        y: y + Math.sin(ang) * reach + 16 + Math.random() * 14,
+        rotation: shard.rotation + (Math.random() - 0.5) * 5,
+        scale: 0.25,
+        alpha: 0,
+        duration: 280 + Math.random() * 180,
+        ease: 'Cubic.easeOut',
+        onComplete: () => shard.destroy(),
+      })
+    }
+  }
+
+  private spawnKillDecal(x: number, y: number, size: number): void {
+    const blot = this.add
+      .ellipse(x, y, size, size * 0.58, 0x090b10, 0.48)
+      .setDepth(7)
+    this.tweens.add({
+      targets: blot,
+      alpha: 0,
+      delay: 2600,
+      duration: 2800,
+      onComplete: () => blot.destroy(),
+    })
   }
 
   private spawnHealOrb(x: number, y: number, healAmount = 14, lifeSec = 18): void {
@@ -3681,6 +3786,21 @@ export class HellArenaScene extends Phaser.Scene {
         this.damageEnemy(e, Math.round(55 * this.dmgMult), ((e.x - this.heroX) / d) * 260, ((e.y - this.heroY) / d) * 260)
       }
     }
+  }
+
+  private killHeroInstant(reason: string): void {
+    if (this.runEnded) return
+    playSound('hit')
+    this.heroShield = 0
+    this.heroHp = 0
+    this.iFrameTimer = 0
+    this.cameras.main.shake(260, 0.016)
+    this.spawnLightFlash(this.heroX, this.heroY - 26, 0xff2a3c, 3.6, 320)
+    this.spawnRing(this.heroX, this.heroY - 26, 0xff2a3c, 190)
+    this.hero.setTintFill(0xff2a3c)
+    this.bossBanner = reason
+    this.bossBannerTimer = 1.2
+    this.finishRun(false)
   }
 
   private damageHero(dmg: number): void {

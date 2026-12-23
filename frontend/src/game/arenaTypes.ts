@@ -280,6 +280,7 @@ export interface ArenaHost {
       isParryTarget?: boolean
       spinRate?: number
       bouncesLeft?: number
+      mirrorBouncesLeft?: number
       tint?: number
     }
   ): ProjEntity
@@ -288,4 +289,5 @@ export interface ArenaHost {
   readonly hasTxTraceEcho?: boolean
   readonly activeParryWindow?: boolean
   readonly isFHeld?: boolean
+  killHeroInstant?(reason: string): void
 }

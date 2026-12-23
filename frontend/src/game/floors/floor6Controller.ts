@@ -703,6 +703,17 @@ export class Floor6Controller implements FloorController {
       host.spawnRing(boss.x, boss.y - 68, tintColor, 200)
     }
     fireLayer(1, 290, 0xf5c542)
+    const aimAng = Math.atan2(host.heroY - 24 - (boss.y - 68), host.heroX - boss.x)
+    for (const off of [-0.26, 0, 0.26]) {
+      const wa = aimAng + off
+      host.spawnSpecialEnemyProj?.(boss.x, boss.y - 68, Math.cos(wa) * 360, Math.sin(wa) * 360, {
+        texture: 'proj-sys-wave',
+        dmg: 17,
+        scale: 0.48,
+        radius: 22,
+        life: 2.8,
+      })
+    }
     this.trackDelay(host, 340, () => fireLayer(-1, 260, 0xff4b2b))
     this.trackDelay(host, 680, () => {
       if (boss.isRage) fireLayer(1, 325, 0xfde047)
@@ -1234,16 +1245,16 @@ export class Floor6Controller implements FloorController {
       if (!host.bossWipe) {
         this.counterCooldown -= dt
         if (this.counterCooldown <= 0) {
-          this.counterCooldown = e.isRage ? 8.2 : 10.2
+          this.counterCooldown = e.isRage ? 6.0 : 7.5
           host.startJustSpaceCounter({
             title: '심판 참격 — 노란 구간에 F!',
             boss: e,
-            durationSec: 1.2,
-            windowSec: 0.46,
+            durationSec: 1.05,
+            windowSec: 0.44,
             onSuccess: () => {
               host.clearEnemyProjectiles()
               e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.05))
-              e.groggyTimer = 2.2
+              e.groggyTimer = 1.7
               host.setBossBanner('참격 패링! 그로기!', 1.8)
               playSound('clear')
             },
@@ -1275,25 +1286,25 @@ export class Floor6Controller implements FloorController {
             host.setBossBanner('합동 · 초안 + 먹물!', 1.6)
             castBossF1RadialBarrage(e, dx, dy, host)
             castBossF3InkWave(e, host)
-            e.attackTimer = 1.75
+            e.attackTimer = 1.35
             break
           case 1:
             host.setBossBanner('합동 · 견인 + 반사탄!', 1.6)
             castBossF2ChainVolley(e, dx, dy, host)
             castBossF4ReflectVolley(e, dx, dy, host)
-            e.attackTimer = 1.85
+            e.attackTimer = 1.45
             break
           case 2:
             host.setBossBanner('합동 · 철퇴 + 붓!', 1.6)
             castBossF5MaceSlam(e, dx, dy, () => host.shakeCamera(160, 0.008), host)
             this.castBrushStrokes(e, host)
-            e.attackTimer = 1.95
+            e.attackTimer = 1.5
             break
           default:
             host.setBossBanner('합동 · 화로 + 먹물!', 1.6)
             this.castBrazierEruption(e, host)
             castBossF3InkWave(e, host)
-            e.attackTimer = 1.95
+            e.attackTimer = 1.5
             break
         }
       } else if (e.isRage) {
@@ -1301,16 +1312,16 @@ export class Floor6Controller implements FloorController {
         const mod = step % 5
         if (mod === 0) {
           this.castCrossSlashJudgement(e, host)
-          e.attackTimer = 2.4
+          e.attackTimer = 1.75
         } else if (mod === 1) {
           this.castSequentialBrazierSweep(e, host)
-          e.attackTimer = 2.55
+          e.attackTimer = 1.85
         } else if (mod === 2) {
           this.castLotusStorm(e, host)
-          e.attackTimer = 1.85
+          e.attackTimer = 1.4
         } else if (mod === 3) {
           this.castHellQuake(e, host)
-          e.attackTimer = 2.0
+          e.attackTimer = 1.55
         } else {
           if (!host.bossWipe) {
             host.startBossMapWipe(e, 'f2_404_pulse', () => {
@@ -1320,23 +1331,23 @@ export class Floor6Controller implements FloorController {
           } else {
             this.castCrossSlashJudgement(e, host)
           }
-          e.attackTimer = 2.2
+          e.attackTimer = 1.65
         }
       } else {
         // Phase 2: Brush strokes, brazier eruptions, lotus spiral, hell quake, and mirror barrages
         const mod = step % 5
         if (mod === 0) {
           this.castBrushStrokes(e, host)
-          e.attackTimer = 2.05
+          e.attackTimer = 1.55
         } else if (mod === 1) {
           this.castBrazierEruption(e, host)
-          e.attackTimer = 2.15
+          e.attackTimer = 1.6
         } else if (mod === 2) {
           this.castLotusStorm(e, host)
-          e.attackTimer = 2.0
+          e.attackTimer = 1.5
         } else if (mod === 3) {
           this.castHellQuake(e, host)
-          e.attackTimer = 2.2
+          e.attackTimer = 1.65
         } else {
           if (!host.bossWipe) {
             host.startBossMapWipe(e, 'f2_404_pulse', () => {
@@ -1346,7 +1357,7 @@ export class Floor6Controller implements FloorController {
           } else {
             this.castLotusStorm(e, host)
           }
-          e.attackTimer = 2.3
+          e.attackTimer = 1.7
         }
       }
     }
@@ -1428,8 +1439,8 @@ export class Floor6Controller implements FloorController {
       this.clearFormatSeal(host)
       const boss = host.enemies.find((o) => o.kind === 'boss-f6' && o.hp > 0)
       if (boss) {
-        boss.groggyTimer = 3.5
-        boss.attackTimer = 3.8
+        boss.groggyTimer = 2.4
+        boss.attackTimer = 2.6
         host.triggerHitstop(0.1)
         host.shakeCamera(240, 0.012)
         host.spawnLightFlash(boss.x, boss.y - 80, 0xfde047, 3.2, 420)

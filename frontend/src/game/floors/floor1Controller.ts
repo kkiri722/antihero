@@ -12,6 +12,13 @@ export function castBossF1RadialBarrage(e: EnemyEntity, dx: number, dy: number, 
     const ang = baseAng + (Math.PI * 2 * k) / 12
     host.spawnEnemyOrb(e.x, e.y - 58, Math.cos(ang) * 280, Math.sin(ang) * 280, 14, 0.85)
   }
+  host.spawnSpecialEnemyProj?.(e.x, e.y - 58, Math.cos(baseAng) * 340, Math.sin(baseAng) * 340, {
+    texture: 'proj-sys-wave',
+    dmg: 16,
+    scale: 0.44,
+    radius: 20,
+    life: 2.8,
+  })
 }
 
 export function castBossF1ProcrastinationSeal(host: ArenaHost): void {
@@ -34,7 +41,7 @@ export function castBossF1ProcrastinationSeal(host: ArenaHost): void {
     .setOrigin(0.5)
     .setDepth(10)
     .setAlpha(0.45)
-  host.pushZone({ g, decal, label, x: host.heroX, y: host.heroY, w: 176, h: 120, kind: 'seal', life: 1.05, maxLife: 1.05 })
+  host.pushZone({ g, decal, label, x: host.heroX, y: host.heroY, w: 176, h: 120, kind: 'seal', life: 0.82, maxLife: 0.82 })
 }
 
 export class Floor1Controller implements FloorController {
@@ -173,10 +180,10 @@ export class Floor1Controller implements FloorController {
     if (e.attackTimer <= 0) {
       e.patternStep = (e.patternStep + 1) % 2
       if (e.patternStep === 0) {
-        e.attackTimer = 2.6
+        e.attackTimer = 1.85
         castBossF1RadialBarrage(e, dx, dy, host)
       } else {
-        e.attackTimer = 2.3
+        e.attackTimer = 1.65
         castBossF1ProcrastinationSeal(host)
       }
     }
