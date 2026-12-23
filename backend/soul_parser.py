@@ -14,28 +14,43 @@ import httpx
 
 from backend.models import AxisBreakdown, RepoSoulProfile, RepoTrait, SoulAxis
 
+class RateLimitError(RuntimeError):
+    pass
+
+
 _CACHE_TTL_SEC = 15 * 60
 _DISK_CACHE_TTL_SEC = 6 * 60 * 60
 _CACHE_MAX = 128
 _SOUL_CACHE: dict[str, tuple[float, RepoSoulProfile]] = {}
 _INFLIGHT: dict[str, asyncio.Task[RepoSoulProfile]] = {}
 _CACHE_DB_PATH = Path(__file__).resolve().parent / "data" / "cache.db"
+_INITIALIZED_DB_PATHS: set[Path] = set()
+
+
+def _put_mem_cache(cache_key: str, profile: RepoSoulProfile, ts: Optional[float] = None) -> None:
+    if cache_key not in _SOUL_CACHE and len(_SOUL_CACHE) >= _CACHE_MAX:
+        _SOUL_CACHE.pop(next(iter(_SOUL_CACHE)), None)
+    _SOUL_CACHE[cache_key] = (time.monotonic() if ts is None else ts, profile)
 
 
 def _init_disk_cache(db_path: Optional[Path] = None) -> sqlite3.Connection:
-    path = db_path or _CACHE_DB_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path = (db_path or _CACHE_DB_PATH).resolve()
+    is_new = path not in _INITIALIZED_DB_PATHS or not path.exists()
+    if is_new:
+        path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=5.0)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS soul_profile_cache (
-            cache_key TEXT PRIMARY KEY,
-            payload TEXT NOT NULL,
-            fetched_at REAL NOT NULL
+    if is_new:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS soul_profile_cache (
+                cache_key TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                fetched_at REAL NOT NULL
+            )
+            """
         )
-        """
-    )
+        _INITIALIZED_DB_PATHS.add(path)
     return conn
 
 
@@ -454,25 +469,39 @@ async def _fetch_repo_soul_from_github(owner: str, repo: str, cache_key: str) ->
 
     base = f"https://api.github.com/repos/{owner}/{repo}"
     async with httpx.AsyncClient(timeout=8.0, headers=headers) as client:
-        meta_resp = await client.get(base)
+        try:
+            meta_resp = await client.get(base)
+        except httpx.HTTPError:
+            stale = await asyncio.to_thread(_read_disk_cache, cache_key, allow_stale=True)
+            if stale is not None:
+                _put_mem_cache(cache_key, stale)
+                return stale
+            raise RuntimeError("GitHub 서버 연결이 지연되고 있어. 잠시 후 다시 시도하거나 아래 4직군으로 출발해줘.")
         if meta_resp.status_code == 404:
             raise LookupError("비공개 금고는 저승 명부에서 안 보여. Public 주소를 넣거나 나 혼자 가자.")
         if meta_resp.status_code == 429 or (
             meta_resp.status_code == 403 and meta_resp.headers.get("x-ratelimit-remaining") == "0"
         ):
-            stale = _read_disk_cache(cache_key, allow_stale=True)
+            stale = await asyncio.to_thread(_read_disk_cache, cache_key, allow_stale=True)
             if stale is not None:
-                _SOUL_CACHE[cache_key] = (time.monotonic(), stale)
+                _put_mem_cache(cache_key, stale)
                 return stale
-            raise RuntimeError("GitHub 조회 한도에 잠시 걸렸어. 1분 뒤 다시 시도하거나 아래 4직군으로 바로 출발해줘.")
+            raise RateLimitError("GitHub 조회 한도에 잠시 걸렸어. 1분 뒤 다시 시도하거나 아래 4직군으로 바로 출발해줘.")
         if meta_resp.status_code >= 400:
-            stale = _read_disk_cache(cache_key, allow_stale=True)
+            stale = await asyncio.to_thread(_read_disk_cache, cache_key, allow_stale=True)
             if stale is not None:
-                _SOUL_CACHE[cache_key] = (time.monotonic(), stale)
+                _put_mem_cache(cache_key, stale)
                 return stale
             raise RuntimeError(f"GitHub 명부 조회 실패 (HTTP {meta_resp.status_code})")
 
-        meta = meta_resp.json()
+        try:
+            meta = meta_resp.json()
+        except ValueError:
+            stale = await asyncio.to_thread(_read_disk_cache, cache_key, allow_stale=True)
+            if stale is not None:
+                _put_mem_cache(cache_key, stale)
+                return stale
+            raise RuntimeError("GitHub 응답을 해석하지 못했어. 잠시 후 다시 시도해줘.")
         branch = str(meta.get("default_branch") or "main")
         lang_resp, tree_resp, commit_resp, readme_resp = await asyncio.gather(
             client.get(f"{base}/languages"),
@@ -484,30 +513,42 @@ async def _fetch_repo_soul_from_github(owner: str, repo: str, cache_key: str) ->
 
     languages: dict[str, int] = {}
     if isinstance(lang_resp, httpx.Response) and lang_resp.status_code == 200:
-        data = lang_resp.json()
-        if isinstance(data, dict):
-            languages = {str(k): int(v) for k, v in data.items() if isinstance(v, (int, float))}
+        try:
+            data = lang_resp.json()
+            if isinstance(data, dict):
+                languages = {str(k): int(v) for k, v in data.items() if isinstance(v, (int, float))}
+        except ValueError:
+            pass
 
     tree_paths: list[str] = []
     if isinstance(tree_resp, httpx.Response) and tree_resp.status_code == 200:
-        t_data = tree_resp.json()
-        for entry in (t_data.get("tree") or [])[:2500]:
-            if isinstance(entry, dict) and entry.get("type") == "blob" and isinstance(entry.get("path"), str):
-                tree_paths.append(entry["path"])
+        try:
+            t_data = tree_resp.json()
+            for entry in (t_data.get("tree") or [])[:2500]:
+                if isinstance(entry, dict) and entry.get("type") == "blob" and isinstance(entry.get("path"), str):
+                    tree_paths.append(entry["path"])
+        except ValueError:
+            pass
 
     recent_commits: list[str] = []
     if isinstance(commit_resp, httpx.Response) and commit_resp.status_code == 200:
-        c_list = commit_resp.json()
-        if isinstance(c_list, list):
-            for c in c_list[:5]:
-                msg = str(((c.get("commit") or {}).get("message") or "")).splitlines()[0].strip()
-                if msg:
-                    recent_commits.append(msg[:52])
+        try:
+            c_list = commit_resp.json()
+            if isinstance(c_list, list):
+                for c in c_list[:5]:
+                    msg = str(((c.get("commit") or {}).get("message") or "")).splitlines()[0].strip()
+                    if msg:
+                        recent_commits.append(msg[:52])
+        except ValueError:
+            pass
 
     readme_len = 0
     if isinstance(readme_resp, httpx.Response) and readme_resp.status_code == 200:
-        r_data = readme_resp.json()
-        readme_len = int(r_data.get("size") or 0)
+        try:
+            r_data = readme_resp.json()
+            readme_len = int(r_data.get("size") or 0)
+        except ValueError:
+            pass
 
     stars = int(meta.get("stargazers_count") or 0)
     open_issues = int(meta.get("open_issues_count") or 0)
@@ -562,10 +603,8 @@ async def _fetch_repo_soul_from_github(owner: str, repo: str, cache_key: str) ->
         github_url=f"https://github.com/{owner}/{repo}",
     )
 
-    if len(_SOUL_CACHE) >= _CACHE_MAX:
-        _SOUL_CACHE.pop(next(iter(_SOUL_CACHE)), None)
-    _SOUL_CACHE[cache_key] = (time.monotonic(), profile)
-    _write_disk_cache(cache_key, profile)
+    _put_mem_cache(cache_key, profile)
+    await asyncio.to_thread(_write_disk_cache, cache_key, profile)
     return profile
 
 
@@ -584,9 +623,9 @@ async def summon_repo_soul(github_url: Optional[str]) -> RepoSoulProfile:
         return cached[1]
 
     # L2 persistent SQLite cache (6h TTL)
-    disk_cached = _read_disk_cache(cache_key, allow_stale=False)
+    disk_cached = await asyncio.to_thread(_read_disk_cache, cache_key, allow_stale=False)
     if disk_cached is not None:
-        _SOUL_CACHE[cache_key] = (now, disk_cached)
+        _put_mem_cache(cache_key, disk_cached, now)
         return disk_cached
 
     # Singleflight: collapse concurrent identical repo lookups

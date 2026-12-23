@@ -180,7 +180,7 @@ export class Floor4Controller implements FloorController {
     this.cloneTestTriggered = false
     this.prismState = { phase: 'idle', timer: 3.6, hitCd: 0, pairIdx: 0 }
     for (const p of layout.pillars) {
-      host.spawnPillar(p.x, p.y, 'pillar-f4', true, false, false)
+      host.spawnPillar(p.x, p.y, 'pillar-f4', true, true, Boolean(p.orbiting))
     }
     for (const z of layout.slowZones) {
       host.spawnSlowZone(z.x, z.y, z.w, z.h)
@@ -284,9 +284,11 @@ export class Floor4Controller implements FloorController {
         // Dim clones during reveal so the real boss stands out 100% unmistakably
         clone.sprite
           .setTexture(tex)
+          .setOrigin(0.5, 0.94)
           .setScale(boss.sprite.scaleX, boss.sprite.scaleY)
           .setTint(0x475569)
           .setAlpha(0.25)
+        clone.shadow.setScale(boss.shadow.scaleX, boss.shadow.scaleY)
         clone.eyeGlow.setTint(boss.eyeGlow.tintTopLeft).setScale(boss.eyeGlow.scaleX).setAlpha(0.12)
         clone.hp = Math.max(80, Math.round(boss.maxHp * 0.04))
         clone.maxHp = clone.hp

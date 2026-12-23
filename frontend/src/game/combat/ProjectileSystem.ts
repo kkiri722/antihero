@@ -38,8 +38,11 @@ export interface ProjectileHost {
   readonly heroY: number
   readonly dmgMult: number
   readonly critBonus: number
+  readonly critChance: number
+  readonly critMult: number
   readonly mainAxis: SoulAxis
   readonly isSolo: boolean
+  readonly isAct2: boolean
   readonly hasCorrosionTrait: boolean
   readonly hasShortReadmeCloseTrait: boolean
   getAxisLevels(): AxisBreakdown
@@ -279,6 +282,7 @@ export class ProjectileSystem {
     const h = this.host
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i]
+      if (!p) continue
       p.life -= dt
       if (p.homing && !p.fromEnemy && h.enemies.length > 0) {
         const maxDist = p.strongHoming ? 360 : 220
@@ -342,8 +346,10 @@ export class ProjectileSystem {
 
       if (p.fromEnemy) {
         if (Math.hypot(p.x - h.heroX, p.y - (h.heroY - 26)) <= p.radius + 15) {
-          h.damageHero(p.dmg)
+          const dmg = p.dmg
           this.removeAt(i)
+          h.damageHero(dmg)
+          i = Math.min(i, this.list.length)
         }
       } else {
         // System Firewall wave trailing crimson pulse & orb clearing / reflection
@@ -389,12 +395,12 @@ export class ProjectileSystem {
         }
         let destroyed = false
         for (const e of [...h.enemies]) {
-          if (p.hitIds.has(e.id)) continue
+          if (e.hp <= 0 || p.hitIds.has(e.id)) continue
           const ey = e.kind === 'bat' ? e.y : e.y - e.radius * 0.85
           if (Math.hypot(p.x - e.x, p.y - ey) <= p.radius + e.radius) {
             p.hitIds.add(e.id)
-            const isCrit = Math.random() < h.critBonus
-            let finalDmg = isCrit ? Math.round(p.dmg * 1.65) : p.dmg
+            const isCrit = Math.random() < h.critChance
+            let finalDmg = isCrit ? Math.round(p.dmg * h.critMult) : p.dmg
             if (h.hasShortReadmeCloseTrait && Math.hypot(e.x - h.heroX, e.y - h.heroY) <= 210) {
               finalDmg = Math.round(finalDmg * 1.25)
             }
@@ -416,7 +422,7 @@ export class ProjectileSystem {
             if (p.pullRadius && p.pullRadius > 0) {
               h.spawnRing(e.x, ey, 0x34d399, 68)
               for (const o of h.enemies) {
-                if (o.id === e.id || isBossKind(o.kind)) continue
+                if (o.hp <= 0 || o.id === e.id || isBossKind(o.kind)) continue
                 const d = Math.hypot(o.x - e.x, o.y - e.y)
                 if (d > 8 && d <= p.pullRadius) {
                   o.x += ((e.x - o.x) / d) * 22
@@ -428,7 +434,7 @@ export class ProjectileSystem {
             if (p.isPrimary && h.mainAxis === 'frontend' && levels.frontend >= 3) {
               h.spawnRing(e.x, ey, 0x38bdf8, 72)
               for (const o of [...h.enemies]) {
-                if (o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 75) {
+                if (o.hp > 0 && o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 75) {
                   h.damageEnemy(o, Math.max(1, Math.round(finalDmg * 0.35)), 0, 0, false, true)
                 }
               }
@@ -444,7 +450,7 @@ export class ProjectileSystem {
                 h.spawnRing(e.x, ey, 0x38bdf8, 95)
                 h.spawnLightFlash(e.x, ey, 0x38bdf8, 1.5, 140)
                 for (const o of [...h.enemies]) {
-                  if (o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 95) {
+                  if (o.hp > 0 && o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 95) {
                     h.damageEnemy(o, Math.round(32 * h.dmgMult), 0, 0, true, true)
                   }
                 }
@@ -458,8 +464,8 @@ export class ProjectileSystem {
                 h.spawnRing(e.x, ey, 0x4ade80, 32)
               }
             }
-            if (p.subAxis === 'frontend' && !p.heavy && !p.isMainVolley) {
-              const other = h.enemies.find((o) => o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 135)
+            if (!h.isSolo && !h.isAct2 && p.subAxis === 'frontend' && !p.heavy && !p.isMainVolley) {
+              const other = h.enemies.find((o) => o.hp > 0 && o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 135)
               if (other) {
                 const arc = h.scene.add.graphics().setDepth(35)
                 arc.lineStyle(2.5, 0x38bdf8, 0.9)
@@ -495,7 +501,9 @@ export class ProjectileSystem {
             if (p.pierceLeft > 0) {
               p.pierceLeft -= 1
             } else {
-              this.removeAt(i)
+              const idx = this.list.indexOf(p)
+              if (idx !== -1) this.removeAt(idx)
+              i = Math.min(i, this.list.length)
               destroyed = true
               break
             }

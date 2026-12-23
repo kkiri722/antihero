@@ -94,7 +94,7 @@ export function castBossF5MaceSlam(
     host.spawnShockwaveRing(e.x, e.y - 12, 560, 355, isRage ? 26 : 22, 0xff6b35)
     if (isRage) {
       host.scene.time.delayedCall(520, () => {
-        if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0) {
+        if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0 && e.sprite.active) {
           host.spawnShockwaveRing(e.x, e.y - 12, 590, 375, 26, 0xff2a3c)
         }
       })
@@ -1207,6 +1207,11 @@ export class Floor5Controller implements FloorController {
     if (anyExposed && this.stealthAlarmCd <= 0) {
       this.stealthAlarmCd = 1.0
       if (host.dashTimer <= 0) host.damageHero(10)
+      if (host.runEnded) {
+        this.overlayGfx?.clear()
+        this.overlayDrawn = false
+        return
+      }
       host.shakeCamera(180, 0.01)
       host.spawnRing(host.heroX, host.heroY - 22, 0xff2a3c, 130)
       host.spawnFloatingText(host.heroX, host.heroY - 64, '🚨 발각! 미로 초기화!', '#ff4d5a', 900)
@@ -1223,7 +1228,10 @@ export class Floor5Controller implements FloorController {
       if (this.stealthGoalLabel) {
         this.stealthGoalLabel.setText(`🔒 봉인 0/${this.stealthSeals.length} 해제 필요`).setColor('#fca5a5')
       }
+      this.overlayGfx?.clear()
+      this.overlayDrawn = false
       this.stealthGuards.clear()
+      this.ensureStealthGuards(wardens)
       host.setHeroPos(1024, 915)
       host.clampHero()
       playSound('gong')
@@ -1233,6 +1241,8 @@ export class Floor5Controller implements FloorController {
     // 4. Enter unlocked top ornate gate -> instant victory!
     if (gateOpen && Math.hypot(host.heroX - 1024, host.heroY - 345) <= 78) {
       this.stealthGoalReached = true
+      this.overlayGfx?.clear()
+      this.overlayDrawn = false
       this.destroyStealthObjects()
       host.healHero(25)
       host.spawnRing(1024, 345, 0x4ade80, 240)

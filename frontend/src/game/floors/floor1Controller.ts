@@ -175,7 +175,7 @@ export class Floor1Controller implements FloorController {
         host.spawnRing(e.x, e.y - 40, 0xf5c542, 165)
         castBossF1ProcrastinationSeal(host)
         host.scene.time.delayedCall(450, () => {
-          if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0) {
+          if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0 && e.sprite.active) {
             castBossF1ProcrastinationSeal(host)
           }
         })

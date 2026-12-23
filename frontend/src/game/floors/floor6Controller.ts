@@ -125,7 +125,19 @@ export class Floor6Controller implements FloorController {
   private midDashDirY = 1
   private midDashHit = false
   private midDashSlashCd = 0
+  private midDashChainLeft = 0
   private midDashGfx?: Phaser.GameObjects.Graphics
+  private activeTimers: Phaser.Time.TimerEvent[] = []
+  private activeSigils: { img: Phaser.GameObjects.Image; tween: Phaser.Tweens.Tween }[] = []
+
+  private trackDelay(host: ArenaHost, delayMs: number, fn: () => void): void {
+    const t = host.scene.time.delayedCall(delayMs, () => {
+      const idx = this.activeTimers.indexOf(t)
+      if (idx !== -1) this.activeTimers.splice(idx, 1)
+      fn()
+    })
+    this.activeTimers.push(t)
+  }
 
   preload(scene: Phaser.Scene): void {
     scene.load.image('midboss-f6', '/game/sprites/midboss-f6.webp')
@@ -567,6 +579,7 @@ export class Floor6Controller implements FloorController {
           playSound('clear')
         },
         onFail: () => {
+          if (!this.formatSeal.active) return
           host.damageHero(18)
           host.setBossBanner('패링 실패! 화로 파괴!', 1.5)
         },
@@ -682,7 +695,7 @@ export class Floor6Controller implements FloorController {
     const count = boss.isRage ? 16 : 12
     const baseSpin = Math.random() * Math.PI * 2
     const fireLayer = (dir: 1 | -1, spd: number, tintColor: number) => {
-      if (host.runEnded || host.roomPaused || host.floorIntroPaused || boss.hp <= 0) return
+      if (host.runEnded || host.roomPaused || host.floorIntroPaused || boss.hp <= 0 || !boss.sprite.active) return
       for (let k = 0; k < count; k++) {
         const ang = baseSpin + dir * ((Math.PI * 2 * k) / count)
         host.spawnEnemyOrb(boss.x, boss.y - 68, Math.cos(ang) * spd, Math.sin(ang) * spd, 16, 0.88)
@@ -690,8 +703,8 @@ export class Floor6Controller implements FloorController {
       host.spawnRing(boss.x, boss.y - 68, tintColor, 200)
     }
     fireLayer(1, 290, 0xf5c542)
-    host.scene.time.delayedCall(340, () => fireLayer(-1, 260, 0xff4b2b))
-    host.scene.time.delayedCall(680, () => {
+    this.trackDelay(host, 340, () => fireLayer(-1, 260, 0xff4b2b))
+    this.trackDelay(host, 680, () => {
       if (boss.isRage) fireLayer(1, 325, 0xfde047)
     })
     host.setBossBanner('연꽃 탄막 폭풍!', 1.8)
@@ -700,8 +713,8 @@ export class Floor6Controller implements FloorController {
   private castHellQuake(boss: EnemyEntity, host: ArenaHost): void {
     host.shakeCamera(240, 0.013)
     host.spawnShockwaveRing(boss.x, boss.y - 16, 680, 355, 24, 0xf59e0b)
-    host.scene.time.delayedCall(460, () => {
-      if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && boss.hp > 0) {
+    this.trackDelay(host, 460, () => {
+      if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && boss.hp > 0 && boss.sprite.active) {
         host.spawnShockwaveRing(boss.x, boss.y - 16, 720, 385, 26, 0xff2a2a)
       }
     })
@@ -729,8 +742,8 @@ export class Floor6Controller implements FloorController {
       }
     }
     spawnPair(false, 1.15)
-    host.scene.time.delayedCall(1250, () => {
-      if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && boss.hp > 0) {
+    this.trackDelay(host, 1250, () => {
+      if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && boss.hp > 0 && boss.sprite.active) {
         spawnPair(true, 1.15)
         playSound('moktak')
       }
@@ -745,12 +758,12 @@ export class Floor6Controller implements FloorController {
       const b = this.braziers[i]
       if (!b || b.hiddenForCore) continue
       const delay = i * 440
-      host.scene.time.delayedCall(delay, () => {
-        if (host.runEnded || host.roomPaused || host.floorIntroPaused || boss.hp <= 0 || b.hiddenForCore) return
+      this.trackDelay(host, delay, () => {
+        if (host.runEnded || host.roomPaused || host.floorIntroPaused || boss.hp <= 0 || !boss.sprite.active || b.hiddenForCore || !b.sprite.active) return
         b.heatTimer = 0.72
         host.spawnRing(b.x, b.y - 36, 0xff4500, 120)
-        host.scene.time.delayedCall(680, () => {
-          if (host.runEnded || host.roomPaused || host.floorIntroPaused || boss.hp <= 0) return
+        this.trackDelay(host, 680, () => {
+          if (host.runEnded || host.roomPaused || host.floorIntroPaused || boss.hp <= 0 || !boss.sprite.active || !b.sprite.active) return
           host.shakeCamera(130, 0.006)
           host.spawnLightFlash(b.x, b.y - 44, 0xff4500, 2.0, 260)
           host.spawnRing(b.x, b.y - 24, 0xf59e0b, 145)
@@ -775,8 +788,8 @@ export class Floor6Controller implements FloorController {
       if (!b || b.hiddenForCore) continue
       b.heatTimer = 1.15
       host.spawnRing(b.x, b.y - 36, 0xff4500, 125)
-      host.scene.time.delayedCall(1100, () => {
-        if (host.runEnded || host.roomPaused || host.floorIntroPaused || boss.hp <= 0) return
+      this.trackDelay(host, 1100, () => {
+        if (host.runEnded || host.roomPaused || host.floorIntroPaused || boss.hp <= 0 || !boss.sprite.active || !b.sprite.active) return
         host.shakeCamera(150, 0.006)
         host.spawnLightFlash(b.x, b.y - 44, 0xff4500, 2.2, 340)
         host.spawnRing(b.x, b.y - 24, 0xf59e0b, 165)
@@ -839,13 +852,16 @@ export class Floor6Controller implements FloorController {
           .setBlendMode(Phaser.BlendModes.ADD)
           .setScale(0.36, 0.36 * 0.74)
           .setAlpha(0.92)
-        host.scene.tweens.add({
+        const entry = { img: sigil, tween: null as unknown as Phaser.Tweens.Tween }
+        entry.tween = host.scene.tweens.add({
           targets: sigil,
           scaleX: 0.86,
           scaleY: 0.86 * 0.74,
           rotation: 1.6,
           duration: 1050,
           onComplete: () => {
+            const idx = this.activeSigils.indexOf(entry)
+            if (idx !== -1) this.activeSigils.splice(idx, 1)
             sigil.destroy()
             if (host.runEnded || host.roomPaused || host.floorIntroPaused) return
             host.spawnRing(tx, ty, 0xfef08a, 115)
@@ -854,6 +870,7 @@ export class Floor6Controller implements FloorController {
             }
           },
         })
+        this.activeSigils.push(entry)
       } else {
         this.mobEraserTimers.set(e.id, eraserT)
       }
@@ -1008,9 +1025,9 @@ export class Floor6Controller implements FloorController {
           host.damageHero(22)
         }
         if (this.midDashTimer <= 0) {
-          if (e.patternStep % 2 === 1) {
+          if (this.midDashChainLeft > 0) {
+            this.midDashChainLeft -= 1
             // Chain straight into a fast 2nd dash aimed at hero's new spot!
-            e.patternStep += 1
             const hLen = Math.hypot(host.heroX - e.x, host.heroY - e.y) || 1
             this.midDashDirX = (host.heroX - e.x) / hLen
             this.midDashDirY = (host.heroY - e.y) / hLen
@@ -1070,6 +1087,7 @@ export class Floor6Controller implements FloorController {
         const hLen = Math.hypot(dx, dy) || 1
         this.midDashDirX = dx / hLen
         this.midDashDirY = dy / hLen
+        this.midDashChainLeft = 1
         this.midDashPhase = 'telegraph'
         this.midDashTimer = 0.65
         host.setBossBanner('쌍창 연쇄 돌진! 측면 회피!', 1.4)
@@ -1091,8 +1109,8 @@ export class Floor6Controller implements FloorController {
             host.spawnEnemyOrb(e.x, e.y - 46, Math.cos(oa) * 295, Math.sin(oa) * 295, 16, 0.86)
           }
         }
-        host.scene.time.delayedCall(380, () => {
-          if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0) return
+        this.trackDelay(host, 380, () => {
+          if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
           for (let k = 0; k < 10; k++) {
             const oa = baseSpin + Math.PI / 10 + (Math.PI * 2 * k) / 10
             if (host.spawnSpecialEnemyProj) {
@@ -1375,6 +1393,12 @@ export class Floor6Controller implements FloorController {
       sr.destroy()
       this.slamRings.delete(e.id)
     }
+    if (e.kind === 'midboss-f6') {
+      this.midDashGfx?.clear()
+      this.midDashPhase = 'idle'
+      this.midDashTimer = 0
+      this.midDashChainLeft = 0
+    }
     if (e.kind === 'brazierCore' && this.roomIndex === 0 && e.id === this.room16CoreId) {
       this.room16CoreId = null
       const bIdx = e.linkedBrazierIndex ?? 0
@@ -1462,6 +1486,13 @@ export class Floor6Controller implements FloorController {
   }
 
   clear(): void {
+    for (const t of this.activeTimers) t.remove()
+    this.activeTimers = []
+    for (const s of this.activeSigils) {
+      s.tween.stop()
+      s.img.destroy()
+    }
+    this.activeSigils = []
     for (const b of this.braziers) {
       b.sprite.destroy()
       b.glow.destroy()
@@ -1483,6 +1514,7 @@ export class Floor6Controller implements FloorController {
     this.midDashGfx = undefined
     this.midDashPhase = 'idle'
     this.midDashTimer = 0
+    this.midDashChainLeft = 0
     this.rageAura?.destroy()
     this.rageAura = undefined
     this.formatSeal.decal?.destroy()

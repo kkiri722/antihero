@@ -316,7 +316,7 @@ export function ControlsGuideModal({ act, onConfirm }: ControlsGuideModalProps) 
 
         <footer className="relative z-10 flex items-center justify-between gap-3 pt-1">
           <span className="font-mono text-[10px] text-on-surface-dim keep-all">
-            키에 마우스를 올리면 설명이 함께 표시됩니다
+            방 클리어마다 자동 저장됩니다 · F5/종료 시 저장 기록에서 직전 라운드부터 이어하기
           </span>
           <button
             type="button"

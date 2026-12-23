@@ -119,6 +119,16 @@ html {
   animation: screen-impact-shake 220ms linear 110ms 1;
 }
 
+@keyframes ah-sub-in {
+  0% { opacity: 0; transform: translate3d(0, 10px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.animate-sub-in {
+  animation: ah-sub-in 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 @keyframes gameover-rise {
   0% {
     opacity: 0;

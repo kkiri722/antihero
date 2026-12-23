@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from backend.models import SummonRequest
-from backend.soul_parser import summon_repo_soul
+from backend.soul_parser import RateLimitError, summon_repo_soul
 
 app = FastAPI(title="Anti-Hero Game API", version="3.0.0")
 
@@ -23,8 +23,12 @@ class _IpRateLimiter:
 
     def allow(self, ip: str, now: float | None = None) -> bool:
         ts = time.monotonic() if now is None else now
-        bucket = self._hits[ip]
         hour_ago = ts - 3600.0
+        if len(self._hits) > 1024:
+            stale_ips = [k for k, v in self._hits.items() if not v or v[-1] < hour_ago]
+            for k in stale_ips:
+                self._hits.pop(k, None)
+        bucket = self._hits[ip]
         while bucket and bucket[0] < hour_ago:
             bucket.popleft()
         minute_ago = ts - 60.0
@@ -48,7 +52,7 @@ def reset_rate_limiter() -> None:
 def _client_ip(request: Request) -> str:
     xff = (request.headers.get("x-forwarded-for") or "").strip()
     if xff:
-        return xff.split(",", 1)[0].strip()
+        return xff.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 app.add_middleware(
@@ -68,7 +72,7 @@ app.add_middleware(
 @app.middleware("http")
 async def playtest_auth_middleware(request: Request, call_next):
     expected = (os.getenv("PLAYTEST_CODE") or "").strip()
-    if expected and request.url.path not in ("/health", "/robots.txt"):
+    if expected and request.method != "OPTIONS" and request.url.path not in ("/health", "/robots.txt"):
         auth = request.headers.get("authorization") or ""
         ok = False
         if auth.lower().startswith("basic "):
@@ -112,8 +116,10 @@ async def api_summon_soul(req: SummonRequest, request: Request):
         return JSONResponse({"detail": str(exc)}, status_code=400)
     except LookupError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=404)
-    except RuntimeError as exc:
+    except RateLimitError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=429)
+    except RuntimeError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=502)
 
 
 _DIST_DIR = Path(__file__).resolve().parents[1] / "frontend" / "dist"

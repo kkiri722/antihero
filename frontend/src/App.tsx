@@ -13,7 +13,15 @@ import { TitleScreen } from './components/TitleScreen'
 import type { Act2ChoiceCard } from './game/Act2LoadoutTracker'
 import type { ControlsGuideAct } from './game/controlsGuideState'
 import { isDevToolsEnabled } from './game/devMode'
-import { ACT2_FIRST_ROOM, type FloorNumber } from './game/enemyRegistry'
+import {
+  buildCheckpointLabel,
+  readRunCheckpoints,
+  removeRunCheckpoint,
+  upsertRunCheckpoint,
+  writeRunCheckpoints,
+  type RunCheckpoint,
+} from './game/runCheckpoints'
+import { ACT2_FIRST_ROOM, TOTAL_ROOMS, type FloorNumber } from './game/enemyRegistry'
 import { GameEventBus, type Act2ChoiceModalPayload } from './game/EventBus'
 import {
   installAudioUnlock,
@@ -43,6 +51,7 @@ interface ArenaSceneHandle {
 const LAST_URL_KEY = 'ah_v3_last_repo'
 const META_SAVE_KEY = 'ah_v3_awakened_repos'
 const ACT2_UNLOCKED_KEY = 'antihero_act2_unlocked'
+const ACT2_CLEARED_KEY = 'antihero_act2_cleared'
 
 function readSavedRepos(): Record<string, SavedRepoEntry> {
   try {
@@ -83,6 +92,7 @@ function App() {
     }
   })
   const [savedRepos, setSavedRepos] = useState<Record<string, SavedRepoEntry>>(() => readSavedRepos())
+  const [checkpoints, setCheckpoints] = useState<RunCheckpoint[]>(() => readRunCheckpoints())
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [profile, setProfile] = useState<RepoSoulProfile | null>(null)
@@ -112,6 +122,13 @@ function App() {
   const [act2Unlocked, setAct2Unlocked] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(ACT2_UNLOCKED_KEY) === 'true'
+    } catch {
+      return false
+    }
+  })
+  const [act2Cleared, setAct2Cleared] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ACT2_CLEARED_KEY) === 'true'
     } catch {
       return false
     }
@@ -148,6 +165,9 @@ function App() {
   const startRoomRef = useRef<number>(1)
   startRoomRef.current = startRoom
   const retryRoomRef = useRef<number | null>(null)
+  const resumedHardModeRef = useRef<boolean | null>(null)
+  const activeRunIdRef = useRef<string | null>(null)
+  const lastSavedRoomRef = useRef<number>(1)
 
   useEffect(() => {
     installAudioUnlock()
@@ -160,9 +180,13 @@ function App() {
   }, [])
 
   useEffect(() => {
-    setBgmSuspended(screen === 'cutscene' || screen === 'act2cutscene')
+    setBgmSuspended(screen === 'playing' && gameLoading)
     if (screen === 'title' || screen === 'briefing') {
       setBgmTrack('lobby')
+    } else if (screen === 'cutscene') {
+      setBgmTrack('intro_cutscene')
+    } else if (screen === 'act2cutscene') {
+      setBgmTrack('act2_cutscene')
     } else if (screen === 'verdict') {
       setBgmTrack('result')
     }
@@ -170,7 +194,7 @@ function App() {
       void import('./game/HellArenaScene')
     }
     return () => setBgmSuspended(false)
-  }, [screen])
+  }, [screen, gameLoading])
 
   const handleToggleMute = useCallback(() => {
     toggleMuted()
@@ -243,9 +267,15 @@ function App() {
     }
   }, [])
 
-  const launchGameRun = (overrideRoom?: number) => {
+  const launchGameRun = (overrideRoom?: number, preserveRunId = false, hardModeOverride?: boolean | null) => {
+    if (!preserveRunId || !activeRunIdRef.current) {
+      activeRunIdRef.current = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    }
     retryRoomRef.current = overrideRoom ?? null
+    resumedHardModeRef.current = hardModeOverride ?? null
     setBrandChoices(null)
+    setAct2Choices(null)
+    setCrashFloor(null)
     setControlsGuideAct(null)
     setHud(null)
     setVerdict(null)
@@ -254,6 +284,62 @@ function App() {
     setRunSeed((n) => n + 1)
     setScreen('playing')
   }
+
+  const handleResumeCheckpoint = useCallback((cp: RunCheckpoint) => {
+    unlockAudio()
+    setProfile(cp.profile)
+    profileRef.current = cp.profile
+    setMainAxis(cp.mainAxis)
+    setSubAxis(cp.subAxis)
+    setInvertTraits(cp.invertTraits)
+    setKarmaHardMode(cp.karmaHardMode)
+    setChapter(cp.act)
+    activeRunIdRef.current = cp.id
+    setErrorMsg(null)
+    launchGameRun(cp.room, true, cp.karmaHardMode)
+  }, [])
+
+  const handleDeleteCheckpoint = useCallback((id: string) => {
+    setCheckpoints((prev) => {
+      const next = removeRunCheckpoint(prev, id)
+      writeRunCheckpoints(next)
+      return next
+    })
+  }, [])
+
+  const handleDeleteRepo = useCallback((repoKey: string) => {
+    setSavedRepos((prev) => {
+      const next = { ...prev }
+      delete next[repoKey]
+      try {
+        window.localStorage.setItem(META_SAVE_KEY, JSON.stringify(next))
+      } catch {
+        // Ignore storage errors
+      }
+      return next
+    })
+  }, [])
+
+  const handleResetAll = useCallback(() => {
+    setCheckpoints([])
+    writeRunCheckpoints([])
+    setSavedRepos({})
+    setAct2Unlocked(false)
+    setAct2Cleared(false)
+    setChapter(1)
+    setStartRoom(1)
+    startRoomRef.current = 1
+    setKarmaHardMode(false)
+    activeRunIdRef.current = null
+    retryRoomRef.current = null
+    try {
+      window.localStorage.removeItem(META_SAVE_KEY)
+      window.localStorage.removeItem(ACT2_UNLOCKED_KEY)
+      window.localStorage.removeItem(ACT2_CLEARED_KEY)
+    } catch {
+      // Ignore storage errors
+    }
+  }, [])
 
   const handleStartRun = () => {
     setCutsceneNextScreen('playing')
@@ -283,6 +369,11 @@ function App() {
     sceneRef.current?.applyAct2Choice(choice)
   }, [])
 
+  const handleFloorTransitionDone = useCallback(() => {
+    setCrashFloor(null)
+    sceneRef.current?.resumeFromFloorTransition()
+  }, [])
+
   const handleJumpRoom = useCallback((roomNum: number) => {
     setBrandChoices(null)
     setAct2Choices(null)
@@ -293,6 +384,7 @@ function App() {
 
   const handleEnterAct2 = useCallback(() => {
     retryRoomRef.current = null
+    activeRunIdRef.current = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
     setChapter(2)
     setStartRoom(ACT2_FIRST_ROOM)
     startRoomRef.current = ACT2_FIRST_ROOM
@@ -330,10 +422,42 @@ function App() {
       subAxis,
       invertTraits,
       startRoom: effectiveStartRoom,
-      karmaHardMode: (act2Unlocked || devEnabled) && karmaHardMode,
+      karmaHardMode:
+        resumedHardModeRef.current !== null
+          ? resumedHardModeRef.current
+          : (act2Cleared || devEnabled) && karmaHardMode,
     }
 
-    const offHud = bus.on('hud', (snap) => setHud(snap))
+    if (!activeRunIdRef.current) {
+      activeRunIdRef.current = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    }
+    const currentRunId = activeRunIdRef.current
+    lastSavedRoomRef.current = effectiveStartRoom
+
+    const offHud = bus.on('hud', (snap) => {
+      setHud(snap)
+      if (snap.room > lastSavedRoomRef.current && snap.room >= 2 && profileRef.current) {
+        lastSavedRoomRef.current = snap.room
+        const cp: RunCheckpoint = {
+          id: currentRunId,
+          room: snap.room,
+          roomLabel: snap.roomLabel,
+          act: snap.act ?? (snap.room >= ACT2_FIRST_ROOM ? 2 : 1),
+          updatedAt: Date.now(),
+          profile: profileRef.current,
+          mainAxis,
+          subAxis,
+          invertTraits,
+          karmaHardMode: runCfg.karmaHardMode ?? false,
+          label: buildCheckpointLabel(profileRef.current),
+        }
+        setCheckpoints((prev) => {
+          const next = upsertRunCheckpoint(prev, cp)
+          writeRunCheckpoints(next)
+          return next
+        })
+      }
+    })
     const offBrand = bus.on('brandChoices', (choices) => setBrandChoices(choices))
     const offAct2 = bus.on('act2Choices', (payload) => setAct2Choices(payload))
     const offFloor = bus.on('floorTransition', ({ floor }) => setCrashFloor(floor))
@@ -355,6 +479,13 @@ function App() {
       setVerdict(res)
       setShowDeathVerdict(false)
       retryRoomRef.current = null
+      if (res.cleared) {
+        setCheckpoints((prev) => {
+          const next = removeRunCheckpoint(prev, currentRunId)
+          writeRunCheckpoints(next)
+          return next
+        })
+      }
       if (res.cleared && (res.act ?? 1) === 1 && res.totalRooms >= 23 && res.reachedRoom >= res.totalRooms) {
         try {
           window.localStorage.setItem(ACT2_UNLOCKED_KEY, 'true')
@@ -363,6 +494,14 @@ function App() {
         }
         setAct2Unlocked(true)
         setScreen('act2cutscene')
+      } else if (res.cleared && (res.act ?? 1) === 2 && res.reachedRoom >= TOTAL_ROOMS) {
+        try {
+          window.localStorage.setItem(ACT2_CLEARED_KEY, 'true')
+        } catch {
+          // Ignore storage restrictions
+        }
+        setAct2Cleared(true)
+        setScreen('verdict')
       } else {
         setScreen('verdict')
       }
@@ -477,10 +616,7 @@ function App() {
             owner={profile.owner}
             repo={profile.repo}
             recentCommit={profile.recent_commits[0]}
-            onDone={() => {
-              setCrashFloor(null)
-              sceneRef.current?.resumeFromFloorTransition()
-            }}
+            onDone={handleFloorTransitionDone}
           />
         )}
         {controlsGuideAct !== null && crashFloor === null && (
@@ -512,8 +648,8 @@ function App() {
         <GameOverScreen
           verdict={verdict}
           act={verdict.act ?? chapter}
-          onRetryRound={() => launchGameRun(verdict.reachedRoom)}
-          onRestartAll={() => launchGameRun()}
+          onRetryRound={() => launchGameRun(verdict.reachedRoom, true, Boolean(verdict.karmaHardMode))}
+          onRestartAll={() => launchGameRun((verdict.act ?? chapter) === 2 ? ACT2_FIRST_ROOM : 1)}
           onShowVerdict={() => setShowDeathVerdict(true)}
           onBackToTitle={() => {
             retryRoomRef.current = null
@@ -532,7 +668,7 @@ function App() {
         verdict={verdict}
         initialMainAxis={mainAxis}
         previousRecord={prevRepoRecord}
-        onRetry={() => launchGameRun()}
+        onRetry={() => launchGameRun((verdict.act ?? chapter) === 2 ? ACT2_FIRST_ROOM : 1)}
         onEnterAct2={handleEnterAct2}
         onBackToTitle={() => {
           retryRoomRef.current = null
@@ -553,13 +689,17 @@ function App() {
         loading={loading}
         errorMsg={errorMsg}
         savedRepos={savedRepos}
+        checkpoints={checkpoints}
+        onDeleteRepo={handleDeleteRepo}
+        onResumeCheckpoint={handleResumeCheckpoint}
+        onDeleteCheckpoint={handleDeleteCheckpoint}
+        onResetAll={handleResetAll}
         muted={muted}
         bgmEnabled={bgmEnabled}
         onToggleMute={handleToggleMute}
         onToggleBgm={handleToggleBgm}
         onSummon={(u) => void requestSummon(u)}
         onStyleStart={handleStyleStart}
-        onSoloStart={() => void requestSummon('')}
         onWatchIntro={() => {
           setCutsceneNextScreen('title')
           setScreen('cutscene')
@@ -569,6 +709,7 @@ function App() {
         showDevTools={devEnabled}
         onUnlockCheat={handleUnlockCheat}
         act2Unlocked={act2Unlocked}
+        act2Cleared={act2Cleared}
         chapter={chapter}
         onChangeChapter={(ch) => {
           setChapter(ch)

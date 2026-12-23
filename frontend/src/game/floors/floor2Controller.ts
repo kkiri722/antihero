@@ -368,7 +368,7 @@ export class Floor2Controller implements FloorController {
       e.phaseStage = 1
       host.startBossMapWipe(e, 'f2_404_pulse', () => {
         castBossF2PlantStake(host)
-        for (const sp of FLOOR2_ROOMS[2].bossPhase1Summons ?? []) {
+        for (const sp of FLOOR2_ROOMS[3].bossPhase1Summons ?? []) {
           host.spawnPortalEnemy(sp.kind as SpawnableEnemyKind, sp.x, sp.y, sp.elite)
         }
       })
@@ -384,7 +384,7 @@ export class Floor2Controller implements FloorController {
       host.setNotice('🔥 허공나루 [광폭]!', 2.0)
       host.startBossMapWipe(e, 'f2_404_pulse', () => {
         castBossF2PlantStake(host)
-        for (const sp of FLOOR2_ROOMS[2].bossPhase2Summons ?? []) {
+        for (const sp of FLOOR2_ROOMS[3].bossPhase2Summons ?? []) {
           host.spawnPortalEnemy(sp.kind as SpawnableEnemyKind, sp.x, sp.y, sp.elite)
         }
       })
@@ -419,9 +419,10 @@ export class Floor2Controller implements FloorController {
     host: ArenaHost
   ): EnemyDamageResult {
     if (
-      e.kind === 'boss-f2' &&
-      (host.bossWipe?.boss === e ||
-        getBossInvulnerabilityState(e.kind, host.enemies, host.pendingPortalCount).invulnerable)
+      (e.kind === 'midboss-f2' && host.enemies.some((o) => o.kind === 'stake' && o.hp > 0)) ||
+      (e.kind === 'boss-f2' &&
+        (host.bossWipe?.boss === e ||
+          getBossInvulnerabilityState(e.kind, host.enemies, host.pendingPortalCount).invulnerable))
     ) {
       if (!isDot && (e.immuneToastTimer ?? 0) <= 0) {
         e.immuneToastTimer = 0.38

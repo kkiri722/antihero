@@ -45,6 +45,7 @@ export function GameHudOverlay({
   useEffect(() => {
     if (!brandChoices || brandChoices.length === 0) return
     const onKey = (ev: KeyboardEvent) => {
+      if (ev.repeat) return
       if (ev.key === '1' && brandChoices[0]) onPickBrand(brandChoices[0])
       else if (ev.key === '2' && brandChoices[1]) onPickBrand(brandChoices[1])
       else if (ev.key === '3' && brandChoices[2]) onPickBrand(brandChoices[2])
@@ -56,6 +57,7 @@ export function GameHudOverlay({
   useEffect(() => {
     if (!act2Choices || !onPickAct2 || act2Choices.choices.length === 0) return
     const onKey = (ev: KeyboardEvent) => {
+      if (ev.repeat) return
       const idx = Number(ev.key) - 1
       if (idx >= 0 && idx < act2Choices.choices.length) {
         onPickAct2(act2Choices.choices[idx])

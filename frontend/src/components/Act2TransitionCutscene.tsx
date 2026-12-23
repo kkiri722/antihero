@@ -1,126 +1,227 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { CUTSCENE_VIDEO_FILTERS, CutsceneAtmosphere } from './CutsceneAtmosphere'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { isMuted, playSound, toggleMuted } from '../game/sound'
+import { CutsceneAtmosphere } from './CutsceneAtmosphere'
 
 interface Act2TransitionCutsceneProps {
   onComplete: () => void
 }
 
-interface SubCue {
-  readonly start: number
-  readonly end: number
+interface CutCue {
   readonly tag: string
-  readonly lead?: string
-  readonly line: string
+  readonly image: string
+  readonly durationMs: number
+  readonly headline: ReactNode
+  readonly sub: ReactNode
+  readonly isClimax?: boolean
 }
 
-const SUB_CUES: readonly SubCue[] = [
-  {
-    start: 0,
-    end: 5.0,
-    tag: 'ACT 1 FINALE · FORCE FORMAT',
-    lead: '"지우면 편해진다."',
-    line: '심판석은 깨졌지만, 염라대왕은 최상위 권한으로 강제 포맷을 집행했다.',
-  },
-  {
-    start: 5.0,
-    end: 11.5,
-    tag: '스킬 강제 초기화',
-    line: '1막 동안 쌓아 올린 영혼 낙인이 모두 업경대 균열 속으로 빨려 들어갔다… 단 하나의 잔향을 제외하고.',
-  },
-  {
-    start: 11.5,
-    end: 16.4,
-    tag: '/dev/null 수직 갱도',
-    line: '바닥이 무너지며 사공사자와 망령이 삭제된 심연으로 추락한다.',
-  },
-  {
-    start: 16.4,
-    end: 25.0,
-    tag: '제2막 개막 · 7층 휴지통 지옥',
-    lead: '"디스크는 비웠지만, Reflog까지 지우진 못했다."',
-    line: '삭제된 심연에서 다시 일어선 사공사자. 2막 [7~12층]이 해금되었습니다.',
-  },
-]
+const RED = 'text-[#ff5c66]'
+const GOLD = 'text-[#fde047]'
 
 export function Act2TransitionCutscene({ onComplete }: Act2TransitionCutsceneProps) {
-  const videoRef = useRef<HTMLVideoElement | null>(null)
   const completedRef = useRef(false)
-  const [muted, setMuted] = useState(false)
-  const [currentTime, setCurrentTime] = useState(0)
-  const [duration, setDuration] = useState(24.2)
+  const [activeIdx, setActiveIdx] = useState(0)
+  const [prevIdx, setPrevIdx] = useState<number | null>(null)
+  const [cutElapsedMs, setCutElapsedMs] = useState(0)
+  const [muted, setMuted] = useState(() => isMuted())
 
   const finish = useCallback(() => {
     if (completedRef.current) return
     completedRef.current = true
-    videoRef.current?.pause()
     onComplete()
   }, [onComplete])
 
-  useEffect(() => {
-    const v = videoRef.current
-    if (!v) return
-    v.currentTime = 0
-    v.muted = muted
-    const p = v.play()
-    if (p) {
-      p.catch(() => {
-        v.muted = true
-        setMuted(true)
-        v.play().catch(() => {
-          // Allow user skip via click or Escape
-        })
-      })
-    }
+  const cuts = useMemo<CutCue[]>(
+    () => [
+      {
+        tag: '01 / 05 · FORCE FORMAT',
+        image: '/game/story/act2_1.webp',
+        durationMs: 4800,
+        headline: (
+          <>
+            “지우면 편해진다.”
+          </>
+        ),
+        sub: (
+          <>
+            심판석은 깨졌지만, 염라대왕은 강제 포맷(<span className={RED}>FORMAT</span>)을 내려 버렸다.
+          </>
+        ),
+      },
+      {
+        tag: '02 / 05 · 심연 추락',
+        image: '/game/story/act2_2.webp',
+        durationMs: 5000,
+        headline: (
+          <>
+            갓이 벗겨지고, 1막의 힘이 <span className={RED}>모두 빨려 들어갔다</span>.
+          </>
+        ),
+        sub: '사공들 사이에 소문만 돌던 맨 밑바닥으로 둘이 추락한다.',
+      },
+      {
+        tag: '03 / 05 · 404 부적 각성',
+        image: '/game/story/act2_3.webp',
+        durationMs: 5400,
+        headline: (
+          <>
+            그 순간, 흩어진 부적들이 <span className={GOLD}>날개</span>로 돋아났다.
+          </>
+        ),
+        sub: (
+          <>
+            갓 아래 숨겨 두었던 옛 서기의 빛 — <span className={GOLD}>황금 후광</span>이 어둠을 가른다.
+          </>
+        ),
+      },
+      {
+        tag: '04 / 05 · 7층 휴지통 지옥',
+        image: '/game/story/act2_4.webp',
+        durationMs: 5200,
+        headline: '“싹 비웠다더니, 이건 못 지웠네.”',
+        sub: '지옥 바닥의 중력이 무거워 날개는 아직 못 펴도, 두 발은 멀쩡하다.',
+      },
+      {
+        tag: '05 / 05 · 제2막 개막',
+        image: '/game/story/act2_5.webp',
+        durationMs: 5800,
+        headline: (
+          <>
+            “이제 다시 <span className={GOLD}>기어올라 갈</span> 차례다.”
+          </>
+        ),
+        sub: '제2막 [7~8층]이 열렸습니다.',
+        isClimax: true,
+      },
+    ],
+    [],
+  )
+
+  const goToCut = useCallback((nextIdx: number) => {
+    setActiveIdx((cur) => {
+      if (nextIdx === cur) return cur
+      setPrevIdx(cur)
+      setCutElapsedMs(0)
+      return nextIdx
+    })
   }, [])
 
+  const advance = useCallback(() => {
+    if (activeIdx < cuts.length - 1) {
+      goToCut(activeIdx + 1)
+    } else {
+      finish()
+    }
+  }, [activeIdx, cuts.length, finish, goToCut])
+
   useEffect(() => {
-    if (videoRef.current) videoRef.current.muted = muted
-  }, [muted])
+    if (prevIdx === null) return
+    const t = window.setTimeout(() => setPrevIdx(null), 1500)
+    return () => window.clearTimeout(t)
+  }, [prevIdx, activeIdx])
+
+  useEffect(() => {
+    if (activeIdx === 0 || activeIdx === 2 || activeIdx === 4) {
+      playSound('gong')
+    } else {
+      playSound('moktak')
+    }
+  }, [activeIdx])
+
+  useEffect(() => {
+    const dur = cuts[activeIdx].durationMs
+    const startMs = performance.now()
+    const timer = window.setInterval(() => {
+      const elapsed = performance.now() - startMs
+      if (elapsed >= dur) {
+        window.clearInterval(timer)
+        if (activeIdx < cuts.length - 1) {
+          goToCut(activeIdx + 1)
+        } else {
+          finish()
+        }
+      } else {
+        setCutElapsedMs(elapsed)
+      }
+    }, 50)
+    return () => window.clearInterval(timer)
+  }, [activeIdx, cuts, finish, goToCut])
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' || ev.key === ' ' || ev.key === 'Enter') {
+      if (ev.key === 'Escape') {
         ev.preventDefault()
         finish()
+      } else if (ev.key === ' ' || ev.key === 'Enter' || ev.key === 'ArrowRight') {
+        ev.preventDefault()
+        advance()
+      } else if (ev.key === 'ArrowLeft') {
+        ev.preventDefault()
+        goToCut(Math.max(0, activeIdx - 1))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [finish])
+  }, [activeIdx, advance, finish, goToCut])
 
-  const activeCue =
-    SUB_CUES.find((c) => currentTime >= c.start && currentTime < c.end) ?? SUB_CUES[SUB_CUES.length - 1]
-  const pct = duration > 0 ? Math.min(100, Math.round((currentTime / duration) * 100)) : 0
+  const cut = cuts[activeIdx]
+  const remainingMs = cut.durationMs - cutElapsedMs
+  const subLeaving = activeIdx < cuts.length - 1 && remainingMs < 520
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black overflow-hidden select-none cursor-pointer"
-      onClick={finish}
+      className="fixed inset-0 z-50 bg-[#050507] overflow-hidden select-none cursor-pointer"
+      onClick={advance}
       role="dialog"
       aria-label="2막 전환 컷신"
     >
-      <video
-        ref={videoRef}
-        src="/game/cutscenes/act2-transition.mp4"
-        playsInline
-        preload="auto"
-        muted={muted}
-        onLoadedMetadata={(ev) => {
-          if (ev.currentTarget.duration > 0) setDuration(ev.currentTarget.duration)
-        }}
-        onTimeUpdate={(ev) => setCurrentTime(ev.currentTarget.currentTime)}
-        onEnded={finish}
-        className="absolute inset-0 w-full h-full object-cover"
-        style={{ filter: CUTSCENE_VIDEO_FILTERS.act2 }}
-      />
+      <svg width="0" height="0" className="absolute" aria-hidden="true">
+        <defs>
+          <filter id="ah-act2-brush" x="-6%" y="-10%" width="112%" height="120%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.06 0.09" numOctaves="2" seed="17" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.4" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </defs>
+      </svg>
+
+      {cuts.map((c, idx) => {
+        const isActive = idx === activeIdx
+        const isOutgoing = idx === prevIdx
+        return (
+          <img
+            key={c.image}
+            src={c.image}
+            alt=""
+            aria-hidden="true"
+            className={`absolute inset-0 w-full h-full object-cover ${
+              isActive ? 'z-10' : isOutgoing ? 'z-[5]' : 'z-0 pointer-events-none'
+            }`}
+            style={{
+              opacity: isActive ? 1 : 0,
+              transform: isActive || isOutgoing ? 'scale(1.05)' : 'scale(1.0)',
+              willChange: 'opacity, transform',
+              transition: isActive || isOutgoing
+                ? 'opacity 1400ms cubic-bezier(0.22, 1, 0.36, 1), transform 8500ms linear'
+                : 'opacity 0ms linear, transform 0ms linear',
+            }}
+          />
+        )
+      })}
 
       <CutsceneAtmosphere variant="act2" />
 
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-28 z-20"
-        style={{ background: 'linear-gradient(to bottom, rgba(4,6,10,0.72), transparent)' }}
+        style={{ background: 'linear-gradient(to bottom, rgba(4,6,10,0.8), transparent)' }}
         aria-hidden="true"
       />
+
+      <div className="pointer-events-none absolute top-6 left-6 z-30 flex items-center gap-2.5">
+        <span className="inline-block w-1.5 h-1.5 rounded-full bg-danger shadow-[0_0_10px_rgba(230,57,70,0.9)]" />
+        <span className="font-mono text-[11px] font-semibold tracking-[0.18em] text-[#ff8b92] drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+          {cut.tag}
+        </span>
+      </div>
 
       <div
         className="absolute top-5 right-5 z-30 flex items-center gap-2"
@@ -128,50 +229,85 @@ export function Act2TransitionCutscene({ onComplete }: Act2TransitionCutscenePro
       >
         <button
           type="button"
-          onClick={() => setMuted((m) => !m)}
-          className="px-3 py-1.5 rounded-xs bg-surface/80 border border-hairline hover:border-primary font-mono text-xs text-on-surface transition-colors cursor-pointer"
+          onClick={() => {
+            toggleMuted()
+            setMuted(isMuted())
+          }}
+          className="px-3 py-1.5 rounded-full bg-black/50 backdrop-blur-sm border border-white/15 hover:border-primary/80 font-mono text-[11px] text-white/85 hover:text-white transition-colors cursor-pointer"
         >
           {muted ? '음소거' : '소리 켜짐'}
         </button>
         <button
           type="button"
           onClick={finish}
-          className="px-3.5 py-1.5 rounded-xs bg-surface/80 border border-hairline hover:border-danger hover:text-danger font-mono text-xs text-on-surface transition-colors cursor-pointer"
+          className="px-3.5 py-1.5 rounded-full bg-black/50 backdrop-blur-sm border border-white/15 hover:border-danger hover:text-danger font-mono text-[11px] text-white/85 transition-colors cursor-pointer"
         >
-          건너뛰기 (ESC)
+          건너뛰기
         </button>
       </div>
 
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-24 pb-7 px-5 sm:px-10 flex flex-col items-center gap-4"
-        style={{ background: 'linear-gradient(to top, rgba(4,6,10,0.92) 0%, rgba(4,6,10,0.65) 55%, transparent 100%)' }}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-40 pb-8 px-6 sm:px-12 flex flex-col items-center gap-6"
+        style={{
+          background:
+            'linear-gradient(to top, rgba(3,5,9,0.95) 0%, rgba(3,5,9,0.72) 48%, rgba(3,5,9,0.16) 82%, transparent 100%)',
+        }}
       >
-        <div className="relative overflow-hidden w-full max-w-[820px] rounded-xs border border-hairline/80 bg-surface/65 backdrop-blur-[2px] px-5 sm:px-7 py-4 flex flex-col gap-1.5">
-          <div
-            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.06]"
-            style={{ backgroundImage: 'url(/game/textures/card-hanji.webp)' }}
-            aria-hidden="true"
-          />
-          <span className="relative z-10 font-mono text-[11px] font-bold text-primary tracking-wider">
-            {activeCue.tag}
-          </span>
-          {activeCue.lead && (
-            <p className="relative z-10 font-headline text-lg sm:text-xl font-bold text-on-surface keep-all">
-              {activeCue.lead}
-            </p>
-          )}
-          <p className="relative z-10 font-body text-sm sm:text-[16px] text-on-surface/95 leading-relaxed keep-all">
-            {activeCue.line}
+        <div
+          key={`act2-sub-${activeIdx}`}
+          className={`w-full max-w-[960px] flex flex-col items-center text-center gap-1.5 transition-all duration-500 ease-out ${
+            subLeaving ? 'opacity-0 translate-y-2' : 'animate-sub-in'
+          }`}
+        >
+          <p
+            className={`keep-all text-[#f7f4ec] ${
+              cut.isClimax
+                ? 'text-[48px] sm:text-[68px] leading-[1.02] tracking-[0.04em]'
+                : 'text-[36px] sm:text-[52px] leading-[1.08] tracking-[0.03em]'
+            }`}
+            style={{
+              fontFamily: "'East Sea Dokdo', 'Noto Sans KR', cursive",
+              fontWeight: 400,
+              filter: 'url(#ah-act2-brush)',
+              textShadow: cut.isClimax
+                ? '0 3px 10px rgba(0,0,0,0.96), 0 10px 28px rgba(0,0,0,0.92), 0 0 32px rgba(245,197,66,0.38)'
+                : '0 2px 8px rgba(0,0,0,0.96), 0 8px 22px rgba(0,0,0,0.9)',
+            }}
+          >
+            {cut.headline}
+          </p>
+          <p
+            className="font-body text-[14px] sm:text-[17px] leading-relaxed text-[#eae5d8]/92 keep-all max-w-[740px]"
+            style={{
+              textShadow: '0 2px 12px rgba(0,0,0,0.98), 0 1px 3px rgba(0,0,0,1)',
+            }}
+          >
+            {cut.sub}
           </p>
         </div>
 
-        <div className="w-full max-w-[820px] flex flex-col gap-2">
-          <div className="h-1 bg-on-surface/20 overflow-hidden rounded-full">
-            <div className="h-full bg-danger transition-[width] duration-100" style={{ width: `${pct}%` }} />
+        <div className="w-full max-w-[760px] flex flex-col gap-2">
+          <div className="grid grid-cols-5 gap-1.5">
+            {cuts.map((c, i) => {
+              const fillPct =
+                i < activeIdx
+                  ? 100
+                  : i === activeIdx
+                    ? Math.max(0, Math.min(100, Math.round((cutElapsedMs / c.durationMs) * 100)))
+                    : 0
+              return (
+                <div key={c.tag} className="h-[2px] bg-white/18 overflow-hidden rounded-full">
+                  <div
+                    className="h-full bg-danger transition-[width] duration-75"
+                    style={{ width: `${fillPct}%` }}
+                  />
+                </div>
+              )
+            })}
           </div>
-          <div className="flex items-center justify-between font-mono text-[11px] text-on-surface-dim">
-            <span>클릭 / Space / ESC 결과 화면으로</span>
-            <span>{Math.floor(currentTime)}s / {Math.round(duration)}s</span>
+          <div className="flex items-center justify-between font-mono text-[10px] tracking-wide text-white/50">
+            <span>{activeIdx < cuts.length - 1 ? '클릭 / SPACE 다음 컷' : '클릭 / SPACE 결과 화면으로'}</span>
+            <span>ESC 건너뛰기</span>
           </div>
         </div>
       </div>

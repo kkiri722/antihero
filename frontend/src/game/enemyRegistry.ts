@@ -113,7 +113,7 @@ export const ACT2_FIRST_ROOM = 24
 
 export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
 
-const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start: number; readonly end: number }[] = [
+export const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start: number; readonly end: number }[] = [
   { floor: 1, start: 1, end: 4 },
   { floor: 2, start: 5, end: 8 },
   { floor: 3, start: 9, end: 12 },

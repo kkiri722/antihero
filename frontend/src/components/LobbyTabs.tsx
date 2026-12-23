@@ -1,4 +1,9 @@
 import { useState } from 'react'
+import {
+  MAX_RUN_CHECKPOINTS,
+  formatCheckpointDate,
+  type RunCheckpoint,
+} from '../game/runCheckpoints'
 import { ALL_AXES, AXIS_META, DUO_SYNERGY_META, type DuoSynergyId, type SoulAxis } from '../game/types'
 
 export interface SavedRepoEntry {
@@ -44,7 +49,7 @@ export function BuildGuideView() {
     <div className="w-full max-w-[980px] flex flex-col gap-6 pt-4 pb-10">
       <div className="flex flex-col gap-1.5 text-center">
         <h2 className="font-headline text-2xl sm:text-[28px] font-bold tracking-tight keep-all">
-          빌드 가이드
+          스킬 가이드
         </h2>
         <p className="font-body text-sm text-on-surface-muted keep-all">
           내 레포 언어로 시작하거나 4직군 중 원하는 색깔을 골라 출발해. 보스를 잡을 때마다 평타·주력 스킬·전용 필살기가 1단계씩 각성해.
@@ -287,10 +292,10 @@ export function BuildGuideView() {
           <ul className="flex flex-col gap-2 font-body text-[13px] text-on-surface-muted keep-all leading-relaxed">
             <li>
               <strong className="text-on-surface">일반 방 자동 진행:</strong> 정리 시{' '}
-              <span className="font-mono text-on-surface tabular-nums">+10 HP</span> 회복 후 바로 다음 방으로 이동해 (6층 16방은 +25 HP).
+              <span className="font-mono text-on-surface tabular-nums">+10 HP</span> 회복 후 바로 다음 방으로 이동해 (6층 21방은 +25 HP).
             </li>
             <li>
-              <strong className="text-on-surface">보스 대형 각성 (3·6·9·12·15방):</strong> 고른 축이{' '}
+              <strong className="text-on-surface">보스 대형 각성 (4·8·12·16·20방):</strong> 고른 축이{' '}
               <strong className="text-primary">즉시 +1레벨 진화</strong> +{' '}
               <span className="font-mono text-on-surface tabular-nums">+25 HP</span> 회복. 단독 모드는 공격력 +25% · 연사 +12% 자동 각성.
             </li>
@@ -317,7 +322,7 @@ export function BuildGuideView() {
               <strong className="text-on-surface">레거시 잔향 (4종):</strong> 출발 직군에 따라 1막의 흔적(잔상 회피 · 재시도 큐 · 트랜잭션 흔적 · 최후의 방화벽) 계승.
             </li>
             <li>
-              <strong className="text-on-surface">변이 코어 (4택 1) · 금지된 패치 (8종):</strong> 18방 클리어 시 코어 각성, 이후 보스·방 돌파마다 리스크-리턴 패치 조합.
+              <strong className="text-on-surface">변이 코어 (4택 1) · 금지된 패치 (8종):</strong> 24방 클리어 시 코어 각성, 이후 25방 돌파 시 리스크-리턴 패치 조합.
             </li>
             <li>
               <strong className="text-on-surface">업보 각성 (하드):</strong> 1막 클리어 시 해금 · 적 HP +30% / 피해 +25% (플레이어 시작 버프 없음).
@@ -332,7 +337,7 @@ export function BuildGuideView() {
             1~8층 핵심 공략
           </h3>
           <span className="font-mono text-[11px] text-on-surface-dim">
-            1막 1~6층 (17방) · 2막 7~8층 (4방)
+            1막 1~6층 (23방) · 2막 7~8층 (4방)
           </span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -369,29 +374,128 @@ export function BuildGuideView() {
 
 interface SoulLedgerViewProps {
   savedRepos: Record<string, SavedRepoEntry>
+  checkpoints: readonly RunCheckpoint[]
   loading: boolean
   onQuickSummon: (repoKey: string) => void
+  onDeleteRepo: (repoKey: string) => void
+  onResumeCheckpoint: (cp: RunCheckpoint) => void
+  onDeleteCheckpoint: (id: string) => void
+  onResetAll: () => void
   onGoToGate: () => void
 }
 
 export function SoulLedgerView({
   savedRepos,
+  checkpoints,
   loading,
   onQuickSummon,
+  onDeleteRepo,
+  onResumeCheckpoint,
+  onDeleteCheckpoint,
+  onResetAll,
   onGoToGate,
 }: SoulLedgerViewProps) {
+  const [confirmReset, setConfirmReset] = useState(false)
   const entries = Object.entries(savedRepos).sort(
     (a, b) => Number(b[1].cleared) - Number(a[1].cleared) || b[1].bestRoom - a[1].bestRoom || b[1].runs - a[1].runs
   )
+  const hasAnySave = entries.length > 0 || checkpoints.length > 0
 
   return (
     <div className="w-full max-w-[760px] flex flex-col gap-6 pt-4 pb-10">
       <div className="flex flex-col gap-1.5 text-center">
         <h2 className="font-headline text-2xl sm:text-[28px] font-bold tracking-tight keep-all">
-          내 명부
+          저장 기록
         </h2>
         <p className="font-body text-sm text-on-surface-muted keep-all">
-          이 브라우저에 기록된 각성 레포 목록이야. 바로 눌러 다시 소환할 수 있어.
+          방 클리어마다 자동 저장됩니다. F5 또는 종료 시 직전 라운드 다음부터 이어할 수 있어요 (최대 {MAX_RUN_CHECKPOINTS}개).
+        </p>
+      </div>
+
+      {/* Saved mid-run checkpoints (max 4, oldest auto-pruned) */}
+      <section className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <h3 className="font-headline text-sm font-bold text-primary">
+            이어하기 체크포인트 ({checkpoints.length}/{MAX_RUN_CHECKPOINTS})
+          </h3>
+          <span className="font-mono text-[10px] text-on-surface-dim">
+            {MAX_RUN_CHECKPOINTS}개 초과 시 오래된 기록 자동 삭제
+          </span>
+        </div>
+
+        {checkpoints.length === 0 ? (
+          <div className="bg-card/70 border border-dashed border-hairline rounded-xs px-5 py-6 text-center">
+            <p className="font-body text-xs text-on-surface-muted keep-all">
+              저장된 이어하기 기록이 없어. 1개 방만 깨도 여기에 자동 저장돼.
+            </p>
+          </div>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {checkpoints.map((cp) => (
+              <li
+                key={cp.id}
+                className="bg-card border border-primary/35 rounded-xs px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex flex-col gap-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-sm font-bold text-on-surface truncate">
+                      {cp.label}
+                    </span>
+                    <span
+                      className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border ${
+                        cp.act === 2
+                          ? 'text-[#7dd3fc] border-[#38bdf8]/50 bg-[#38bdf8]/10'
+                          : 'text-primary border-primary/50 bg-primary/10'
+                      }`}
+                    >
+                      {cp.act}막
+                    </span>
+                    {cp.karmaHardMode && (
+                      <span className="font-mono text-[10px] font-bold text-danger border border-danger/50 bg-danger/10 px-1.5 py-0.5 rounded-xs">
+                        업보 각성
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2.5 font-body text-xs text-on-surface-muted flex-wrap">
+                    <span className="font-mono text-on-surface tabular-nums">
+                      {cp.roomLabel || `${cp.room}방`}부터 재개
+                    </span>
+                    <span className="font-mono text-[11px] text-on-surface-dim tabular-nums">
+                      {formatCheckpointDate(cp.updatedAt)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => onResumeCheckpoint(cp)}
+                    className="px-4 py-2 bg-primary text-on-primary rounded-xs font-mono text-xs font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    이어하기 →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteCheckpoint(cp.id)}
+                    aria-label="체크포인트 삭제"
+                    className="px-2.5 py-2 bg-input-surface border border-hairline rounded-xs font-mono text-xs text-on-surface-dim hover:border-danger/60 hover:text-danger transition-colors cursor-pointer"
+                  >
+                    삭제
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <div className="flex flex-col gap-1 pt-2 border-t border-hairline">
+        <h3 className="font-headline text-sm font-bold text-on-surface">
+          각성 레포 목록
+        </h3>
+        <p className="font-body text-xs text-on-surface-muted keep-all">
+          이 브라우저에 기록된 레포야. 바로 눌러 다시 소환할 수 있어.
         </p>
       </div>
 
@@ -405,7 +509,7 @@ export function SoulLedgerView({
             onClick={onGoToGate}
             className="px-5 py-2.5 bg-primary text-on-primary rounded-xs font-headline text-sm font-bold hover:bg-on-surface transition-colors cursor-pointer"
           >
-            404 나루터로 가기
+            홈으로 가기
           </button>
         </div>
       ) : (
@@ -438,18 +542,68 @@ export function SoulLedgerView({
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => onQuickSummon(repoKey)}
-                className="shrink-0 px-4 py-2 bg-input-surface border border-hairline rounded-xs font-mono text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {loading ? '조회 중...' : '바로 소환 →'}
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => onQuickSummon(repoKey)}
+                  className="px-4 py-2 bg-input-surface border border-hairline rounded-xs font-mono text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {loading ? '조회 중...' : '바로 소환 →'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteRepo(repoKey)}
+                  aria-label="레포 기록 삭제"
+                  className="px-2.5 py-2 bg-input-surface border border-hairline rounded-xs font-mono text-xs text-on-surface-dim hover:border-danger/60 hover:text-danger transition-colors cursor-pointer"
+                >
+                  삭제
+                </button>
+              </div>
             </li>
           ))}
         </ul>
       )}
+
+      {/* Full localStorage reset (2-step inline confirm) */}
+      <div className="pt-4 border-t border-hairline flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="font-body text-xs text-on-surface-dim keep-all">
+          체크포인트·레포 기록·2막 해금 상태를 모두 지우고 처음부터 시작할 수 있습니다.
+        </p>
+        {confirmReset ? (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                onResetAll()
+                setConfirmReset(false)
+              }}
+              className="px-3.5 py-2 bg-danger text-white rounded-xs font-mono text-xs font-bold hover:brightness-110 transition-all cursor-pointer"
+            >
+              초기화 확인
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmReset(false)}
+              className="px-3 py-2 bg-input-surface border border-hairline rounded-xs font-mono text-xs text-on-surface-muted hover:text-on-surface transition-colors cursor-pointer"
+            >
+              취소
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmReset(true)}
+            className={`shrink-0 px-3.5 py-2 rounded-xs border font-mono text-xs transition-colors cursor-pointer ${
+              hasAnySave
+                ? 'border-danger/45 text-danger hover:bg-danger/10 hover:border-danger'
+                : 'border-hairline text-on-surface-dim hover:border-danger/50 hover:text-danger'
+            }`}
+          >
+            전체 초기화
+          </button>
+        )}
+      </div>
     </div>
   )
 }

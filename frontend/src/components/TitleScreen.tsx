@@ -1,51 +1,58 @@
 import { useState, type FormEvent } from 'react'
 import { LEGACY_ECHO_FROM_AXIS, LEGACY_ECHO_META } from '../game/Act2LoadoutTracker'
 import { ALL_FLOOR_ROOMS, getFloorNumberForRoom, isFloorEntryRoom } from '../game/enemyRegistry'
+import { formatCheckpointDate, type RunCheckpoint } from '../game/runCheckpoints'
 import { ALL_AXES, AXIS_META, type SoulAxis } from '../game/types'
 import { BuildGuideView, SoulLedgerView, type SavedRepoEntry } from './LobbyTabs'
+import { StoryBookView } from './StoryBookView'
 
-type LobbyTab = 'gate' | 'guide' | 'ledger'
+type LobbyTab = 'gate' | 'guide' | 'ledger' | 'story'
 
 interface TitleScreenProps {
   initialUrl: string
   loading: boolean
   errorMsg: string | null
   savedRepos: Record<string, SavedRepoEntry>
+  checkpoints: readonly RunCheckpoint[]
+  onDeleteRepo: (repoKey: string) => void
+  onResumeCheckpoint: (cp: RunCheckpoint) => void
+  onDeleteCheckpoint: (id: string) => void
+  onResetAll: () => void
   muted: boolean
   bgmEnabled: boolean
   onToggleMute: () => void
   onToggleBgm: () => void
   onSummon: (githubUrl: string) => void
   onStyleStart: (axis: SoulAxis) => void
-  onSoloStart: () => void
   onWatchIntro: () => void
   startRoom: number
   onChangeStartRoom: (roomNum: number) => void
   showDevTools: boolean
   onUnlockCheat: () => void
   act2Unlocked: boolean
+  act2Cleared: boolean
   chapter: 1 | 2
   onChangeChapter: (ch: 1 | 2) => void
   karmaHardMode: boolean
   onToggleKarmaHardMode: () => void
 }
 
-const CLASS_CARD_COPY: Record<SoulAxis, { role: string; summary: string }> = {
+const CLASS_SHORT_ROLE: Record<SoulAxis, { role: string; desc: string }> = {
   frontend: {
-    role: '연사 · 체인 딜러',
-    summary: '빠른 연사와 번개 연쇄로 화면을 쓸어버리는 폭딜러',
+    role: '연사 · 체인',
+    desc: '빠른 연사와 번개 연쇄로 화면을 쓸어버리는 폭딜형',
   },
   backend: {
     role: '포탑 · 자동화',
-    summary: '자동 워커 포탑과 전기 장벽으로 전장을 장악',
+    desc: '자동 워커 포탑과 전기 장벽으로 전장을 장악하는 설치형',
   },
   data: {
-    role: '블랙홀 · 군중제어',
-    summary: '적을 한곳에 묶어 부식·연쇄 폭발시키는 제어형',
+    role: '블랙홀 · 부식',
+    desc: '적을 한곳에 묶어 부식·연쇄 폭발시키는 제어형',
   },
   system: {
-    role: '방벽 · 탄막 반사',
-    summary: '적 탄막을 지우고 2.2배 반사하며 정면 돌파',
+    role: '방벽 · 반사',
+    desc: '적 탄막을 지우고 2.2배 반사하며 정면 돌파하는 돌격형',
   },
 }
 
@@ -56,25 +63,31 @@ export function TitleScreen({
   loading,
   errorMsg,
   savedRepos,
+  checkpoints,
+  onDeleteRepo,
+  onResumeCheckpoint,
+  onDeleteCheckpoint,
+  onResetAll,
   muted,
   bgmEnabled,
   onToggleMute,
   onToggleBgm,
   onSummon,
   onStyleStart,
-  onSoloStart,
   onWatchIntro,
   startRoom,
   onChangeStartRoom,
   showDevTools,
   onUnlockCheat,
   act2Unlocked,
+  act2Cleared,
   chapter,
   onChangeChapter,
   karmaHardMode,
   onToggleKarmaHardMode,
 }: TitleScreenProps) {
   const [tab, setTab] = useState<LobbyTab>('gate')
+  const [lockNotice, setLockNotice] = useState<string | null>(null)
   const [url, setUrl] = useState(initialUrl)
   const [emptyHint, setEmptyHint] = useState(false)
   const [cheatOpen, setCheatOpen] = useState(false)
@@ -95,7 +108,8 @@ export function TitleScreen({
     label: room.label,
   })).filter((item) => isFloorEntryRoom(item.roomNum))
 
-  const savedCount = Object.keys(savedRepos).length
+  const savedCount = Object.keys(savedRepos).length + checkpoints.length
+  const latestCheckpoint = checkpoints[0] ?? null
   const trimmedUrl = url.trim()
 
   const handleSubmit = (e: FormEvent) => {
@@ -117,9 +131,10 @@ export function TitleScreen({
   }
 
   const navItems: { id: LobbyTab; label: string }[] = [
-    { id: 'gate', label: '404 나루터' },
-    { id: 'guide', label: '빌드 가이드' },
-    { id: 'ledger', label: savedCount > 0 ? `내 명부 ${savedCount}` : '내 명부' },
+    { id: 'gate', label: '홈' },
+    { id: 'guide', label: '스킬 가이드' },
+    { id: 'ledger', label: savedCount > 0 ? `저장 기록 ${savedCount}` : '저장 기록' },
+    { id: 'story', label: '게임 스토리' },
   ]
 
   return (
@@ -150,8 +165,8 @@ export function TitleScreen({
         )}
       </div>
 
-      <header className="relative z-10 w-full px-5 sm:px-8 pt-3.5 pb-2 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2 shrink-0">
+      <header className="relative z-10 w-full px-4 sm:px-6 pt-3.5 pb-2 flex items-center justify-between sm:grid sm:grid-cols-[1fr_auto_1fr] gap-3">
+        <div className="flex items-center gap-2 shrink-0 min-w-0 justify-self-start">
           <button
             type="button"
             onClick={() => {
@@ -159,12 +174,12 @@ export function TitleScreen({
               if (!showDevTools) setCheatOpen((v) => !v)
             }}
             className="shrink-0 cursor-pointer focus:outline-none"
-            aria-label="404 나루터 홈"
+            aria-label="홈으로"
           >
             <img
               src="/logo.png"
               alt="ANTI-HERO"
-              className="h-9 sm:h-10 w-auto object-contain select-none"
+              className="h-8 sm:h-9 w-auto object-contain select-none"
             />
           </button>
           {!showDevTools && cheatOpen && (
@@ -181,7 +196,7 @@ export function TitleScreen({
                   }
                 }}
                 aria-label="치트 코드"
-                className="w-32 bg-white text-neutral-900 border border-neutral-300 rounded-xs px-2 py-1 font-mono text-xs shadow-md focus:outline-none"
+                className="w-28 bg-white text-neutral-900 border border-neutral-300 rounded-xs px-2 py-1 font-mono text-xs shadow-md focus:outline-none"
               />
             </form>
           )}
@@ -189,7 +204,7 @@ export function TitleScreen({
 
         <nav
           aria-label="메인 메뉴"
-          className="bg-[#080a10]/72 backdrop-blur-md border border-white/12 rounded-xs p-1 inline-flex items-center gap-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          className="justify-self-center bg-[#080a10]/72 backdrop-blur-md border border-white/12 rounded-xs p-1 inline-flex items-center gap-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
         >
           {navItems.map((item) => {
             const active = tab === item.id
@@ -210,25 +225,26 @@ export function TitleScreen({
           })}
         </nav>
 
-        <div className="flex items-center justify-end gap-2 shrink-0">
+        <div className="flex items-center justify-end gap-1.5 shrink-0 justify-self-end">
           <button
             type="button"
             onClick={onToggleMute}
             aria-pressed={muted}
-            className={`px-3 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            title={muted ? '효과음/음소거 해제' : '전체 음소거'}
+            className={`px-2.5 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
               muted
                 ? 'border-danger/60 text-danger hover:border-danger'
                 : 'border-white/12 text-on-surface-muted hover:border-primary hover:text-primary'
             }`}
           >
-            {muted ? '음소거' : '소리 켜짐'}
+            {muted ? '음소거' : 'SFX'}
           </button>
           <button
             type="button"
             onClick={onToggleBgm}
             aria-pressed={bgmEnabled}
-            title={muted && bgmEnabled ? '전체 음소거 해제 시 BGM이 재생됩니다' : undefined}
-            className={`px-3 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            title={muted && bgmEnabled ? '전체 음소거 해제 시 BGM이 재생됩니다' : 'BGM 켜기/끄기'}
+            className={`px-2.5 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
               !bgmEnabled
                 ? 'border-danger/60 text-danger hover:border-danger'
                 : muted
@@ -236,235 +252,304 @@ export function TitleScreen({
                   : 'border-white/12 text-on-surface-muted hover:border-primary hover:text-primary'
             }`}
           >
-            {bgmEnabled ? 'BGM 켜짐' : 'BGM 꺼짐'}
+            {bgmEnabled ? 'BGM' : 'BGM OFF'}
           </button>
           <button
             type="button"
             onClick={onWatchIntro}
-            className="px-3 py-1.5 rounded-xs border border-white/12 bg-[#080a10]/72 backdrop-blur-md font-body text-xs text-on-surface-muted hover:border-primary hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-xs border border-white/12 bg-[#080a10]/72 backdrop-blur-md font-body text-[11px] text-on-surface-muted hover:border-primary hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
           >
-            오프닝 영상
+            오프닝
           </button>
         </div>
       </header>
 
       <main className="relative z-10 flex-1 w-full px-5 pb-6 flex flex-col items-center justify-center">
         {tab === 'gate' && (
-          <div className="w-full max-w-[1060px] flex flex-col items-center gap-3.5 py-1">
+          <div className="w-full max-w-[920px] flex flex-col items-center gap-4 py-2">
             <div className="relative flex items-center justify-center">
               <div
-                className="pointer-events-none absolute w-[220px] h-[220px] rounded-full blur-3xl opacity-45"
-                style={{ background: 'radial-gradient(circle, rgba(56,189,248,0.18) 0%, rgba(245,197,66,0.20) 45%, transparent 72%)' }}
+                className="pointer-events-none absolute w-[280px] h-[280px] rounded-full blur-3xl opacity-45"
+                style={{ background: 'radial-gradient(circle, rgba(56,189,248,0.18) 0%, rgba(245,197,66,0.22) 45%, transparent 72%)' }}
                 aria-hidden="true"
               />
               <div
-                className="pointer-events-none absolute -bottom-1 w-[128px] h-[18px] rounded-full blur-md opacity-70"
+                className="pointer-events-none absolute -bottom-1 w-[168px] h-[22px] rounded-full blur-md opacity-70"
                 style={{ background: 'radial-gradient(ellipse, rgba(0,0,0,0.9) 0%, transparent 72%)' }}
                 aria-hidden="true"
               />
               <img
                 src={errorMsg || emptyHint ? '/mascot/angry.webp' : '/mascot/basic.webp'}
                 alt="사공사자"
-                className="relative z-10 w-[136px] h-[136px] sm:w-[164px] sm:h-[164px] object-contain select-none drop-shadow-[0_14px_28px_rgba(0,0,0,0.82)]"
+                className="relative z-10 w-[184px] h-[184px] sm:w-[228px] sm:h-[228px] object-contain select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.84)]"
               />
             </div>
 
-            <div className="flex flex-col items-center gap-1.5 text-center">
-              <span className="px-3 py-0.5 rounded-full border border-primary/45 bg-[#080a10]/75 backdrop-blur-md font-mono text-[10px] font-bold tracking-wider text-primary shadow-[0_4px_18px_rgba(0,0,0,0.55)]">
-                저승 탄막 액션 로그라이크
-              </span>
-              <h1 className="font-headline text-[26px] sm:text-[36px] sm:leading-[44px] font-bold tracking-tight keep-all drop-shadow-[0_6px_24px_rgba(0,0,0,0.92)]">
-                이승에 멈춘 인연, 저승을 깨고 꺼내라
-              </h1>
-              <p className="font-body text-xs sm:text-sm text-on-surface/92 keep-all max-w-[580px] drop-shadow-[0_3px_14px_rgba(0,0,0,0.9)]">
-                사공사자가 되어 저승을 격파하는 액션슈터
-              </p>
-              {(act2Unlocked || showDevTools) && (
-                <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
-                  {act2Unlocked && (
-                    <span className="px-2.5 py-1 rounded-full border border-[#38bdf8]/60 bg-[#38bdf8]/15 backdrop-blur-md font-mono text-[10px] font-bold text-[#7dd3fc]">
-                      ⚡ 제2막 [7~8층 심연의 추락] 플레이 가능
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    aria-pressed={karmaHardMode}
-                    onClick={onToggleKarmaHardMode}
-                    title="적 HP +30% · 피해 +25%"
-                    className={`px-3 py-1 rounded-full border font-mono text-[10px] font-bold transition-colors cursor-pointer backdrop-blur-md ${
-                      karmaHardMode
-                        ? 'bg-[#e63946]/25 border-primary text-primary shadow-[0_0_16px_rgba(245,197,66,0.28)]'
-                        : 'bg-[#090b11]/72 border-white/15 text-on-surface-muted hover:border-danger/60 hover:text-on-surface'
-                    }`}
-                  >
-                    {karmaHardMode
-                      ? '🔥 업보 각성 ON (적 HP+30% · 피해+25%)'
-                      : '🔥 업보 각성 (하드 모드)'}
-                  </button>
-                </div>
-              )}
-            </div>
+            <h1
+              className="relative text-center select-none -rotate-[1.4deg] my-1 px-3"
+              style={{
+                fontFamily: "'East Sea Dokdo', cursive",
+                fontWeight: 400,
+              }}
+            >
+              {/* Inline SVG dry-brush ink edge filter */}
+              <svg width="0" height="0" className="absolute" aria-hidden="true">
+                <defs>
+                  <filter id="ah-brush-ink" x="-8%" y="-12%" width="116%" height="124%">
+                    <feTurbulence type="fractalNoise" baseFrequency="0.055 0.09" numOctaves="2" seed="7" result="noise" />
+                    <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.8" xChannelSelector="R" yChannelSelector="G" />
+                  </filter>
+                </defs>
+              </svg>
 
-            {(act2Unlocked || showDevTools) && (
+              {/* Soft ambient dark ink pool behind title for crisp legibility (no cartoon outlines) */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-x-6 top-1 bottom-0 rounded-full blur-3xl opacity-75"
+                style={{
+                  background:
+                    'radial-gradient(ellipse 68% 58% at 50% 54%, rgba(0,0,0,0.78) 0%, rgba(120,10,16,0.28) 54%, transparent 80%)',
+                }}
+              />
+
+              {/* Line 1: Pure white brush calligraphy with feathered ink shadow (zero hard outline) */}
+              <span
+                className="relative block text-[54px] sm:text-[76px] leading-[0.94] tracking-[0.045em]"
+                style={{ filter: 'url(#ah-brush-ink)' }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 text-transparent"
+                  style={{
+                    textShadow:
+                      '0 2px 6px rgba(0,0,0,0.95), 0 8px 20px rgba(0,0,0,0.92), 0 18px 36px rgba(0,0,0,0.72)',
+                  }}
+                >
+                  이승에 멈춘 인연,
+                </span>
+                <span
+                  className="relative bg-clip-text text-transparent"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(180deg, #ffffff 0%, #f6f3ec 56%, #d2cbc0 100%)',
+                  }}
+                >
+                  이승에 멈춘 인연,
+                </span>
+              </span>
+
+              {/* Line 2: Deep vermilion-red dry-brush calligraphy with crimson ember glow */}
+              <span
+                className="relative block text-[66px] sm:text-[94px] leading-[0.92] tracking-[0.055em] -mt-1"
+                style={{ filter: 'url(#ah-brush-ink)' }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 text-transparent"
+                  style={{
+                    textShadow:
+                      '0 3px 8px rgba(0,0,0,0.96), 0 10px 26px rgba(0,0,0,0.92), 0 0 32px rgba(230,57,70,0.52), 0 0 60px rgba(153,27,27,0.38)',
+                  }}
+                >
+                  저승을 깨고 꺼내라
+                </span>
+                <span
+                  className="relative bg-clip-text text-transparent"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(180deg, #ff6b6b 0%, #e63946 44%, #991b1b 100%)',
+                  }}
+                >
+                  저승을 깨고 꺼내라
+                </span>
+              </span>
+
+              {/* Subtle hand-swept red ink underline streak */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none mx-auto mt-1 block h-[3px] w-[72%] rounded-full opacity-75"
+                style={{
+                  filter: 'url(#ah-brush-ink)',
+                  background:
+                    'linear-gradient(90deg, transparent 0%, rgba(230,57,70,0.85) 18%, rgba(255,107,107,0.95) 50%, rgba(230,57,70,0.65) 82%, transparent 100%)',
+                }}
+              />
+            </h1>
+
+            {/* Compact single-row Chapter selector (Option A: Act 2 locked until Act 1 clear) + optional Hard toggle */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <div
                 role="tablist"
                 aria-label="챕터 선택"
-                className="w-full max-w-[520px] grid grid-cols-2 gap-1.5 rounded-xs border border-[#38bdf8]/35 bg-[#070b14]/82 backdrop-blur-md p-1 shadow-[0_12px_30px_rgba(0,0,0,0.52)]"
+                className="inline-grid grid-cols-2 gap-1 rounded-xs border border-white/15 bg-[#070b14]/80 backdrop-blur-md p-1 shadow-[0_10px_26px_rgba(0,0,0,0.5)]"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={chapter === 1}
-                  onClick={() => onChangeChapter(1)}
-                  className={`min-h-[36px] rounded-[6px] font-mono text-[11px] font-bold transition-colors cursor-pointer keep-all ${
+                  onClick={() => {
+                    setLockNotice(null)
+                    onChangeChapter(1)
+                  }}
+                  className={`min-h-[34px] px-4 rounded-[6px] font-mono text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     chapter === 1
                       ? 'bg-[#e63946] text-white'
                       : 'text-on-surface-muted hover:text-on-surface'
                   }`}
                 >
-                  제1막 · 1~6층 심판의 회랑
+                  제1막 · 1~6층
                 </button>
+                {act2Unlocked || showDevTools ? (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={chapter === 2}
+                    onClick={() => {
+                      setLockNotice(null)
+                      onChangeChapter(2)
+                    }}
+                    className={`min-h-[34px] px-4 rounded-[6px] font-mono text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      chapter === 2
+                        ? 'bg-[#38bdf8] text-[#05080f]'
+                        : 'text-on-surface-muted hover:text-on-surface'
+                    }`}
+                  >
+                    제2막 · 7~8층
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={false}
+                    aria-disabled="true"
+                    title="제1막 6층 염라대왕 클리어 시 해금됩니다."
+                    onClick={() =>
+                      setLockNotice('제1막 6층 염라대왕 클리어 시 제2막 [7~8층]이 열립니다.')
+                    }
+                    className="min-h-[34px] px-4 rounded-[6px] font-mono text-[11px] font-bold text-white/40 hover:text-white/65 transition-colors cursor-not-allowed whitespace-nowrap"
+                  >
+                    🔒 제2막 · 7~8층
+                  </button>
+                )}
+              </div>
+
+              {(act2Cleared || showDevTools) && (
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={chapter === 2}
-                  onClick={() => onChangeChapter(2)}
-                  className={`min-h-[36px] rounded-[6px] font-mono text-[11px] font-bold transition-colors cursor-pointer keep-all ${
-                    chapter === 2
-                      ? 'bg-[#38bdf8] text-[#05080f]'
-                      : 'text-on-surface-muted hover:text-on-surface'
+                  aria-pressed={karmaHardMode}
+                  onClick={onToggleKarmaHardMode}
+                  title="적 HP +30% · 피해 +25%"
+                  className={`min-h-[34px] px-3 rounded-xs border font-mono text-[11px] font-bold transition-colors cursor-pointer backdrop-blur-md whitespace-nowrap ${
+                    karmaHardMode
+                      ? 'bg-[#e63946]/25 border-primary text-primary shadow-[0_0_16px_rgba(245,197,66,0.28)]'
+                      : 'bg-[#090b11]/72 border-white/15 text-on-surface-muted hover:border-danger/60 hover:text-on-surface'
                   }`}
                 >
-                  ⚡ 제2막 · 7~8층 심연의 추락
+                  {karmaHardMode ? '🔥 하드 모드 ON' : '🔥 하드 모드'}
                 </button>
+              )}
+            </div>
+
+            {lockNotice && (
+              <p className="font-body text-[11px] text-[#7dd3fc] text-center keep-all -mt-2">
+                {lockNotice}
+              </p>
+            )}
+
+            {/* Quick resume pill if a mid-run checkpoint exists */}
+            {latestCheckpoint && (
+              <div className="inline-flex items-center gap-2 rounded-full border border-primary/45 bg-[#090b11]/82 backdrop-blur-md pl-3.5 pr-1.5 py-1 shadow-[0_8px_22px_rgba(0,0,0,0.48)]">
+                <span className="font-mono text-[11px] text-on-surface-muted whitespace-nowrap tabular-nums">
+                  {latestCheckpoint.roomLabel || `${latestCheckpoint.room}방`} · {formatCheckpointDate(latestCheckpoint.updatedAt)}
+                </span>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => onResumeCheckpoint(latestCheckpoint)}
+                  className="px-3 py-1 rounded-full bg-primary text-on-primary font-mono text-[11px] font-bold hover:brightness-110 transition-all cursor-pointer whitespace-nowrap disabled:opacity-50"
+                >
+                  이어하기 →
+                </button>
+                {checkpoints.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setTab('ledger')}
+                    className="px-2 py-1 font-mono text-[10px] text-on-surface-dim hover:text-on-surface cursor-pointer whitespace-nowrap"
+                  >
+                    +{checkpoints.length - 1}
+                  </button>
+                )}
               </div>
             )}
 
-            {/* Primary Hero Hook: GitHub Repo Summon */}
+            {/* Sleek single-line GitHub summon bar */}
             <form
               onSubmit={handleSubmit}
-              className="w-full max-w-[700px] flex flex-col gap-3 p-4 sm:p-5 rounded-xs border border-primary/45 bg-[#090b11]/82 backdrop-blur-md shadow-[0_18px_48px_rgba(0,0,0,0.62)]"
+              className="w-full max-w-[660px] flex flex-col gap-2"
             >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <label
-                  htmlFor="gh-repo-input"
-                  className="font-headline text-sm sm:text-[15px] font-bold text-on-surface flex items-center gap-2 keep-all"
-                >
-                  <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs bg-primary text-on-primary">
-                    MAIN
-                  </span>
-                  내 GitHub 코드로 망령 파트너 소환
-                </label>
-                <span className="font-mono text-[10px] text-on-surface-dim keep-all">
-                  Public 레포 URL 또는 owner/repo
-                </span>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="flex flex-col sm:flex-row gap-2 p-1.5 rounded-xs border border-primary/40 bg-[#090b11]/80 backdrop-blur-md shadow-[0_18px_44px_rgba(0,0,0,0.58)]">
                 <input
                   id="gh-repo-input"
                   type="text"
+                  aria-label="GitHub 레포지토리 주소"
                   value={url}
                   onChange={(e) => {
                     setUrl(e.target.value)
                     if (emptyHint && e.target.value.trim()) setEmptyHint(false)
                   }}
                   placeholder="https://github.com/your-name/test-repo"
-                  className="flex-1 bg-input-surface/92 border border-input-border rounded-xs px-4 py-2.5 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
+                  className="flex-1 bg-transparent px-3.5 py-2.5 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={loading}
-                  className="shrink-0 min-h-[44px] px-6 bg-primary text-on-primary rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed keep-all shadow-[0_0_24px_rgba(245,197,66,0.22)]"
+                  className="shrink-0 min-h-[42px] px-5 bg-primary text-on-primary rounded-[6px] font-headline text-sm font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shadow-[0_0_20px_rgba(245,197,66,0.22)]"
                 >
-                  {loading ? '명부 조회 중...' : '망령 소환하기 →'}
+                  {loading ? '조회 중...' : '망령 소환하기 →'}
                 </button>
               </div>
               {emptyHint && (
-                <p className="font-body text-xs text-primary keep-all leading-relaxed">
-                  자신의 GitHub 레포지토리 주소를 넣어주세요! 없다면 밑에 스킬 중에 하나를 골라주세요!
+                <p className="font-body text-xs text-primary text-center keep-all">
+                  GitHub 레포 주소를 입력하거나 아래 스타일 중 하나를 골라주세요.
                 </p>
               )}
             </form>
 
-            {/* Secondary Quick Start: 4 Combat Styles / Act 2 Legacy Echoes */}
-            <div className="w-full flex items-center gap-3 pt-1">
-              <div className="flex-1 h-px bg-white/12" />
-              <span className="font-mono text-[11px] text-on-surface-muted keep-all">
-                {chapter === 2 ? '제2막 레거시 잔향 선택 (7층 바로 강하)' : '또는 GitHub 없이 전투 스타일로 바로 출발'}
-              </span>
-              <div className="flex-1 h-px bg-white/12" />
-            </div>
-
-            <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {/* Compact 4-style quick launch cards with clear 1-2 line combat descriptions */}
+            <div className="w-full max-w-[920px] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
               {ALL_AXES.map((axis) => {
                 const meta = AXIS_META[axis]
-                const copy = CLASS_CARD_COPY[axis]
+                const info = CLASS_SHORT_ROLE[axis]
+                const echo = LEGACY_ECHO_META[LEGACY_ECHO_FROM_AXIS[axis]]
                 return (
                   <button
                     key={axis}
                     type="button"
                     disabled={loading}
                     onClick={() => onStyleStart(axis)}
-                    className="group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs p-3.5 flex flex-col justify-between gap-2 transition-all duration-200 cursor-pointer hover:-translate-y-1 hover:bg-[#101420]/88 disabled:opacity-50 shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
-                    style={{ borderColor: `${meta.hex}55` }}
+                    className="group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs px-3.5 py-3 flex flex-col justify-between gap-2 transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:bg-[#111623]/90 disabled:opacity-50 shadow-[0_10px_26px_rgba(0,0,0,0.48)]"
+                    style={{ borderColor: `${meta.hex}4a` }}
                   >
                     <span
-                      className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
                       style={{ backgroundColor: meta.hex }}
                       aria-hidden="true"
                     />
-                    <span
-                      className="pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full blur-2xl opacity-15 group-hover:opacity-35 transition-opacity"
-                      style={{ backgroundColor: meta.hex }}
-                      aria-hidden="true"
-                    />
-                    <div className="relative z-10 flex flex-col gap-2">
+                    <div className="flex flex-col gap-1.5 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-xs border"
-                          style={{ color: meta.hex, borderColor: `${meta.hex}77`, backgroundColor: `${meta.hex}18` }}
-                        >
-                          {meta.short}
+                        <span className="font-headline text-[16px] font-bold text-on-surface tracking-tight truncate">
+                          {meta.label}
                         </span>
-                        <span className="font-mono text-[10px] text-on-surface-muted">{copy.role}</span>
+                        <span
+                          className="font-mono text-[10px] shrink-0 transition-transform group-hover:translate-x-0.5"
+                          style={{ color: chapter === 2 ? '#7dd3fc' : meta.hex }}
+                        >
+                          {chapter === 2 ? echo.name : info.role} →
+                        </span>
                       </div>
-                      <span className="font-headline text-lg font-bold text-on-surface tracking-tight">
-                        {meta.label}
-                      </span>
-                      <p className="font-body text-[12px] leading-relaxed text-on-surface/80 keep-all">
-                        {copy.summary}
+                      <p className="font-body text-[12px] leading-[1.48] text-on-surface/78 keep-all">
+                        {chapter === 2 ? echo.summary : info.desc}
                       </p>
-                    </div>
-                    <div className="relative z-10 flex flex-col gap-2 pt-2 border-t border-white/10">
-                      <div className="flex flex-col gap-1 text-[11px] text-on-surface-muted keep-all">
-                        {chapter === 2 ? (
-                          <>
-                            <span className="truncate">
-                              <strong className="text-[#38bdf8] font-semibold">잔향</strong> · {LEGACY_ECHO_META[LEGACY_ECHO_FROM_AXIS[axis]].name}
-                            </span>
-                            <span className="text-[10px] leading-snug text-on-surface/75">
-                              {LEGACY_ECHO_META[LEGACY_ECHO_FROM_AXIS[axis]].summary}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="truncate">
-                              <strong className="text-on-surface font-semibold">주력</strong> · {meta.mainSkill}
-                            </span>
-                            <span className="truncate">
-                              <strong className="text-on-surface font-semibold">궁극</strong> · {meta.ultName}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <span
-                        className="mt-0.5 inline-flex items-center justify-between font-mono text-[11px] font-bold"
-                        style={{ color: meta.hex }}
-                      >
-                        <span>{chapter === 2 ? '7층 강하하기' : '출정하기'}</span>
-                        <span className="transition-transform group-hover:translate-x-1">→</span>
-                      </span>
                     </div>
                   </button>
                 )
@@ -512,15 +597,6 @@ export function TitleScreen({
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={loading}
-              onClick={onSoloStart}
-              className="self-center pt-1 font-body text-[13px] text-on-surface-muted underline underline-offset-4 hover:text-on-surface transition-colors cursor-pointer disabled:opacity-50 keep-all"
-            >
-              동료 없이 사공사자 혼자 도전하기 →
-            </button>
-
             {errorMsg && (
               <div
                 role="alert"
@@ -538,11 +614,17 @@ export function TitleScreen({
         {tab === 'ledger' && (
           <SoulLedgerView
             savedRepos={savedRepos}
+            checkpoints={checkpoints}
             loading={loading}
             onQuickSummon={handleQuickSummon}
+            onDeleteRepo={onDeleteRepo}
+            onResumeCheckpoint={onResumeCheckpoint}
+            onDeleteCheckpoint={onDeleteCheckpoint}
+            onResetAll={onResetAll}
             onGoToGate={() => setTab('gate')}
           />
         )}
+        {tab === 'story' && <StoryBookView onGoToGate={() => setTab('gate')} />}
       </main>
     </div>
   )

@@ -1,4 +1,16 @@
+import { FLOOR_ROOM_RANGES, getFloorNumberForRoom, getRoomIndexInFloor } from './enemyRegistry.ts'
 import { AXIS_META, type RepoSoulProfile, type RunVerdict, type SoulAxis } from './types.ts'
+
+const FLOOR_DISPLAY_NAMES: Record<number, string> = {
+  1: '1층 나태지옥',
+  2: '2층 404 무간지옥',
+  3: '3층 무명지옥',
+  4: '4층 거울지옥',
+  5: '5층 독방지옥',
+  6: '6층 염라전',
+  7: '7층 휴지통 지옥',
+  8: '8층 고아 메모리 지옥',
+}
 
 export interface SavedRepoRecord {
   bestRoom: number
@@ -31,6 +43,17 @@ export function formatDuration(sec: number): string {
 }
 
 export function formatRoomReached(verdict: RunVerdict): string {
+  if (verdict.totalRooms >= 23) {
+    const floor = getFloorNumberForRoom(verdict.reachedRoom)
+    const range = FLOOR_ROOM_RANGES.find((r) => r.floor === floor)
+    const name = FLOOR_DISPLAY_NAMES[floor] ?? `${floor}층`
+    if (verdict.cleared) {
+      return `${name} 돌파 (${verdict.reachedRoom}/${verdict.totalRooms}방)`
+    }
+    const localIdx = getRoomIndexInFloor(verdict.reachedRoom) + 1
+    const floorCount = range ? range.end - range.start + 1 : 1
+    return `${name} ${localIdx}/${floorCount}방`
+  }
   if (verdict.totalRooms <= 3) {
     if (verdict.cleared) {
       return `1층 나태지옥 돌파 (${verdict.totalRooms}/${verdict.totalRooms}방)`
@@ -127,17 +150,19 @@ export function evaluateRecordProgress(
   }
 
   const clearFloorLabel =
-    verdict.totalRooms <= 3
-      ? '1층 돌파'
-      : verdict.totalRooms <= 6
-        ? '2층 돌파'
-        : verdict.totalRooms <= 9
-          ? '3층 돌파'
-          : verdict.totalRooms <= 12
-            ? '4층 돌파'
-            : verdict.totalRooms <= 15
-              ? '5층 돌파'
-              : '6층 돌파'
+    verdict.totalRooms >= 27
+      ? '8층 돌파'
+      : verdict.totalRooms <= 3
+        ? '1층 돌파'
+        : verdict.totalRooms <= 6
+          ? '2층 돌파'
+          : verdict.totalRooms <= 9
+            ? '3층 돌파'
+            : verdict.totalRooms <= 12
+              ? '4층 돌파'
+              : verdict.totalRooms <= 15
+                ? '5층 돌파'
+                : '6층 돌파'
   const runNumber = (prev?.runs ?? 0) + 1
   if (!prev) {
     return {

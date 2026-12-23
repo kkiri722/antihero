@@ -284,6 +284,7 @@ export interface ArenaHost {
     }
   ): ProjEntity
   getAct2TelegraphDuration?(baseSec: number): number
+  getAct2GimmickDmgMult?(): number
   readonly hasTxTraceEcho?: boolean
   readonly activeParryWindow?: boolean
   readonly isFHeld?: boolean

@@ -9,3 +9,5 @@ services:
     envVars:
       - key: PLAYTEST_CODE
         sync: false
+      - key: GITHUB_TOKEN
+        sync: false

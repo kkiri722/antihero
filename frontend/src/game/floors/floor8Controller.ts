@@ -341,24 +341,7 @@ export class Floor8Controller implements FloorController {
           tg.strokeCircle(c.x, c.y - 16 + bob, 20 + pct * 22)
         }
 
-        // Pressing F near a waiting zombie core kicks/throws it toward the boss or nearest enemy!
-        if (host.activeParryWindow && this.coreKickCooldown <= 0 && inRange) {
-          this.coreKickCooldown = 0.25
-          c.state = 'launched'
-          c.life = 1.6
-          c.label.setVisible(false)
-          const target = boss ?? host.enemies.find((e) => e.hp > 0 && Math.hypot(e.x - c.x, e.y - c.y) < 920)
-          const ang = target ? Math.atan2(target.y - 36 - c.y, target.x - c.x) : Math.atan2(host.aimY, host.aimX)
-          c.vx = Math.cos(ang) * 860
-          c.vy = Math.sin(ang) * 860
-          c.sprite.setTint(0xfde047)
-          c.glow.setTint(0xfde047)
-          host.spawnRing(c.x, c.y - 16, 0xfde047, 72)
-          host.spawnFloatingText(c.x, c.y - 54, 'GC 투척!', '#fde047', 650)
-          playSound('clear')
-          continue
-        }
-
+        // Core throw is handled via onCounterKey so it never conflicts with Act 2 Zero-Day Parry!
         if (c.reviveTimer <= 0) {
           const rx = c.x
           const ry = c.y
@@ -392,8 +375,9 @@ export class Floor8Controller implements FloorController {
         if (Math.hypot(e.x - c.x, e.y - 28 - (c.y - 16)) <= e.radius + 34) {
           c.hitIds.add(e.id)
           if (e.kind === 'boss-f8') {
-            const bonus = Math.round(e.maxHp * 0.04)
-            host.damageEnemy?.(e, bonus, 0, 0)
+            const gimmickMult = host.getAct2GimmickDmgMult?.() ?? 1
+            const bonus = Math.round(e.maxHp * 0.04 * gimmickMult)
+            e.hp = Math.max(1, e.hp - bonus)
             this.purgePuddlesNear(e.x, e.y, 260, host)
             host.triggerHitstop(0.1)
             host.shakeCamera(200, 0.011)
@@ -607,6 +591,41 @@ export class Floor8Controller implements FloorController {
         host.spawnPortalEnemy('zombie8', cl.x + (Math.random() < 0.5 ? -180 : 180), cl.y + 40, false)
       }
     }
+  }
+
+  onCounterKey(host: ArenaHost): boolean {
+    if (this.coreKickCooldown > 0) return false
+    // Prefer Zero-Day Parry if a parryable enemy projectile is right on the hero
+    const hasParryTargetNear = host.projectiles.some(
+      (p) => p.fromEnemy && p.isParryTarget && Math.hypot(p.x - host.heroX, p.y - (host.heroY - 26)) <= 105 + p.radius
+    )
+    if (hasParryTargetNear) return false
+    let nearest: ZombieCoreEntity | null = null
+    let nearestDist = 135
+    for (const c of this.cores) {
+      if (c.state !== 'waiting') continue
+      const d = Math.hypot(host.heroX - c.x, host.heroY - c.y)
+      if (d <= nearestDist) {
+        nearest = c
+        nearestDist = d
+      }
+    }
+    if (!nearest) return false
+    this.coreKickCooldown = 0.25
+    nearest.state = 'launched'
+    nearest.life = 1.6
+    nearest.label.setVisible(false)
+    const boss = host.enemies.find((e) => e.kind === 'boss-f8' && e.hp > 0)
+    const target = boss ?? host.enemies.find((e) => e.hp > 0 && Math.hypot(e.x - nearest!.x, e.y - nearest!.y) < 920)
+    const ang = target ? Math.atan2(target.y - 36 - nearest.y, target.x - nearest.x) : Math.atan2(host.aimY, host.aimX)
+    nearest.vx = Math.cos(ang) * 860
+    nearest.vy = Math.sin(ang) * 860
+    nearest.sprite.setTint(0xfde047)
+    nearest.glow.setTint(0xfde047)
+    host.spawnRing(nearest.x, nearest.y - 16, 0xfde047, 72)
+    host.spawnFloatingText(nearest.x, nearest.y - 54, 'GC 투척!', '#fde047', 650)
+    playSound('clear')
+    return true
   }
 
   onProjectileStep(p: ProjEntity, host: ArenaHost): 'keep' | 'reflected' | 'destroyed' {

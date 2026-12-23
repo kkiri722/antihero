@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import type { FloorNumber } from '../game/enemyRegistry'
 
@@ -240,10 +240,21 @@ export function BuildCrashOverlay({
 }: BuildCrashOverlayProps) {
   const [visibleCount, setVisibleCount] = useState(1)
   const [phase, setPhase] = useState<'storm' | 'stamp' | 'fade'>('storm')
+  const onDoneRef = useRef(onDone)
+  onDoneRef.current = onDone
+  const doneRef = useRef(false)
+  const finishOnce = () => {
+    if (doneRef.current) return
+    doneRef.current = true
+    onDoneRef.current()
+  }
   const safeCommit = (recentCommit || 'wip: 내일 이어서 구현').slice(0, 42)
   const spec = getFloorSpec(floor, owner || 'solo', repo || 'antihero', safeCommit)
 
   useEffect(() => {
+    doneRef.current = false
+    setVisibleCount(1)
+    setPhase('storm')
     const stampAt = floor === 1 ? 1050 : 920
     const fadeAt = stampAt + 680
     const doneAt = fadeAt + 360
@@ -253,12 +264,12 @@ export function BuildCrashOverlay({
     }
     timers.push(window.setTimeout(() => setPhase('stamp'), stampAt))
     timers.push(window.setTimeout(() => setPhase('fade'), fadeAt))
-    timers.push(window.setTimeout(() => onDone(), doneAt))
+    timers.push(window.setTimeout(finishOnce, doneAt))
 
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape' || ev.key === ' ' || ev.key === 'Enter') {
         ev.preventDefault()
-        onDone()
+        finishOnce()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -266,13 +277,13 @@ export function BuildCrashOverlay({
       for (const id of timers) window.clearTimeout(id)
       window.removeEventListener('keydown', onKey)
     }
-  }, [floor, onDone, spec.popups.length])
+  }, [floor, spec.popups.length])
 
   return (
     <div
       role="dialog"
       aria-label="층 진입 연출"
-      onClick={onDone}
+      onClick={finishOnce}
       className={`pointer-events-auto fixed inset-0 z-40 overflow-hidden bg-[#050508] cursor-pointer select-none transition-opacity duration-300 ${
         phase === 'fade' ? 'opacity-0' : 'opacity-100'
       }`}

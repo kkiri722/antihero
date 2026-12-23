@@ -116,8 +116,8 @@ export class DesktopInputAdapter {
   }
 
   destroy(): void {
-    this.scene.game.canvas.removeEventListener('contextmenu', this.onContextMenu)
-    this.scene.input.off('pointerdown', this.onPointerDown)
-    this.scene.input.off('pointermove', this.onPointerMove)
+    this.scene.game?.canvas?.removeEventListener('contextmenu', this.onContextMenu)
+    this.scene.input?.off('pointerdown', this.onPointerDown)
+    this.scene.input?.off('pointermove', this.onPointerMove)
   }
 }

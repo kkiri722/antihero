@@ -15,6 +15,8 @@ export type SoundId =
 
 export type BgmTrackId =
   | 'lobby'
+  | 'intro_cutscene'
+  | 'act2_cutscene'
   | 'act1_early'
   | 'act1_mid'
   | 'boss_yeomra'
@@ -24,6 +26,8 @@ export type BgmTrackId =
 
 export const BGM_TRACK_URLS: Record<BgmTrackId, string> = {
   lobby: '/game/audio/main-bgm.mp3',
+  intro_cutscene: '/game/audio/bgm-intro-cutscene.mp3',
+  act2_cutscene: '/game/audio/bgm-act2-cutscene.mp3',
   act1_early: '/game/audio/bgm-act1-early.mp3',
   act1_mid: '/game/audio/bgm-act1-mid.mp3',
   boss_yeomra: '/game/audio/bgm-boss-yeomra.mp3',
@@ -141,6 +145,8 @@ let bgmAudio: HTMLAudioElement | null = null
 let bgmFadeTimer: number | null = null
 let bgmRetryArmed = false
 let bgmSwitchToken = 0
+let bgmSwitching = false
+let bgmSwitchTimer: number | null = null
 
 function readStoredMuted(): boolean {
   if (typeof window === 'undefined') return false
@@ -249,9 +255,14 @@ export function setBgmTrack(track: BgmTrackId): void {
   if (track === currentBgmTrack) return
   currentBgmTrack = track
   if (typeof window === 'undefined' || typeof Audio === 'undefined') return
+  if (bgmSwitchTimer !== null) {
+    window.clearTimeout(bgmSwitchTimer)
+    bgmSwitchTimer = null
+  }
   const nextSrc = BGM_TRACK_URLS[track]
   const token = ++bgmSwitchToken
   if (!bgmAudio || bgmAudio.paused || !shouldPlayNow()) {
+    bgmSwitching = false
     if (bgmAudio) {
       bgmAudio.pause()
       bgmAudio.src = nextSrc
@@ -262,9 +273,12 @@ export function setBgmTrack(track: BgmTrackId): void {
     return
   }
   const prev = bgmAudio
+  bgmSwitching = true
   fadeBgmTo(prev, 0, 320, true)
-  window.setTimeout(() => {
+  bgmSwitchTimer = window.setTimeout(() => {
+    bgmSwitchTimer = null
     if (token !== bgmSwitchToken) return
+    bgmSwitching = false
     prev.pause()
     prev.src = nextSrc
     prev.currentTime = 0
@@ -344,6 +358,7 @@ function armBgmRetryOnGesture(): void {
 
 function syncBgmPlayback(): void {
   if (typeof window === 'undefined') return
+  if (bgmSwitching) return
   if (shouldPlayNow()) {
     const audio = ensureBgmAudio()
     if (!audio) return
@@ -441,13 +456,47 @@ export function unlockAudio(): void {
 export function installAudioUnlock(): void {
   if (typeof window === 'undefined' || unlockInstalled) return
   unlockInstalled = true
-  const onGesture = () => {
-    unlockAudio()
+  const cleanup = () => {
     window.removeEventListener('pointerdown', onGesture, true)
     window.removeEventListener('keydown', onGesture, true)
+    window.removeEventListener('touchstart', onGesture, true)
+    window.removeEventListener('click', onGesture, true)
+  }
+  const onGesture = () => {
+    unlockAudio()
+    cleanup()
   }
   window.addEventListener('pointerdown', onGesture, { capture: true, passive: true })
   window.addEventListener('keydown', onGesture, { capture: true, passive: true })
+  window.addEventListener('touchstart', onGesture, { capture: true, passive: true })
+  window.addEventListener('click', onGesture, { capture: true, passive: true })
+
+  // Optimistic autoplay attempt when unmuted and BGM is enabled
+  if (!isMuted() && isBgmEnabled() && !bgmSuspended) {
+    const audio = ensureBgmAudio()
+    if (audio && audio.paused) {
+      clearBgmFade()
+      audio.volume = 0
+      const playPromise = audio.play()
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            userInteracted = true
+            cleanup()
+            if (shouldPlayNow()) {
+              fadeBgmTo(audio, BGM_TARGET_VOLUME, BGM_FADE_IN_MS, false)
+            } else {
+              audio.volume = 0
+              audio.pause()
+            }
+          })
+          .catch(() => {
+            // Browser blocked autoplay — keep gesture listeners armed
+            audio.volume = 0
+          })
+      }
+    }
+  }
 }
 
 function synthMoktak(ctx: AudioContext, dest: AudioNode, t: number): void {

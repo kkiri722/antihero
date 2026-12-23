@@ -196,7 +196,10 @@ export class Floor3Controller implements FloorController {
   }
 
   update(dt: number, nowSec: number, host: ArenaHost): void {
-    this.updateInkPools(dt, host)
+    const freezePaused = this.freezeState.phase === 'warn' || this.freezeState.phase === 'watch'
+    if (!freezePaused) {
+      this.updateInkPools(dt, host)
+    }
     this.updateFogClouds(dt, nowSec, host)
   }
 
@@ -253,6 +256,7 @@ export class Floor3Controller implements FloorController {
     }
 
     if (e.kind === 'tentacle') {
+      if (this.freezeState.phase === 'warn' || this.freezeState.phase === 'watch') return
       const res = stepTentacleAI(
         { phase: e.tentaclePhase ?? 'idle', timer: e.attackTimer },
         { x: e.x, y: e.y, heroX: host.heroX, heroY: host.heroY, dt }
@@ -439,7 +443,7 @@ export class Floor3Controller implements FloorController {
       e.phaseStage = 1
       host.setBossBanner('백지두루마리 — "여백 속에 숨어라… (결계 무적 발동!)"', 1.8)
       playSound('gong')
-      for (const sp of FLOOR3_ROOMS[2].bossPhase1Summons ?? []) {
+      for (const sp of FLOOR3_ROOMS[3].bossPhase1Summons ?? []) {
         host.spawnPortalEnemy(sp.kind, sp.x, sp.y, sp.elite)
       }
     } else if (stage === 1 && e.hp <= e.maxHp * 0.5) {
@@ -453,7 +457,7 @@ export class Floor3Controller implements FloorController {
       host.spawnRing(e.x, e.y - 52, 0xe5e0d5, 220)
       host.setNotice('🔥 백지두루마리 [광폭]!', 2.0)
       host.startBossMapWipe(e, 'f3_blank_erase', () => {
-        for (const sp of FLOOR3_ROOMS[2].bossPhase2Summons ?? []) {
+        for (const sp of FLOOR3_ROOMS[3].bossPhase2Summons ?? []) {
           host.spawnPortalEnemy(sp.kind, sp.x, sp.y, sp.elite)
         }
       })
