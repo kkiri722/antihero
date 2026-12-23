@@ -383,9 +383,9 @@ export function GameHudOverlay({
                 hud.raidParry.inWindow ? 'text-primary' : 'text-[#38bdf8]'
               }`}
             >
-              {hud.raidParry.inWindow ? '⚡ 지금 F! 카운터!' : hud.raidParry.title}
+              {hud.raidParry.inWindow ? '⚡ 지금 [F]!' : hud.raidParry.title}
             </span>
-            <div className="w-48 h-2 bg-track overflow-hidden rounded-full">
+            <div className="relative w-56 h-3 bg-track overflow-hidden rounded-full border border-white/10">
               <div
                 className="h-full transition-[width] duration-75"
                 style={{
@@ -393,7 +393,21 @@ export function GameHudOverlay({
                   backgroundColor: hud.raidParry.inWindow ? '#fde047' : '#38bdf8',
                 }}
               />
+              <div
+                className="absolute inset-y-0 right-0 z-10 border-l-2 border-[#fde047] bg-[#fde047]/30 pointer-events-none"
+                style={{ width: `${Math.round(hud.raidParry.windowPct * 100)}%` }}
+                aria-hidden="true"
+              />
             </div>
+            <span
+              className={`font-mono text-[10px] font-bold tracking-tight keep-all ${
+                hud.raidParry.inWindow ? 'text-[#fde047]' : 'text-on-surface-muted'
+              }`}
+            >
+              {hud.raidParry.inWindow
+                ? '노란 구간 도달 · F 입력!'
+                : '파란 구간 대기 · 노란 구간에 [F]'}
+            </span>
           </div>
         </div>
       )}

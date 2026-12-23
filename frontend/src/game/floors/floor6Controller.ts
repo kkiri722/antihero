@@ -397,10 +397,10 @@ export class Floor6Controller implements FloorController {
     ) {
       this.formatSealParryTriggered = true
       host.startJustSpaceCounter({
-        title: '붉은 포맷탄! F 패링으로 과열 화로에 반사!',
+        title: '붉은 포맷탄 — 노란 구간에 F!',
         boss,
-        durationSec: 0.9,
-        windowSec: 0.38,
+        durationSec: 1.2,
+        windowSec: 0.46,
         onSuccess: () => {
           host.clearEnemyProjectiles()
           if (!this.formatSeal.active) return
@@ -856,10 +856,10 @@ export class Floor6Controller implements FloorController {
         if (this.counterCooldown <= 0) {
           this.counterCooldown = e.isRage ? 8.2 : 10.2
           host.startJustSpaceCounter({
-            title: '심판 참격 예고! 타이밍 맞춰 F 카운터!',
+            title: '심판 참격 — 노란 구간에 F!',
             boss: e,
-            durationSec: 0.9,
-            windowSec: 0.36,
+            durationSec: 1.2,
+            windowSec: 0.46,
             onSuccess: () => {
               host.clearEnemyProjectiles()
               e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.05))

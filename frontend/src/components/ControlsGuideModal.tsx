@@ -99,7 +99,7 @@ const ACT1_LEGEND: readonly LegendItem[] = [
   { id: 'attack', keyLabel: 'Q (꾹)', desc: '기본 공격 · 자동 조준' },
   { id: 'skill', keyLabel: 'E', desc: '특수스킬 (주력 스킬)' },
   { id: 'ult', keyLabel: 'R', desc: '궁극기 (게이지 100%)' },
-  { id: 'parry', keyLabel: 'F', desc: '카운터 / 기믹 반사' },
+  { id: 'parry', keyLabel: 'F', desc: '카운터 (노란 구간에 F!)' },
   { id: 'dash', keyLabel: 'Space', desc: '무적 대시' },
 ]
 

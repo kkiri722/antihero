@@ -89,6 +89,7 @@ export interface RaidParryHudState {
   title: string
   progress: number
   inWindow: boolean
+  windowPct: number
 }
 
 export interface Act2HudState {

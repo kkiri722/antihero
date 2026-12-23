@@ -119,6 +119,64 @@ html {
   animation: screen-impact-shake 220ms linear 110ms 1;
 }
 
+@keyframes gameover-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(1.06);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes blood-drip-drop {
+  0% {
+    transform: scaleY(0.15) translateY(0);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scaleY(1) translateY(8px);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scaleY(1.15) translateY(22px);
+    opacity: 0;
+  }
+}
+
+@keyframes blood-glow-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 6px 0 #2a0408) drop-shadow(0 0 18px rgba(220, 38, 38, 0.55));
+  }
+  50% {
+    filter: drop-shadow(0 6px 0 #2a0408) drop-shadow(0 0 34px rgba(239, 68, 68, 0.85));
+  }
+}
+
+.font-blood {
+  font-family: "Nosifer", "Space Grotesk", sans-serif;
+}
+
+.gameover-title {
+  background: linear-gradient(180deg, #ff3b3b 0%, #c8102e 45%, #5b050d 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gameover-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards, blood-glow-pulse 2.8s ease-in-out 520ms infinite;
+}
+
+.blood-drip {
+  position: absolute;
+  top: 0;
+  border-radius: 0 0 9999px 9999px;
+  background: linear-gradient(180deg, #8b0a18 0%, #dc2626 70%, #ff4d4d 100%);
+  transform-origin: top center;
+  animation: blood-drip-drop 2.8s ease-in infinite;
+}
+
 @keyframes cutscene-mist-drift {
   0% { transform: translate3d(0, 0, 0); }
   100% { transform: translate3d(-50%, 0, 0); }

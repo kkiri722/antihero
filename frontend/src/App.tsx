@@ -3,6 +3,7 @@ import { Act2TransitionCutscene } from './components/Act2TransitionCutscene'
 import { BuildCrashOverlay } from './components/BuildCrashOverlay'
 import { ControlsGuideModal } from './components/ControlsGuideModal'
 import { GameHudOverlay } from './components/GameHudOverlay'
+import { GameOverScreen } from './components/GameOverScreen'
 import { IntroCutscene } from './components/IntroCutscene'
 import { type SavedRepoEntry } from './components/LobbyTabs'
 import { SoulVerdictModal } from './components/SoulVerdictModal'
@@ -96,6 +97,7 @@ function App() {
   const [chapter, setChapter] = useState<1 | 2>(1)
   const [startRoom, setStartRoom] = useState<number>(1)
   const [verdict, setVerdict] = useState<RunVerdict | null>(null)
+  const [showDeathVerdict, setShowDeathVerdict] = useState(false)
   const [prevRepoRecord, setPrevRepoRecord] = useState<SavedRepoEntry | null>(null)
   const [ritual, setRitual] = useState<{
     isSolo: boolean
@@ -145,6 +147,7 @@ function App() {
   profileRef.current = profile
   const startRoomRef = useRef<number>(1)
   startRoomRef.current = startRoom
+  const retryRoomRef = useRef<number | null>(null)
 
   useEffect(() => {
     installAudioUnlock()
@@ -240,11 +243,13 @@ function App() {
     }
   }, [])
 
-  const launchGameRun = () => {
+  const launchGameRun = (overrideRoom?: number) => {
+    retryRoomRef.current = overrideRoom ?? null
     setBrandChoices(null)
     setControlsGuideAct(null)
     setHud(null)
     setVerdict(null)
+    setShowDeathVerdict(false)
     setPrevRepoRecord(null)
     setRunSeed((n) => n + 1)
     setScreen('playing')
@@ -287,6 +292,7 @@ function App() {
   }, [])
 
   const handleEnterAct2 = useCallback(() => {
+    retryRoomRef.current = null
     setChapter(2)
     setStartRoom(ACT2_FIRST_ROOM)
     startRoomRef.current = ACT2_FIRST_ROOM
@@ -295,6 +301,7 @@ function App() {
     setControlsGuideAct(null)
     setHud(null)
     setVerdict(null)
+    setShowDeathVerdict(false)
     setRunSeed((n) => n + 1)
     setScreen('playing')
   }, [])
@@ -309,11 +316,14 @@ function App() {
     const container = mountRef.current
     container.innerHTML = ''
     const bus = new GameEventBus()
-    const effectiveStartRoom = devEnabled
-      ? startRoomRef.current
-      : chapter === 2 && act2Unlocked
-        ? ACT2_FIRST_ROOM
-        : 1
+    const effectiveStartRoom =
+      retryRoomRef.current !== null
+        ? retryRoomRef.current
+        : devEnabled
+          ? startRoomRef.current
+          : chapter === 2 && act2Unlocked
+            ? ACT2_FIRST_ROOM
+            : 1
     const runCfg: RunConfig = {
       profile: profileRef.current,
       mainAxis,
@@ -343,6 +353,8 @@ function App() {
       setCrashFloor(null)
       setControlsGuideAct(null)
       setVerdict(res)
+      setShowDeathVerdict(false)
+      retryRoomRef.current = null
       if (res.cleared && (res.act ?? 1) === 1 && res.totalRooms >= 17 && res.reachedRoom >= res.totalRooms) {
         try {
           window.localStorage.setItem(ACT2_UNLOCKED_KEY, 'true')
@@ -451,6 +463,7 @@ function App() {
           onPickAct2={handlePickAct2}
           onJumpRoom={devEnabled ? handleJumpRoom : undefined}
           onQuit={() => {
+            retryRoomRef.current = null
             setBrandChoices(null)
             setAct2Choices(null)
             setCrashFloor(null)
@@ -494,16 +507,37 @@ function App() {
   }
 
   if (screen === 'verdict' && profile && verdict) {
+    if (!verdict.cleared && !showDeathVerdict) {
+      return (
+        <GameOverScreen
+          verdict={verdict}
+          act={verdict.act ?? chapter}
+          onRetryRound={() => launchGameRun(verdict.reachedRoom)}
+          onRestartAll={() => launchGameRun()}
+          onShowVerdict={() => setShowDeathVerdict(true)}
+          onBackToTitle={() => {
+            retryRoomRef.current = null
+            setVerdict(null)
+            setShowDeathVerdict(false)
+            setPrevRepoRecord(null)
+            setErrorMsg(null)
+            setScreen('title')
+          }}
+        />
+      )
+    }
     return (
       <SoulVerdictModal
         profile={profile}
         verdict={verdict}
         initialMainAxis={mainAxis}
         previousRecord={prevRepoRecord}
-        onRetry={handleStartRun}
+        onRetry={() => launchGameRun()}
         onEnterAct2={handleEnterAct2}
         onBackToTitle={() => {
+          retryRoomRef.current = null
           setVerdict(null)
+          setShowDeathVerdict(false)
           setPrevRepoRecord(null)
           setErrorMsg(null)
           setScreen('title')

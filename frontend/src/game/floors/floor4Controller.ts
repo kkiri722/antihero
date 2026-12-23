@@ -146,7 +146,7 @@ export class Floor4Controller implements FloorController {
     selectLabel: null,
     selectedId: null,
   }
-  private counterCooldown = 6.5
+  private counterCooldown = 3.8
   private bossOverlayDrawn = false
   private prismState: { phase: 'idle' | 'telegraph' | 'active'; timer: number; hitCd: number; pairIdx: number } = {
     phase: 'idle',
@@ -174,7 +174,7 @@ export class Floor4Controller implements FloorController {
   onRoomLoad(roomIndexInFloor: number, _roomNum: number, host: ArenaHost): void {
     const layout = FLOOR4_ROOMS[roomIndexInFloor] ?? FLOOR4_ROOMS[0]
     this.currentShape = layout.shape
-    this.counterCooldown = 6.5
+    this.counterCooldown = 3.8
     this.cloneTestTriggered = false
     this.prismState = { phase: 'idle', timer: 3.6, hitCd: 0, pairIdx: 0 }
     for (const p of layout.pillars) {
@@ -931,15 +931,15 @@ export class Floor4Controller implements FloorController {
       }
     }
 
-    if (stage >= 1 && !host.raidMechanicActive && !host.bossWipe) {
+    if (!host.raidMechanicActive && !host.bossWipe) {
       this.counterCooldown -= dt
       if (this.counterCooldown <= 0) {
-        this.counterCooldown = e.isRage ? 8.0 : 10.0
+        this.counterCooldown = e.isRage ? 6.5 : 8.0
         host.startJustSpaceCounter({
-          title: '거울 역상 예고! 타이밍 맞춰 F 카운터!',
+          title: '거울 역상 — 노란 구간에 F!',
           boss: e,
-          durationSec: 0.95,
-          windowSec: 0.38,
+          durationSec: 1.25,
+          windowSec: 0.48,
           onSuccess: () => {
             host.clearEnemyProjectiles()
             e.hp = Math.max(1, e.hp - Math.round(e.maxHp * 0.06))

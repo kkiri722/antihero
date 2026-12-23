@@ -4077,6 +4077,7 @@ export class HellArenaScene extends Phaser.Scene {
             title: this.activeParry.title,
             progress: Math.max(0, Math.min(1, 1 - this.activeParry.timeLeft / this.activeParry.maxTime)),
             inWindow: this.activeParry.timeLeft <= this.activeParry.windowSec && this.activeParry.timeLeft > 0,
+            windowPct: Math.max(0, Math.min(1, this.activeParry.windowSec / this.activeParry.maxTime)),
           }
         : null,
       act2: this.isAct2

@@ -20,7 +20,7 @@ const CONTROLS: readonly { key: string; label: string }[] = [
   { key: 'Q (유지)', label: '평타 (자동 조준)' },
   { key: 'E', label: '특수스킬 / 변이 코어' },
   { key: 'R', label: '필살기 / Reflog' },
-  { key: 'F', label: '카운터 · 패링 · 선택' },
+  { key: 'F', label: '카운터(노란 구간) · 패링 · 선택' },
   { key: 'Space', label: '무적 대시 · 사슬 절단' },
   { key: '1 / 2 / 3 / 4', label: '강화 · 패치 선택' },
 ]

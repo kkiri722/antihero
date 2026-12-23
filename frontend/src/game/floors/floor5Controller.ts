@@ -191,7 +191,7 @@ export class Floor5Controller implements FloorController {
   private searchlightExposure = 0
   private searchlightAlarmCd = 0
   private crushHitCd = 0
-  private counterCooldown = 7.5
+  private counterCooldown = 4.0
   private overlayGfx?: Phaser.GameObjects.Graphics
   private overlayDrawn = false
   private compression: CompressionState = { phase: 'idle', timer: 0, factor: 0, barSprites: [], barGlows: [] }
@@ -246,7 +246,7 @@ export class Floor5Controller implements FloorController {
     }
 
     if (roomIndexInFloor === 2) {
-      this.counterCooldown = 7.0
+      this.counterCooldown = 4.0
       const barCoords = [
         [635, 495], [1024, 345], [1413, 495], [1545, 615],
         [1413, 735], [1024, 885], [635, 735], [503, 615],
@@ -652,12 +652,12 @@ export class Floor5Controller implements FloorController {
     if (!host.raidMechanicActive && !host.bossWipe && !this.soulIsolated && this.compression.phase !== 'warning') {
       this.counterCooldown -= dt
       if (this.counterCooldown <= 0) {
-        this.counterCooldown = isRage ? 8.5 : 10.5
+        this.counterCooldown = isRage ? 6.8 : 8.2
         host.startJustSpaceCounter({
-          title: '철퇴 소등 강타! 타이밍 맞춰 F 패링!',
+          title: '철퇴 강타 — 노란 구간에 F!',
           boss: e,
-          durationSec: 0.95,
-          windowSec: 0.38,
+          durationSec: 1.25,
+          windowSec: 0.48,
           onSuccess: () => {
             this.blackoutTimer = 0
             this.lanternDimTimer = 0
@@ -897,7 +897,7 @@ export class Floor5Controller implements FloorController {
     this.searchlightExposure = 0
     this.searchlightAlarmCd = 0
     this.crushHitCd = 0
-    this.counterCooldown = 7.0
+    this.counterCooldown = 4.0
     if (this.overlayDrawn) {
       this.overlayGfx?.clear()
       this.overlayDrawn = false
