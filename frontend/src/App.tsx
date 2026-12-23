@@ -115,12 +115,29 @@ function App() {
     }
   })
   const [karmaHardMode, setKarmaHardMode] = useState(false)
+  const [cheatUnlocked, setCheatUnlocked] = useState<boolean>(() => {
+    try {
+      return window.sessionStorage.getItem('ah_cheat_unlocked') === '1'
+    } catch {
+      return false
+    }
+  })
 
-  const devEnabled = isDevToolsEnabled(
-    typeof window !== 'undefined' ? window.location.search : '',
-    import.meta.env.DEV,
-    import.meta.env.VITE_DEV_KEY
-  )
+  const devEnabled =
+    isDevToolsEnabled(
+      typeof window !== 'undefined' ? window.location.search : '',
+      false,
+      import.meta.env.VITE_DEV_KEY
+    ) || cheatUnlocked
+
+  const handleUnlockCheat = useCallback(() => {
+    setCheatUnlocked(true)
+    try {
+      window.sessionStorage.setItem('ah_cheat_unlocked', '1')
+    } catch {
+      // Ignore storage errors
+    }
+  }, [])
 
   const mountRef = useRef<HTMLDivElement | null>(null)
   const sceneRef = useRef<ArenaSceneHandle | null>(null)
@@ -516,6 +533,7 @@ function App() {
         startRoom={startRoom}
         onChangeStartRoom={setStartRoom}
         showDevTools={devEnabled}
+        onUnlockCheat={handleUnlockCheat}
         act2Unlocked={act2Unlocked}
         chapter={chapter}
         onChangeChapter={(ch) => {

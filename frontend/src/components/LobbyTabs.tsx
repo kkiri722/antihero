@@ -17,12 +17,23 @@ const AXIS_SIGNALS: Record<SoulAxis, string> = {
 
 const CONTROLS: readonly { key: string; label: string }[] = [
   { key: '방향키 (↑↓←→)', label: '이동' },
-  { key: 'Q (유지)', label: '404 부적 평타' },
-  { key: 'E', label: '특수스킬 (주력 스킬)' },
-  { key: 'R', label: '필살기 (게이지 100%)' },
-  { key: 'F', label: '카운터 / 패링' },
-  { key: 'Space', label: '무적 대시' },
-  { key: '1 / 2 / 3', label: '스킬 강화 선택' },
+  { key: 'Q (유지)', label: '평타 (자동 조준)' },
+  { key: 'E', label: '특수스킬 / 변이 코어' },
+  { key: 'R', label: '필살기 / Reflog' },
+  { key: 'F', label: '카운터 · 패링 · 선택' },
+  { key: 'Space', label: '무적 대시 · 사슬 절단' },
+  { key: '1 / 2 / 3 / 4', label: '강화 · 패치 선택' },
+]
+
+const FLOOR_GUIDES: readonly { tag: string; title: string; act: 1 | 2; tip: string }[] = [
+  { tag: '1층', title: '나태지옥', act: 1, tip: '둔화 늪 · 만년초안 [내일 하자] 붓 링 회피.' },
+  { tag: '2층', title: '404 무간지옥', act: 1, tip: '무너지는 발판 대시 · 말뚝 처치로 허공나루 무적 해제 · 대파동은 기둥 뒤 엄폐.' },
+  { tag: '3층', title: '무명지옥', act: 1, tip: '부적으로 안개 제거 · 온전한 석주 뒤로만 광선 엄폐 · HP 45% 5키 QTE.' },
+  { tag: '4층', title: '거울지옥', act: 1, tip: '나비 구슬은 함정 · 천면거울 HP 50% 3연속 야바위: 진짜 기억 후 가까이 가서 [F] 선택 (1회 -50%, 2회 패배).' },
+  { tag: '5층', title: '독방지옥', act: 1, tip: '5-1 돌벽 엄폐 + 4칸 등불 점등 · 5-2 서치라이트 회피 · 보스 케이지 파괴 & [F] 철퇴 패링.' },
+  { tag: '6층', title: '염라전', act: 1, tip: '정화 광선은 기둥 뒤 엄폐 · 과열 화로 파괴 또는 붉은 포맷탄 [F] 패링으로 rm -rf 차단 · HP 50% 6키 QTE.' },
+  { tag: '7층', title: '휴지통 지옥', act: 2, tip: '배수구 소용돌이 대시 탈출 · 가비지 집행관 봉인(65%/30%)은 붉은 압축 폐기탄 [F] 패링으로만 파쇄.' },
+  { tag: '8층', title: '고아 메모리', act: 2, tip: '좀비 코어 [F] 투척 폭파 · 댕글링 포인터의 붉은 사슬 3개를 [SPACE] 대시로 절단 & 창탄 [F] 패링.' },
 ]
 
 export function BuildGuideView() {
@@ -271,51 +282,87 @@ export function BuildGuideView() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         <section className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-2.5">
           <h3 className="font-mono text-xs font-bold text-primary tracking-wider uppercase">
-            강화 · 진화 규칙
+            성장 · 회복 규칙 (1막)
           </h3>
           <ul className="flex flex-col gap-2 font-body text-[13px] text-on-surface-muted keep-all leading-relaxed">
             <li>
-              <strong className="text-on-surface">일반 방은 끊김 없이 자동 진행:</strong> 잡몹 방을 정리하면 잠깐 숨을 고르며{' '}
-              <span className="font-mono text-on-surface tabular-nums">+10 HP</span> 회복 후 바로 다음 방으로 넘어가.
+              <strong className="text-on-surface">일반 방 자동 진행:</strong> 정리 시{' '}
+              <span className="font-mono text-on-surface tabular-nums">+10 HP</span> 회복 후 바로 다음 방으로 이동해 (6층 16방은 +25 HP).
             </li>
             <li>
-              <strong className="text-on-surface">보스 처치 시 스테이지당 1회 대형 각성:</strong> 각 층 보스(3·6·9방)를 잡으면 고른 카드가{' '}
-              <strong className="text-primary">즉시 +1레벨 진화</strong>하고{' '}
-              <span className="font-mono text-on-surface tabular-nums">+25 HP</span>를 회복해.
+              <strong className="text-on-surface">보스 대형 각성 (3·6·9·12·15방):</strong> 고른 축이{' '}
+              <strong className="text-primary">즉시 +1레벨 진화</strong> +{' '}
+              <span className="font-mono text-on-surface tabular-nums">+25 HP</span> 회복. 단독 모드는 공격력 +25% · 연사 +12% 자동 각성.
             </li>
             <li>
-              <strong className="text-on-surface">주력 스킬은 절대 교체되지 않아.</strong> 주력 축을 고르면 평타와 주력 스킬이 함께 진화하고, 다른 축을 고르면 보조 기믹이 해금돼.
+              <strong className="text-on-surface">보조기믹 &amp; 듀오:</strong> 타 직군 선택 시 공전 드론·방패·연쇄 번개·부식 수확이 붙고, 주력{' '}
+              <span className="font-mono text-on-surface">Lv.2</span> + 다른 축{' '}
+              <span className="font-mono text-on-surface">Lv.1</span>이면 <strong className="text-primary">듀오 시너지</strong> 자동 해금.
             </li>
             <li>
-              주력이 <span className="font-mono text-on-surface">Lv.2</span> 이상이고 다른 축이{' '}
-              <span className="font-mono text-on-surface">Lv.1</span> 이상이면 <strong className="text-primary">듀오 시너지</strong>가 자동으로 열려.
+              <strong className="text-on-surface">회복 구슬 (2~8층):</strong> 비보스 정예 처치(<span className="font-mono text-on-surface">+10 HP</span>) 및 보스 기믹·패링 성공 시 초록 구슬 드롭.
             </li>
           </ul>
         </section>
 
-        <section className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-2.5">
-          <h3 className="font-mono text-xs font-bold text-danger tracking-wider uppercase">
-            1~5층 공략
+        <section className="bg-card border border-[#38bdf8]/40 rounded-xs p-5 flex flex-col gap-2.5">
+          <h3 className="font-mono text-xs font-bold text-[#7dd3fc] tracking-wider uppercase">
+            제2막 시스템 (7~8층)
           </h3>
           <ul className="flex flex-col gap-2 font-body text-[13px] text-on-surface-muted keep-all leading-relaxed">
             <li>
-              <strong className="text-on-surface">1층 나태지옥</strong> · 초안 망령·에러 박쥐 → 태만판관 &lsquo;만년초안&rsquo;(<span className="font-mono text-on-surface">[내일 하자]</span> 붓 링 회피).
+              <strong className="text-on-surface">상시 [F] 제로데이 패링:</strong> 쿨 <span className="font-mono text-on-surface">1.4s</span> · 적 탄막 반사, 성공 시 쿨 초기화 + 무적. 7·8층 보스 핵심 파훼기!
             </li>
             <li>
-              <strong className="text-on-surface">2층 404 무간지옥</strong> · <strong className="text-on-surface">무너지는 발판</strong>은 대시로 넘고, <strong className="text-on-surface">302 워프 발판</strong>으로 탈출. 보스 <strong className="text-on-surface">허공나루</strong>는 <span className="font-mono text-danger">붉은 404 말뚝·소환수</span>가 살아 있으면 <strong className="text-danger">완전 무적</strong>(전부 처치 시 그로기 극딜!), <strong className="text-on-surface">404 대파동</strong>은 기둥 뒤 초록 안전지대로 엄폐.
+              <strong className="text-on-surface">레거시 잔향 (4종):</strong> 출발 직군에 따라 1막의 흔적(잔상 회피 · 재시도 큐 · 트랜잭션 흔적 · 최후의 방화벽) 계승.
             </li>
             <li>
-              <strong className="text-on-surface">3층 무명지옥</strong> · 부적을 쏴 <strong className="text-on-surface">백지 안개</strong>를 걷고, 보스 <strong className="text-on-surface">백지두루마리</strong>의 소환수(허수아비·촉수)를 처치해야 <strong className="text-danger">백지 결계 무적</strong>이 풀려. <strong className="text-on-surface">백지 소멸 광선</strong>은 <strong className="text-success">온전한 붓꽂이 석주</strong> 뒤로만 엄폐 가능(부서진 석주 불가).
+              <strong className="text-on-surface">변이 코어 (4택 1) · 금지된 패치 (8종):</strong> 18방 클리어 시 코어 각성, 이후 보스·방 돌파마다 리스크-리턴 패치 조합.
             </li>
             <li>
-              <strong className="text-on-surface">4층 거울지옥</strong> · <strong className="text-on-surface">직사각 → 팔각 → 원형</strong> 거울 방! 거울 벽·기둥에 부적을 튕기면 <strong className="text-primary">1.25배 반사 보너스</strong>(자해 없음). <strong className="text-on-surface">나비가 앉은 구슬</strong>은 가짜 함정이야. 보스 <strong className="text-on-surface">천면거울</strong>의 <strong className="text-danger">정면 거울 실드</strong>는 측면·반사각으로 깨뜨려.
-            </li>
-            <li>
-              <strong className="text-on-surface">5층 독방지옥</strong> · <strong className="text-on-surface">독방 복도 → 파놉티콘 → 압축 독방</strong>! 어둠 속 그림자는 <strong className="text-primary">등불 빛 밖에서 무적</strong>이니 빛 안으로 끌어들여 잡고, 꺼진 <strong className="text-on-surface">벽 등불</strong>은 다가가거나 부적을 쏴 다시 밝혀. 망령이 <strong className="text-danger">케이지에 격리</strong>되면 자물쇠를 부숴 구출하고, 보스 <strong className="text-on-surface">독방지기 무명</strong>의 <strong className="text-danger">33% 광폭·소등</strong>을 돌파해.
+              <strong className="text-on-surface">업보 각성 (하드):</strong> 1막 클리어 시 해금 · 적 HP +30% / 피해 +25% (플레이어 시작 버프 없음).
             </li>
           </ul>
         </section>
       </div>
+
+      <section className="bg-card border border-hairline rounded-xs p-5 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="font-mono text-xs font-bold text-danger tracking-wider uppercase">
+            1~8층 핵심 공략
+          </h3>
+          <span className="font-mono text-[11px] text-on-surface-dim">
+            1막 1~6층 (17방) · 2막 7~8층 (4방)
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {FLOOR_GUIDES.map((g) => (
+            <div
+              key={g.tag}
+              className="bg-input-surface border rounded-xs px-3.5 py-2.5 flex flex-col gap-1"
+              style={{ borderColor: g.act === 2 ? 'rgba(56,189,248,0.35)' : undefined }}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border ${
+                    g.act === 2
+                      ? 'text-[#7dd3fc] border-[#38bdf8]/50 bg-[#38bdf8]/12'
+                      : 'text-primary border-primary/45 bg-primary/10'
+                  }`}
+                >
+                  {g.tag}
+                </span>
+                <span className="font-headline text-xs font-bold text-on-surface">
+                  {g.title}
+                </span>
+              </div>
+              <p className="font-body text-[11px] text-on-surface-muted keep-all leading-relaxed">
+                {g.tip}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   )
 }

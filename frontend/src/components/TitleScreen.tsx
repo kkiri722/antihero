@@ -22,6 +22,7 @@ interface TitleScreenProps {
   startRoom: number
   onChangeStartRoom: (roomNum: number) => void
   showDevTools: boolean
+  onUnlockCheat: () => void
   act2Unlocked: boolean
   chapter: 1 | 2
   onChangeChapter: (ch: 1 | 2) => void
@@ -48,11 +49,7 @@ const CLASS_CARD_COPY: Record<SoulAxis, { role: string; summary: string }> = {
   },
 }
 
-const SAMPLE_REPOS = [
-  'kkiri722/antihero',
-  'fastapi/fastapi',
-  'facebook/react',
-] as const
+const CHEAT_CODE = 'trapantihero'
 
 export function TitleScreen({
   initialUrl,
@@ -70,6 +67,7 @@ export function TitleScreen({
   startRoom,
   onChangeStartRoom,
   showDevTools,
+  onUnlockCheat,
   act2Unlocked,
   chapter,
   onChangeChapter,
@@ -78,6 +76,18 @@ export function TitleScreen({
 }: TitleScreenProps) {
   const [tab, setTab] = useState<LobbyTab>('gate')
   const [url, setUrl] = useState(initialUrl)
+  const [emptyHint, setEmptyHint] = useState(false)
+  const [cheatOpen, setCheatOpen] = useState(false)
+  const [cheatInput, setCheatInput] = useState('')
+
+  const handleCheatSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (cheatInput.trim().toLowerCase() === CHEAT_CODE) {
+      onUnlockCheat()
+    }
+    setCheatInput('')
+    setCheatOpen(false)
+  }
 
   const floorEntries = ALL_FLOOR_ROOMS.map((room, idx) => ({
     roomNum: idx + 1,
@@ -92,9 +102,10 @@ export function TitleScreen({
     e.preventDefault()
     if (loading) return
     if (!trimmedUrl) {
-      onSoloStart()
+      setEmptyHint(true)
       return
     }
+    setEmptyHint(false)
     onSummon(trimmedUrl)
   }
 
@@ -139,19 +150,42 @@ export function TitleScreen({
         )}
       </div>
 
-      <header className="relative z-10 w-full px-5 sm:px-8 pt-5 pb-3 flex items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => setTab('gate')}
-          className="shrink-0 cursor-pointer focus:outline-none"
-          aria-label="404 나루터 홈"
-        >
-          <img
-            src="/logo.png"
-            alt="ANTI-HERO"
-            className="h-10 sm:h-11 w-auto object-contain select-none"
-          />
-        </button>
+      <header className="relative z-10 w-full px-5 sm:px-8 pt-3.5 pb-2 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setTab('gate')
+              if (!showDevTools) setCheatOpen((v) => !v)
+            }}
+            className="shrink-0 cursor-pointer focus:outline-none"
+            aria-label="404 나루터 홈"
+          >
+            <img
+              src="/logo.png"
+              alt="ANTI-HERO"
+              className="h-9 sm:h-10 w-auto object-contain select-none"
+            />
+          </button>
+          {!showDevTools && cheatOpen && (
+            <form onSubmit={handleCheatSubmit} className="flex items-center">
+              <input
+                type="text"
+                autoFocus
+                value={cheatInput}
+                onChange={(e) => setCheatInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setCheatOpen(false)
+                    setCheatInput('')
+                  }
+                }}
+                aria-label="치트 코드"
+                className="w-32 bg-white text-neutral-900 border border-neutral-300 rounded-xs px-2 py-1 font-mono text-xs shadow-md focus:outline-none"
+              />
+            </form>
+          )}
+        </div>
 
         <nav
           aria-label="메인 메뉴"
@@ -214,42 +248,42 @@ export function TitleScreen({
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 w-full px-5 pb-12 flex flex-col items-center justify-center">
+      <main className="relative z-10 flex-1 w-full px-5 pb-6 flex flex-col items-center justify-center">
         {tab === 'gate' && (
-          <div className="w-full max-w-[1060px] flex flex-col items-center gap-6 py-4">
+          <div className="w-full max-w-[1060px] flex flex-col items-center gap-3.5 py-1">
             <div className="relative flex items-center justify-center">
               <div
-                className="pointer-events-none absolute w-[280px] h-[280px] rounded-full blur-3xl opacity-45"
+                className="pointer-events-none absolute w-[220px] h-[220px] rounded-full blur-3xl opacity-45"
                 style={{ background: 'radial-gradient(circle, rgba(56,189,248,0.18) 0%, rgba(245,197,66,0.20) 45%, transparent 72%)' }}
                 aria-hidden="true"
               />
               <div
-                className="pointer-events-none absolute -bottom-1 w-[150px] h-[24px] rounded-full blur-md opacity-70"
+                className="pointer-events-none absolute -bottom-1 w-[128px] h-[18px] rounded-full blur-md opacity-70"
                 style={{ background: 'radial-gradient(ellipse, rgba(0,0,0,0.9) 0%, transparent 72%)' }}
                 aria-hidden="true"
               />
               <img
-                src={errorMsg ? '/mascot/angry.webp' : '/mascot/basic.webp'}
+                src={errorMsg || emptyHint ? '/mascot/angry.webp' : '/mascot/basic.webp'}
                 alt="사공사자"
-                className="relative z-10 w-[196px] h-[196px] sm:w-[228px] sm:h-[228px] object-contain select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.82)]"
+                className="relative z-10 w-[136px] h-[136px] sm:w-[164px] sm:h-[164px] object-contain select-none drop-shadow-[0_14px_28px_rgba(0,0,0,0.82)]"
               />
             </div>
 
-            <div className="flex flex-col items-center gap-2.5 text-center">
-              <span className="px-3 py-1 rounded-full border border-primary/45 bg-[#080a10]/75 backdrop-blur-md font-mono text-[11px] font-bold tracking-wider text-primary shadow-[0_4px_18px_rgba(0,0,0,0.55)]">
+            <div className="flex flex-col items-center gap-1.5 text-center">
+              <span className="px-3 py-0.5 rounded-full border border-primary/45 bg-[#080a10]/75 backdrop-blur-md font-mono text-[10px] font-bold tracking-wider text-primary shadow-[0_4px_18px_rgba(0,0,0,0.55)]">
                 저승 탄막 액션 로그라이크
               </span>
-              <h1 className="font-headline text-[30px] sm:text-[44px] sm:leading-[54px] font-bold tracking-tight keep-all drop-shadow-[0_6px_24px_rgba(0,0,0,0.92)]">
+              <h1 className="font-headline text-[26px] sm:text-[36px] sm:leading-[44px] font-bold tracking-tight keep-all drop-shadow-[0_6px_24px_rgba(0,0,0,0.92)]">
                 이승에 멈춘 인연, 저승을 깨고 꺼내라
               </h1>
-              <p className="font-body text-sm sm:text-[15px] text-on-surface/92 keep-all max-w-[580px] drop-shadow-[0_3px_14px_rgba(0,0,0,0.9)]">
+              <p className="font-body text-xs sm:text-sm text-on-surface/92 keep-all max-w-[580px] drop-shadow-[0_3px_14px_rgba(0,0,0,0.9)]">
                 사공사자가 되어 저승을 격파하는 액션슈터
               </p>
               {(act2Unlocked || showDevTools) && (
                 <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
                   {act2Unlocked && (
                     <span className="px-2.5 py-1 rounded-full border border-[#38bdf8]/60 bg-[#38bdf8]/15 backdrop-blur-md font-mono text-[10px] font-bold text-[#7dd3fc]">
-                      ⚡ 제2막 [7층 휴지통 지옥] 플레이 가능
+                      ⚡ 제2막 [7~8층 심연의 추락] 플레이 가능
                     </span>
                   )}
                   <button
@@ -301,7 +335,7 @@ export function TitleScreen({
                       : 'text-on-surface-muted hover:text-on-surface'
                   }`}
                 >
-                  ⚡ 제2막 · 7층 휴지통 지옥
+                  ⚡ 제2막 · 7~8층 심연의 추락
                 </button>
               </div>
             )}
@@ -331,37 +365,26 @@ export function TitleScreen({
                   id="gh-repo-input"
                   type="text"
                   value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://github.com/kkiri722/antihero"
-                  className="flex-1 bg-input-surface/92 border border-input-border rounded-xs px-4 py-3 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
+                  onChange={(e) => {
+                    setUrl(e.target.value)
+                    if (emptyHint && e.target.value.trim()) setEmptyHint(false)
+                  }}
+                  placeholder="https://github.com/your-name/test-repo"
+                  className="flex-1 bg-input-surface/92 border border-input-border rounded-xs px-4 py-2.5 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:border-primary focus:outline-none transition-colors"
                 />
                 <button
                   type="submit"
                   disabled={loading}
-                  className="shrink-0 min-h-[48px] px-6 bg-primary text-on-primary rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed keep-all shadow-[0_0_24px_rgba(245,197,66,0.22)]"
+                  className="shrink-0 min-h-[44px] px-6 bg-primary text-on-primary rounded-xs font-headline text-[15px] font-bold hover:bg-on-surface transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed keep-all shadow-[0_0_24px_rgba(245,197,66,0.22)]"
                 >
-                  {loading
-                    ? '명부 조회 중...'
-                    : trimmedUrl
-                      ? '망령 소환하기 →'
-                      : '혼자 출발하기 →'}
+                  {loading ? '명부 조회 중...' : '망령 소환하기 →'}
                 </button>
               </div>
-
-              <div className="flex items-center gap-2 flex-wrap pt-0.5">
-                <span className="font-mono text-[10px] text-on-surface-dim">예시 1클릭:</span>
-                {SAMPLE_REPOS.map((repoKey) => (
-                  <button
-                    key={repoKey}
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleQuickSummon(repoKey)}
-                    className="px-2.5 py-1 rounded-full border border-white/15 bg-surface/75 hover:border-primary hover:text-primary font-mono text-[11px] text-on-surface-muted transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {repoKey}
-                  </button>
-                ))}
-              </div>
+              {emptyHint && (
+                <p className="font-body text-xs text-primary keep-all leading-relaxed">
+                  자신의 GitHub 레포지토리 주소를 넣어주세요! 없다면 밑에 스킬 중에 하나를 골라주세요!
+                </p>
+              )}
             </form>
 
             {/* Secondary Quick Start: 4 Combat Styles / Act 2 Legacy Echoes */}
@@ -383,7 +406,7 @@ export function TitleScreen({
                     type="button"
                     disabled={loading}
                     onClick={() => onStyleStart(axis)}
-                    className="group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs p-4 flex flex-col justify-between gap-3 transition-all duration-200 cursor-pointer hover:-translate-y-1 hover:bg-[#101420]/88 disabled:opacity-50 shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
+                    className="group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs p-3.5 flex flex-col justify-between gap-2 transition-all duration-200 cursor-pointer hover:-translate-y-1 hover:bg-[#101420]/88 disabled:opacity-50 shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
                     style={{ borderColor: `${meta.hex}55` }}
                   >
                     <span
