@@ -76,7 +76,7 @@ export function BuildGuideView() {
           </h2>
           <p className="font-body text-xs sm:text-sm text-on-surface-muted keep-all">
             {isAct2
-              ? '2막(7~12층)은 단일 soul.json 1945 공중 슈팅으로 전환됩니다.'
+              ? '2막(7~12층)은 단일 soul.json 종스크롤 공중 슈팅으로 전환됩니다.'
               : '1막(1~6층)은 4직군 탑다운 탄막 로그라이크입니다.'}
           </p>
         </div>
@@ -110,7 +110,7 @@ export function BuildGuideView() {
                 : 'text-on-surface-muted hover:text-on-surface'
             }`}
           >
-            제2막 · 7~12층 (1945 슈팅)
+            제2막 · 7~12층 (공중 슈팅)
           </button>
         </div>
       </div>

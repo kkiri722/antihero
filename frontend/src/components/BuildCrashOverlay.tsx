@@ -150,7 +150,7 @@ function getFloorSpec(floor: FloorNumber, owner: string, repo: string, commit: s
         { tag: '저승 영장', title: '[저승 심판서 · 제7조]', body: '죄목: "다 지웠는데 JSON 하나만 남아 날아올랐다."', variant: 'court' },
         { tag: 'WARN', title: 'SKILL: FORCE PUSH [E]', body: 'piercing talisman beam + homing volley', variant: 'warn' },
         { tag: '$ stderr', title: 'LEAK_PENALTY: -5 HP', body: 'do not let wave drones slip below!', variant: 'terminal' },
-        { tag: 'FATAL', title: 'GarbageExecutorMk2.boot()', body: '제2막 1945 공중전 · 제7층 휴지통 폭포 돌입', variant: 'fatal' },
+        { tag: 'FATAL', title: 'GarbageExecutorMk2.boot()', body: '제2막 종스크롤 공중전 · 제7층 휴지통 폭포 돌입', variant: 'fatal' },
       ]),
     }
   }

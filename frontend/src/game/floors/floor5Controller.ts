@@ -66,9 +66,11 @@ export function castBossF5KeyBarrage(e: EnemyEntity, dx: number, dy: number, hos
   }
   host.scene.time.delayedCall(420, () => {
     if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
+    playSound('throw')
+    host.spawnLightFlash(e.x, e.y - 52, isRage ? 0xff4d5a : 0xffac1c, 2.0, 220)
     for (let k = -halfCount; k <= halfCount; k++) {
       const ang = baseAng + k * stepAng
-      const useWave = k === 0 || (isRage && Math.abs(k) === 2)
+      const useWave = k === 0 || Math.abs(k) === 2
       if (useWave && host.spawnSpecialEnemyProj) {
         host.spawnSpecialEnemyProj(e.x, e.y - 52, Math.cos(ang) * speed, Math.sin(ang) * speed, {
           texture: 'proj-sys-wave',
@@ -81,7 +83,7 @@ export function castBossF5KeyBarrage(e: EnemyEntity, dx: number, dy: number, hos
         host.spawnEnemyOrb(e.x, e.y - 52, Math.cos(ang) * speed, Math.sin(ang) * speed, isRage ? 21 : 18, 0.85)
       }
     }
-    host.spawnRing(e.x, e.y - 52, isRage ? 0xff4d5a : 0xffac1c, 120)
+    host.spawnRing(e.x, e.y - 52, isRage ? 0xff4d5a : 0xffac1c, 130)
   })
 }
 
@@ -96,11 +98,42 @@ export function castBossF5MaceSlam(
   const isRage = Boolean(e.isRage)
   const range = isRage ? 285 : 245
   const spread = 0.65
+  playSound('moktak')
+  host.spawnLightFlash(e.x, e.y - 54, isRage ? 0xff2a3c : 0xffac1c, 1.8, 280)
   host.spawnRing(e.x, e.y - 36, isRage ? 0xff2a3c : 0xffac1c, range * 0.45)
+  // Telegraph fan arc and 3 guide rays
+  const warnColor = isRage ? 0xff2a3c : 0xf59e0b
+  host.telegraphGfx.lineStyle(3, warnColor, 0.62)
+  host.telegraphGfx.beginPath()
+  host.telegraphGfx.arc(e.x, e.y - 16, range, baseAng - spread, baseAng + spread, false)
+  host.telegraphGfx.strokePath()
+  for (const offset of [-spread, 0, spread]) {
+    const a = baseAng + offset
+    host.telegraphGfx.lineBetween(e.x, e.y - 16, e.x + Math.cos(a) * range, e.y - 16 + Math.sin(a) * range)
+  }
+  // Anticipation squash & lift tween
+  if (e.sprite.active) {
+    const baseS = e.baseScale ?? 0.72
+    host.scene.tweens.add({
+      targets: e.sprite,
+      scaleX: baseS * 0.94,
+      scaleY: baseS * 1.1,
+      duration: 280,
+      yoyo: true,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        if (e.sprite.active) e.sprite.setScale(baseS)
+      },
+    })
+  }
   host.scene.time.delayedCall(700, () => {
     if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
-    host.shakeCamera(200, 0.011)
+    playSound('gong')
+    host.triggerHitstop(0.04)
+    host.shakeCamera(240, 0.013)
+    host.spawnLightFlash(e.x, e.y - 20, isRage ? 0xff2a3c : 0xffb347, 3.2, 300)
     host.spawnRing(e.x, e.y - 16, isRage ? 0xff2a3c : 0xf59e0b, range)
+    host.spawnRing(e.x, e.y - 16, 0xfde047, range * 0.62)
     const hdx = host.heroX - e.x
     const hdy = host.heroY - e.y
     const hDist = Math.hypot(hdx, hdy)
@@ -112,14 +145,37 @@ export function castBossF5MaceSlam(
       }
     }
     const sparks = isRage ? 11 : 9
+    const mid = Math.floor(sparks / 2)
     for (let k = 0; k < sparks; k++) {
       const ang = baseAng + ((k / (sparks - 1)) - 0.5) * spread * 2.4
-      host.spawnEnemyOrb(e.x, e.y - 24, Math.cos(ang) * (isRage ? 360 : 305), Math.sin(ang) * (isRage ? 360 : 305), 14, 0.8)
+      const isWave = k === mid || k === mid - 2 || k === mid + 2
+      if (isWave && host.spawnSpecialEnemyProj) {
+        const waveSpd = isRage ? 360 : 320
+        host.spawnSpecialEnemyProj(e.x, e.y - 24, Math.cos(ang) * waveSpd, Math.sin(ang) * waveSpd, {
+          texture: 'proj-sys-wave',
+          dmg: 15,
+          scale: 0.44,
+          radius: 20,
+          life: 2.4,
+        })
+      } else {
+        host.spawnEnemyOrb(e.x, e.y - 24, Math.cos(ang) * (isRage ? 360 : 305), Math.sin(ang) * (isRage ? 360 : 305), 14, 0.8)
+      }
     }
   })
 }
 
 export function castBossF5SummonShadows(e: EnemyEntity, host: ArenaHost): void {
+  const isRage = Boolean(e.isRage)
+  playSound('gong')
+  host.shakeCamera(160, 0.008)
+  host.spawnLightFlash(e.x, e.y - 36, isRage ? 0xff4d5a : 0xffac1c, 2.4, 280)
+  host.spawnRing(e.x, e.y - 30, 0xffac1c, 210)
+  const waveCount = isRage ? 10 : 8
+  for (let i = 0; i < waveCount; i++) {
+    const ang = (Math.PI * 2 * i) / waveCount
+    host.spawnEnemyOrb(e.x, e.y - 30, Math.cos(ang) * 250, Math.sin(ang) * 250, 14, 0.82)
+  }
   const activeShadows = host.enemies.filter((o) => o.kind === 'shadow' && o.hp > 0).length
   if (activeShadows < 4) {
     const count = Math.min(2, 4 - activeShadows)
@@ -128,7 +184,7 @@ export function castBossF5SummonShadows(e: EnemyEntity, host: ArenaHost): void {
       host.spawnPortalEnemy('shadow', Phaser.Math.Clamp(e.x + ox, 520, 1528), Phaser.Math.Clamp(e.y + 45, 430, 780), false)
     }
   }
-  if (e.isRage) {
+  if (isRage) {
     const activeEchos = host.enemies.filter((o) => o.kind === 'echo' && o.hp > 0).length
     if (activeEchos < 2) {
       host.spawnPortalEnemy('echo', FLOOR5_CENTER.x, 420, false)
@@ -215,6 +271,7 @@ export class Floor5Controller implements FloorController {
   private searchlightAlarmCd = 0
   private crushHitCd = 0
   private counterCooldown = 4.0
+  private bossCastFreezeTimer = 0
   private overlayGfx?: Phaser.GameObjects.Graphics
   private overlayDrawn = false
   private compression: CompressionState = { phase: 'idle', timer: 0, factor: 0, barSprites: [], barGlows: [] }
@@ -275,6 +332,7 @@ export class Floor5Controller implements FloorController {
     this.lanternBoostTimer = 0
     this.lanternDimTimer = 0
     this.blackoutTimer = 0
+    this.bossCastFreezeTimer = 0
     this.compression = { phase: 'idle', timer: 0, factor: 0, barSprites: [], barGlows: [] }
 
     for (const p of layout.pillars) {
@@ -377,6 +435,7 @@ export class Floor5Controller implements FloorController {
     this.lanternBoostTimer = Math.max(0, this.lanternBoostTimer - dt)
     this.lanternDimTimer = Math.max(0, this.lanternDimTimer - dt)
     this.blackoutTimer = Math.max(0, this.blackoutTimer - dt)
+    this.bossCastFreezeTimer = Math.max(0, this.bossCastFreezeTimer - dt)
 
     if (this.overlayDrawn) {
       this.overlayGfx?.clear()
@@ -740,9 +799,12 @@ export class Floor5Controller implements FloorController {
         .setAlpha(0.24)
     }
 
-    const speedMult = isRage ? 0.86 : 0.66
-    e.x += (dx / dist) * e.speed * speedMult * moveMult * dt + e.vx * dt
-    e.y += (dy / dist) * e.speed * speedMult * moveMult * dt + e.vy * dt
+    const baseSpeedMult = isRage ? 0.86 : 0.66
+    const speedMult = this.bossCastFreezeTimer > 0 ? 0 : dist < 160 ? baseSpeedMult * 0.38 : baseSpeedMult
+    if (speedMult > 0) {
+      e.x += (dx / dist) * e.speed * speedMult * moveMult * dt + e.vx * dt
+      e.y += (dy / dist) * e.speed * speedMult * moveMult * dt + e.vy * dt
+    }
     e.attackTimer -= dt
 
     const stage = e.phaseStage ?? 0
@@ -827,24 +889,31 @@ export class Floor5Controller implements FloorController {
       e.patternStep = (e.patternStep + 1) % 6
       if (e.patternStep === 0) {
         e.attackTimer = 1.75 * cdMult
+        this.bossCastFreezeTimer = 0.45
         castBossF5KeyBarrage(e, dx, dy, host)
       } else if (e.patternStep === 1) {
         e.attackTimer = 2.05 * cdMult
+        this.bossCastFreezeTimer = 0.85
         castBossF5MaceSlam(e, dx, dy, () => {
           this.lanternDimTimer = Math.max(this.lanternDimTimer, 3.2)
         }, host)
       } else if (e.patternStep === 2) {
         e.attackTimer = 1.9 * cdMult
+        this.bossCastFreezeTimer = 0.55
         castBossF5SummonShadows(e, host)
       } else if (e.patternStep === 3) {
         e.attackTimer = 2.1 * cdMult
         if (this.compression.phase === 'idle') castBossF5CompressWalls((h) => this.triggerCompression(h), host)
-        else castBossF5KeyBarrage(e, dx, dy, host)
+        else {
+          this.bossCastFreezeTimer = 0.45
+          castBossF5KeyBarrage(e, dx, dy, host)
+        }
       } else if (e.patternStep === 4) {
         e.attackTimer = 1.95 * cdMult
         if (!host.enemies.some((o) => o.kind === 'cage' && o.hp > 0)) {
           castBossF5IsolateSoul(this.cageSpots, (x, y, h) => this.queueCage(x, y, h), host)
         } else {
+          this.bossCastFreezeTimer = 0.85
           castBossF5MaceSlam(e, dx, dy, () => {
             this.lanternDimTimer = Math.max(this.lanternDimTimer, 3.2)
           }, host)
@@ -1348,6 +1417,7 @@ export class Floor5Controller implements FloorController {
     this.searchlightAlarmCd = 0
     this.crushHitCd = 0
     this.counterCooldown = 4.0
+    this.bossCastFreezeTimer = 0
     if (this.overlayDrawn) {
       this.overlayGfx?.clear()
       this.overlayDrawn = false

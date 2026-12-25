@@ -90,7 +90,7 @@ export function Act2TransitionCutscene({ onComplete }: Act2TransitionCutscenePro
             “이제 <span className={GOLD}>삭제된 하늘을 뚫고</span> 올라갈 차례다.”
           </>
         ),
-        sub: '제2막 [7~12층 · 1945 공중전]이 열렸습니다.',
+        sub: '제2막 [7~12층 · 종스크롤 공중전]이 열렸습니다.',
         isClimax: true,
       },
     ],
