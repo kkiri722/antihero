@@ -188,25 +188,52 @@ export function Act2TransitionCutscene({ onComplete }: Act2TransitionCutscenePro
         const isActive = idx === activeIdx
         const isOutgoing = idx === prevIdx
         return (
-          <img
+          <div
             key={c.image}
-            src={c.image}
-            alt=""
             aria-hidden="true"
-            className={`absolute inset-0 w-full h-full object-cover ${
+            className={`absolute inset-0 overflow-hidden ${
               isActive ? 'z-10' : isOutgoing ? 'z-[5]' : 'z-0 pointer-events-none'
             }`}
             style={{
               opacity: isActive ? 1 : 0,
-              transform: isActive || isOutgoing ? 'scale(1.05)' : 'scale(1.0)',
-              willChange: 'opacity, transform',
+              willChange: 'opacity',
               transition: isActive || isOutgoing
-                ? 'opacity 1400ms cubic-bezier(0.22, 1, 0.36, 1), transform 8500ms linear'
-                : 'opacity 0ms linear, transform 0ms linear',
+                ? 'opacity 1400ms cubic-bezier(0.22, 1, 0.36, 1)'
+                : 'opacity 0ms linear',
             }}
-          />
+          >
+            {/* Ambient blurred backdrop so non-16:9 viewports have no hard black bars */}
+            <img
+              src={c.image}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl brightness-[0.42]"
+            />
+            {/* Full uncropped foreground illustration */}
+            <img
+              src={c.image}
+              alt=""
+              className="relative w-full h-full object-contain object-center"
+              style={{
+                transform: isActive || isOutgoing ? 'scale(1.02)' : 'scale(1.0)',
+                willChange: 'transform',
+                transition: isActive || isOutgoing
+                  ? 'transform 8500ms linear'
+                  : 'transform 0ms linear',
+              }}
+            />
+          </div>
         )
       })}
+
+      {/* Soft cinema edge vignette blending foreground & ambient backdrop */}
+      <div
+        className="pointer-events-none fixed inset-0 z-[15]"
+        style={{
+          background:
+            'radial-gradient(ellipse at center, transparent 58%, rgba(4,4,7,0.36) 86%, rgba(3,3,6,0.72) 100%)',
+        }}
+        aria-hidden="true"
+      />
 
       <CutsceneAtmosphere variant="act2" />
 
@@ -247,10 +274,10 @@ export function Act2TransitionCutscene({ onComplete }: Act2TransitionCutscenePro
       </div>
 
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-40 pb-8 px-6 sm:px-12 flex flex-col items-center gap-6"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-24 pb-6 px-6 sm:px-12 flex flex-col items-center gap-5"
         style={{
           background:
-            'linear-gradient(to top, rgba(3,5,9,0.95) 0%, rgba(3,5,9,0.72) 48%, rgba(3,5,9,0.16) 82%, transparent 100%)',
+            'linear-gradient(to top, rgba(3,5,9,0.92) 0%, rgba(3,5,9,0.58) 52%, rgba(3,5,9,0.12) 84%, transparent 100%)',
         }}
       >
         <div

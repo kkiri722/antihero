@@ -393,27 +393,45 @@ export function Act2EndingCutscene({ repoLabel, onComplete }: Act2EndingCutscene
       {cuts.map((c, idx) => {
         const isActive = idx === activeIdx
         const isOutgoing = idx === prevIdx
-        const activeScale = c.kenBurns === 'in' ? 'scale(1.06)' : 'scale(1.0)'
-        const idleScale = c.kenBurns === 'in' ? 'scale(1.0)' : 'scale(1.06)'
+        const activeScale = c.kenBurns === 'in' ? 'scale(1.025)' : 'scale(1.0)'
+        const idleScale = c.kenBurns === 'in' ? 'scale(1.0)' : 'scale(1.025)'
         return (
-          <img
+          <div
             key={c.image}
-            src={c.image}
-            alt=""
             aria-hidden="true"
-            className={`absolute inset-0 w-full h-full object-cover ${
+            className={`absolute inset-0 overflow-hidden ${
               isActive ? 'z-10' : isOutgoing ? 'z-[5]' : 'z-0 pointer-events-none'
             }`}
             style={{
               opacity: isActive ? 1 : 0,
-              transform: isActive || isOutgoing ? activeScale : idleScale,
-              willChange: 'opacity, transform',
+              willChange: 'opacity',
               transition:
                 isActive || isOutgoing
-                  ? 'opacity 1400ms cubic-bezier(0.22, 1, 0.36, 1), transform 8500ms linear'
-                  : 'opacity 0ms linear, transform 0ms linear',
+                  ? 'opacity 1400ms cubic-bezier(0.22, 1, 0.36, 1)'
+                  : 'opacity 0ms linear',
             }}
-          />
+          >
+            {/* Ambient blurred backdrop so non-16:9 viewports have no hard black bars */}
+            <img
+              src={c.image}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl brightness-[0.42]"
+            />
+            {/* Full uncropped foreground illustration */}
+            <img
+              src={c.image}
+              alt=""
+              className="relative w-full h-full object-contain object-center"
+              style={{
+                transform: isActive || isOutgoing ? activeScale : idleScale,
+                willChange: 'transform',
+                transition:
+                  isActive || isOutgoing
+                    ? 'transform 8500ms linear'
+                    : 'transform 0ms linear',
+              }}
+            />
+          </div>
         )
       })}
 
@@ -489,10 +507,10 @@ export function Act2EndingCutscene({ repoLabel, onComplete }: Act2EndingCutscene
       </div>
 
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-44 pb-8 px-6 sm:px-12 flex flex-col items-center gap-5"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-24 pb-6 px-6 sm:px-12 flex flex-col items-center gap-5"
         style={{
           background:
-            'linear-gradient(to top, rgba(3,5,9,0.96) 0%, rgba(3,5,9,0.76) 46%, rgba(3,5,9,0.2) 80%, transparent 100%)',
+            'linear-gradient(to top, rgba(3,5,9,0.92) 0%, rgba(3,5,9,0.58) 52%, rgba(3,5,9,0.12) 84%, transparent 100%)',
         }}
       >
         <div
