@@ -21,7 +21,7 @@ export function StoryBookView({ onGoToGate }: StoryBookViewProps) {
   }
 
   return (
-    <div ref={topRef} className="w-full max-w-[1260px] flex flex-col gap-4 pt-2 pb-8">
+    <div ref={topRef} className="ah-ml-tab-wrap w-full max-w-[1260px] flex flex-col gap-4 pt-2 pb-8">
       {/* Book masthead + compact chapter index */}
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 px-1">
         <h2
@@ -56,7 +56,7 @@ export function StoryBookView({ onGoToGate }: StoryBookViewProps) {
       </div>
 
       {/* Widescreen 2-column open book spread */}
-      <article className="relative overflow-hidden rounded-xs border border-[#d6c7a3]/24 bg-[#0d0c0b]/92 backdrop-blur-md shadow-[0_24px_64px_rgba(0,0,0,0.72)] grid grid-cols-1 lg:grid-cols-[1.08fr_1fr]">
+      <article className="ah-ml-story-spread relative overflow-hidden rounded-xs border border-[#d6c7a3]/24 bg-[#0d0c0b]/92 backdrop-blur-md shadow-[0_24px_64px_rgba(0,0,0,0.72)] grid grid-cols-1 lg:grid-cols-[1.08fr_1fr]">
         {/* Subtle hanji paper texture wash */}
         <div
           className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.06]"

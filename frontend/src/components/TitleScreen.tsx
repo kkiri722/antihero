@@ -147,7 +147,7 @@ export function TitleScreen({
   ]
 
   return (
-    <div className="relative min-h-screen w-full overflow-x-hidden bg-[#060609] text-on-surface flex flex-col">
+    <div className="ah-ml-title-root relative min-h-screen w-full overflow-x-hidden bg-[#060609] text-on-surface flex flex-col">
       {/* Trailer-style underworld key art backdrop */}
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
         <img
@@ -198,7 +198,7 @@ export function TitleScreen({
         )}
       </div>
 
-      <header className="relative z-10 w-full px-4 sm:px-6 pt-3.5 pb-2 flex items-center justify-between sm:grid sm:grid-cols-[1fr_auto_1fr] gap-3">
+      <header className="ah-ml-header relative z-10 w-full px-4 sm:px-6 pt-3.5 pb-2 flex items-center justify-between sm:grid sm:grid-cols-[1fr_auto_1fr] gap-3">
         <div className="flex items-center gap-2 shrink-0 min-w-0 justify-self-start">
           <button
             type="button"
@@ -212,7 +212,7 @@ export function TitleScreen({
             <img
               src="/logo.png"
               alt="ANTI-HERO"
-              className="h-8 sm:h-9 w-auto object-contain select-none"
+              className="ah-ml-logo h-8 sm:h-9 w-auto object-contain select-none"
             />
           </button>
           {!showDevTools && cheatOpen && (
@@ -237,7 +237,7 @@ export function TitleScreen({
 
         <nav
           aria-label="메인 메뉴"
-          className="justify-self-center bg-[#080a10]/72 backdrop-blur-md border border-white/12 rounded-xs p-1 inline-flex items-center gap-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          className="ah-ml-nav justify-self-center bg-[#080a10]/72 backdrop-blur-md border border-white/12 rounded-xs p-1 inline-flex items-center gap-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
         >
           {navItems.map((item) => {
             const active = tab === item.id
@@ -246,7 +246,7 @@ export function TitleScreen({
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`px-3 sm:px-4 py-1.5 rounded-[7px] font-body text-[13px] transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                className={`ah-ml-nav-btn px-3 sm:px-4 py-1.5 rounded-[7px] font-body text-[13px] transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
                   active
                     ? 'bg-primary text-on-primary font-bold'
                     : 'text-on-surface-muted hover:text-on-surface'
@@ -264,7 +264,7 @@ export function TitleScreen({
             onClick={onToggleMute}
             aria-pressed={muted}
             title={muted ? '효과음/음소거 해제' : '전체 음소거'}
-            className={`px-2.5 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+            className={`ah-ml-util-btn px-2.5 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
               muted
                 ? 'border-danger/60 text-danger hover:border-danger'
                 : 'border-white/12 text-on-surface-muted hover:border-primary hover:text-primary'
@@ -285,7 +285,7 @@ export function TitleScreen({
                     ? '클릭하여 메인 테마곡 재생'
                     : 'BGM 켜기/끄기'
             }
-            className={`px-2.5 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+            className={`ah-ml-util-btn px-2.5 py-1.5 rounded-xs border bg-[#080a10]/72 backdrop-blur-md font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
               !bgmEnabled
                 ? 'border-danger/60 text-danger hover:border-danger'
                 : muted
@@ -300,56 +300,58 @@ export function TitleScreen({
           <button
             type="button"
             onClick={chapter === 2 ? onWatchAct2Cutscene : onWatchIntro}
-            className="px-2.5 py-1.5 rounded-xs border border-white/12 bg-[#080a10]/72 backdrop-blur-md font-body text-[11px] text-on-surface-muted hover:border-primary hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
+            className="ah-ml-util-btn px-2.5 py-1.5 rounded-xs border border-white/12 bg-[#080a10]/72 backdrop-blur-md font-body text-[11px] text-on-surface-muted hover:border-primary hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
           >
             {chapter === 2 ? '2막 컷신' : '오프닝'}
           </button>
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 w-full px-5 pb-6 flex flex-col items-center justify-center">
+      <main className="ah-ml-main relative z-10 flex-1 w-full px-5 pb-6 flex flex-col items-center justify-center">
         {tab === 'gate' && (
-          <div className="w-full max-w-[920px] flex flex-col items-center gap-4 py-2">
-            <div className="relative flex items-center justify-center">
-              <div
-                className="pointer-events-none absolute w-[280px] h-[280px] rounded-full blur-3xl opacity-50 transition-all duration-500"
-                style={{
-                  background:
+          <div className="ah-ml-gate w-full max-w-[920px] flex flex-col items-center gap-4 py-2">
+            <div className="contents ah-ml-hero-wrap">
+              <div className="relative flex items-center justify-center shrink-0">
+                <div
+                  className="ah-ml-mascot-glow pointer-events-none absolute w-[280px] h-[280px] rounded-full blur-3xl opacity-50 transition-all duration-500"
+                  style={{
+                    background:
+                      chapter === 2
+                        ? 'radial-gradient(circle, rgba(56,189,248,0.34) 0%, rgba(245,197,66,0.24) 48%, transparent 74%)'
+                        : 'radial-gradient(circle, rgba(56,189,248,0.18) 0%, rgba(245,197,66,0.22) 45%, transparent 72%)',
+                  }}
+                  aria-hidden="true"
+                />
+                <div
+                  className="ah-ml-mascot-shadow pointer-events-none absolute -bottom-1 w-[168px] h-[22px] rounded-full blur-md opacity-70"
+                  style={{ background: 'radial-gradient(ellipse, rgba(0,0,0,0.9) 0%, transparent 72%)' }}
+                  aria-hidden="true"
+                />
+                <img
+                  src={
                     chapter === 2
-                      ? 'radial-gradient(circle, rgba(56,189,248,0.34) 0%, rgba(245,197,66,0.24) 48%, transparent 74%)'
-                      : 'radial-gradient(circle, rgba(56,189,248,0.18) 0%, rgba(245,197,66,0.22) 45%, transparent 72%)',
-                }}
-                aria-hidden="true"
-              />
-              <div
-                className="pointer-events-none absolute -bottom-1 w-[168px] h-[22px] rounded-full blur-md opacity-70"
-                style={{ background: 'radial-gradient(ellipse, rgba(0,0,0,0.9) 0%, transparent 72%)' }}
-                aria-hidden="true"
-              />
-              <img
-                src={
-                  chapter === 2
-                    ? '/mascot/angel-idle.webp'
-                    : errorMsg || emptyHint
-                      ? '/mascot/angry.webp'
-                      : '/mascot/basic.webp'
-                }
-                alt={chapter === 2 ? '404 천사 사공사자' : '사공사자'}
-                className={
-                  chapter === 2
-                    ? 'relative z-10 w-[200px] h-[200px] sm:w-[244px] sm:h-[244px] object-contain select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.84)]'
-                    : 'relative z-10 w-[184px] h-[184px] sm:w-[228px] sm:h-[228px] object-contain select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.84)]'
-                }
-              />
-            </div>
+                      ? '/mascot/angel-idle.webp'
+                      : errorMsg || emptyHint
+                        ? '/mascot/angry.webp'
+                        : '/mascot/basic.webp'
+                  }
+                  alt={chapter === 2 ? '404 천사 사공사자' : '사공사자'}
+                  className={
+                    chapter === 2
+                      ? 'ah-ml-mascot-img relative z-10 w-[200px] h-[200px] sm:w-[244px] sm:h-[244px] object-contain select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.84)]'
+                      : 'ah-ml-mascot-img relative z-10 w-[184px] h-[184px] sm:w-[228px] sm:h-[228px] object-contain select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.84)]'
+                  }
+                />
+              </div>
 
-            <h1
-              className="relative text-center select-none -rotate-[1.4deg] my-1 px-3"
-              style={{
-                fontFamily: "'East Sea Dokdo', cursive",
-                fontWeight: 400,
-              }}
-            >
+              <div className="contents ah-ml-hero-copy">
+                <h1
+                  className="ah-ml-title relative text-center select-none -rotate-[1.4deg] my-1 px-3"
+                  style={{
+                    fontFamily: "'East Sea Dokdo', cursive",
+                    fontWeight: 400,
+                  }}
+                >
               {/* Inline SVG dry-brush ink edge filter */}
               <svg width="0" height="0" className="absolute" aria-hidden="true">
                 <defs>
@@ -372,7 +374,7 @@ export function TitleScreen({
 
               {/* Line 1: Pure white brush calligraphy with feathered ink shadow (zero hard outline) */}
               <span
-                className="relative block text-[54px] sm:text-[76px] leading-[0.94] tracking-[0.045em]"
+                className="ah-ml-title-l1 relative block text-[54px] sm:text-[76px] leading-[0.94] tracking-[0.045em]"
                 style={{ filter: 'url(#ah-brush-ink)' }}
               >
                 <span
@@ -400,7 +402,7 @@ export function TitleScreen({
 
               {/* Line 2: Vermilion-red for Act 1, Sky Cyan-Gold for Act 2 */}
               <span
-                className="relative block text-[66px] sm:text-[94px] leading-[0.92] tracking-[0.055em] -mt-1"
+                className="ah-ml-title-l2 relative block text-[66px] sm:text-[94px] leading-[0.92] tracking-[0.055em] -mt-1"
                 style={{ filter: 'url(#ah-brush-ink)' }}
               >
                 <span
@@ -431,7 +433,7 @@ export function TitleScreen({
               {/* Subtle hand-swept ink underline streak */}
               <span
                 aria-hidden="true"
-                className="pointer-events-none mx-auto mt-1 block h-[3px] w-[72%] rounded-full opacity-75"
+                className="ah-ml-title-line pointer-events-none mx-auto mt-1 block h-[3px] w-[72%] rounded-full opacity-75"
                 style={{
                   filter: 'url(#ah-brush-ink)',
                   background:
@@ -443,7 +445,7 @@ export function TitleScreen({
             </h1>
 
             {/* Compact single-row Chapter selector (Option A: Act 2 locked until Act 1 clear) + optional Hard toggle */}
-            <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="ah-ml-chapter-row flex flex-wrap items-center justify-center gap-2">
               <div
                 role="tablist"
                 aria-label="챕터 선택"
@@ -457,7 +459,7 @@ export function TitleScreen({
                     setLockNotice(null)
                     onChangeChapter(1)
                   }}
-                  className={`min-h-[34px] px-4 rounded-[6px] font-mono text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`ah-ml-chapter-btn min-h-[34px] px-4 rounded-[6px] font-mono text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     chapter === 1
                       ? 'bg-[#e63946] text-white'
                       : 'text-on-surface-muted hover:text-on-surface'
@@ -474,7 +476,7 @@ export function TitleScreen({
                       setLockNotice(null)
                       onChangeChapter(2)
                     }}
-                    className={`min-h-[34px] px-4 rounded-[6px] font-mono text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`ah-ml-chapter-btn min-h-[34px] px-4 rounded-[6px] font-mono text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                       chapter === 2
                         ? 'bg-[#38bdf8] text-[#05080f]'
                         : 'text-on-surface-muted hover:text-on-surface'
@@ -492,7 +494,7 @@ export function TitleScreen({
                     onClick={() =>
                       setLockNotice('제1막 6층 염라대왕 클리어 시 제2막 [7~12층]이 열립니다.')
                     }
-                    className="min-h-[34px] px-4 rounded-[6px] font-mono text-[11px] font-bold text-white/40 hover:text-white/65 transition-colors cursor-not-allowed whitespace-nowrap"
+                    className="ah-ml-chapter-btn min-h-[34px] px-4 rounded-[6px] font-mono text-[11px] font-bold text-white/40 hover:text-white/65 transition-colors cursor-not-allowed whitespace-nowrap"
                   >
                     🔒 제2막 · 7~12층
                   </button>
@@ -505,7 +507,7 @@ export function TitleScreen({
                   aria-pressed={karmaHardMode}
                   onClick={onToggleKarmaHardMode}
                   title="적 HP +30% · 피해 +25%"
-                  className={`min-h-[34px] px-3 rounded-xs border font-mono text-[11px] font-bold transition-colors cursor-pointer backdrop-blur-md whitespace-nowrap ${
+                  className={`ah-ml-chapter-btn min-h-[34px] px-3 rounded-xs border font-mono text-[11px] font-bold transition-colors cursor-pointer backdrop-blur-md whitespace-nowrap ${
                     karmaHardMode
                       ? 'bg-[#e63946]/25 border-primary text-primary shadow-[0_0_16px_rgba(245,197,66,0.28)]'
                       : 'bg-[#090b11]/72 border-white/15 text-on-surface-muted hover:border-danger/60 hover:text-on-surface'
@@ -514,6 +516,8 @@ export function TitleScreen({
                   {karmaHardMode ? '🔥 하드 모드 ON' : '🔥 하드 모드'}
                 </button>
               )}
+            </div>
+              </div>
             </div>
 
             {lockNotice && (
@@ -524,7 +528,7 @@ export function TitleScreen({
 
             {/* Quick resume pill if a mid-run checkpoint exists */}
             {latestCheckpoint && (
-              <div className="inline-flex items-center gap-2 rounded-full border border-primary/45 bg-[#090b11]/82 backdrop-blur-md pl-3.5 pr-1.5 py-1 shadow-[0_8px_22px_rgba(0,0,0,0.48)]">
+              <div className="ah-ml-resume-pill inline-flex items-center gap-2 rounded-full border border-primary/45 bg-[#090b11]/82 backdrop-blur-md pl-3.5 pr-1.5 py-1 shadow-[0_8px_22px_rgba(0,0,0,0.48)]">
                 <span className="font-mono text-[11px] text-on-surface-muted whitespace-nowrap tabular-nums">
                   {latestCheckpoint.roomLabel || `${latestCheckpoint.room}방`} · {formatCheckpointDate(latestCheckpoint.updatedAt)}
                 </span>
@@ -552,9 +556,9 @@ export function TitleScreen({
             {chapter === 1 && (
               <form
                 onSubmit={handleSubmit}
-                className="w-full max-w-[660px] flex flex-col gap-2"
+                className="ah-ml-summon-form w-full max-w-[660px] flex flex-col gap-2"
               >
-                <div className="flex flex-col sm:flex-row gap-2 p-1.5 rounded-xs border border-primary/40 bg-[#090b11]/80 backdrop-blur-md shadow-[0_18px_44px_rgba(0,0,0,0.58)]">
+                <div className="ah-ml-summon-bar flex flex-col sm:flex-row gap-2 p-1.5 rounded-xs border border-primary/40 bg-[#090b11]/80 backdrop-blur-md shadow-[0_18px_44px_rgba(0,0,0,0.58)]">
                   <input
                     id="gh-repo-input"
                     type="text"
@@ -565,12 +569,12 @@ export function TitleScreen({
                       if (emptyHint && e.target.value.trim()) setEmptyHint(false)
                     }}
                     placeholder="https://github.com/your-name/test-repo"
-                    className="flex-1 bg-transparent px-3.5 py-2.5 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:outline-none"
+                    className="ah-ml-summon-input flex-1 bg-transparent px-3.5 py-2.5 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={loading}
-                    className="shrink-0 min-h-[42px] px-5 bg-primary text-on-primary rounded-[6px] font-headline text-sm font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shadow-[0_0_20px_rgba(245,197,66,0.22)]"
+                    className="ah-ml-summon-btn shrink-0 min-h-[42px] px-5 bg-primary text-on-primary rounded-[6px] font-headline text-sm font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shadow-[0_0_20px_rgba(245,197,66,0.22)]"
                   >
                     {loading ? '조회 중...' : '망령 소환하기 →'}
                   </button>
@@ -585,7 +589,7 @@ export function TitleScreen({
 
             {/* Act 1: 4-style quick launch cards / Act 2: Minimal centered soul.json launch */}
             {chapter === 2 ? (
-              <div className="w-full max-w-[520px] flex flex-col items-center gap-3 pt-1 text-center">
+              <div className="ah-ml-act2-launch w-full max-w-[520px] flex flex-col items-center gap-3 pt-1 text-center">
                 <p className="font-body text-[13px] sm:text-sm text-on-surface/82 keep-all drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
                   <code className="font-mono text-[#ff6b6b]">FORMAT /FORCE</code> 후 단 하나 남은{' '}
                   <code className="font-mono text-[#fde047]">soul.json</code> — 404 날개로 하늘을 뚫어라
@@ -595,7 +599,7 @@ export function TitleScreen({
                     type="button"
                     disabled={loading}
                     onClick={() => onStartAct2(false)}
-                    className="min-h-[46px] px-7 bg-gradient-to-r from-[#38bdf8] to-[#f5c542] text-[#05080f] rounded-[8px] font-headline text-[15px] font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-[0_0_28px_rgba(56,189,248,0.36)]"
+                    className="ah-ml-act2-btn min-h-[46px] px-7 bg-gradient-to-r from-[#38bdf8] to-[#f5c542] text-[#05080f] rounded-[8px] font-headline text-[15px] font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-[0_0_28px_rgba(56,189,248,0.36)]"
                   >
                     바로 시작하기 →
                   </button>
@@ -603,7 +607,7 @@ export function TitleScreen({
                     type="button"
                     disabled={loading}
                     onClick={() => onStartAct2(true)}
-                    className="min-h-[46px] px-5 rounded-[8px] border border-[#38bdf8]/45 bg-[#08101c]/80 text-[#bae6fd] hover:border-[#38bdf8] hover:text-white font-headline text-sm font-bold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap backdrop-blur-md"
+                    className="ah-ml-act2-btn min-h-[46px] px-5 rounded-[8px] border border-[#38bdf8]/45 bg-[#08101c]/80 text-[#bae6fd] hover:border-[#38bdf8] hover:text-white font-headline text-sm font-bold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap backdrop-blur-md"
                   >
                     컷신 다시 보기
                   </button>
@@ -613,7 +617,7 @@ export function TitleScreen({
                 </p>
               </div>
             ) : (
-              <div className="w-full max-w-[920px] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+              <div className="ah-ml-cards w-full max-w-[920px] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
                 {ALL_AXES.map((axis) => {
                   const meta = AXIS_META[axis]
                   const info = CLASS_SHORT_ROLE[axis]
@@ -623,7 +627,7 @@ export function TitleScreen({
                       type="button"
                       disabled={loading}
                       onClick={() => onStyleStart(axis)}
-                      className="group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs px-3.5 py-3 flex flex-col justify-between gap-2 transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:bg-[#111623]/90 disabled:opacity-50 shadow-[0_10px_26px_rgba(0,0,0,0.48)]"
+                      className="ah-ml-card group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs px-3.5 py-3 flex flex-col justify-between gap-2 transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:bg-[#111623]/90 disabled:opacity-50 shadow-[0_10px_26px_rgba(0,0,0,0.48)]"
                       style={{ borderColor: `${meta.hex}4a` }}
                     >
                       <span
@@ -632,18 +636,18 @@ export function TitleScreen({
                         aria-hidden="true"
                       />
                       <div className="flex flex-col gap-1.5 min-w-0">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-headline text-[16px] font-bold text-on-surface tracking-tight truncate">
+                        <div className="ah-ml-card-head flex items-center justify-between gap-2">
+                          <span className="ah-ml-card-title font-headline text-[16px] font-bold text-on-surface tracking-tight truncate">
                             {meta.label}
                           </span>
                           <span
-                            className="font-mono text-[10px] shrink-0 transition-transform group-hover:translate-x-0.5"
+                            className="ah-ml-card-role font-mono text-[10px] shrink-0 transition-transform group-hover:translate-x-0.5"
                             style={{ color: meta.hex }}
                           >
                             {info.role} →
                           </span>
                         </div>
-                        <p className="font-body text-[12px] leading-[1.48] text-on-surface/78 keep-all">
+                        <p className="ah-ml-card-desc font-body text-[12px] leading-[1.48] text-on-surface/78 keep-all">
                           {info.desc}
                         </p>
                       </div>
@@ -753,7 +757,7 @@ export function TitleScreen({
 
       {bgmAutoplayBlocked && bgmEnabled && !muted && (
         <div
-          className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full border border-primary/40 bg-[#080a10]/85 backdrop-blur-md font-body text-[12px] text-primary/95 shadow-[0_6px_24px_rgba(0,0,0,0.65)] whitespace-nowrap"
+          className="ah-ml-bgm-toast pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full border border-primary/40 bg-[#080a10]/85 backdrop-blur-md font-body text-[12px] text-primary/95 shadow-[0_6px_24px_rgba(0,0,0,0.65)] whitespace-nowrap"
           role="status"
           aria-live="polite"
         >

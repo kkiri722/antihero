@@ -97,7 +97,7 @@ export function GameHudOverlay({
   const lowHp = Boolean(hud && hpPct <= 30 && hud.hp > 0)
 
   return (
-    <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-[clamp(8px,1.1cqw,18px)] select-none">
+    <div className="ah-ml-hud-root pointer-events-none absolute inset-0 flex flex-col justify-between p-[clamp(8px,1.1cqw,18px)] select-none">
       {/* Per-floor tinted vignette + dynamic mood color grade + top-only boss rage glow + exclusive low-HP red pulse */}
       <div
         className="pointer-events-none absolute inset-0 transition-all duration-700"
@@ -133,11 +133,11 @@ export function GameHudOverlay({
       />
 
       {/* Top Bar ONLY — Bottom-Left & Bottom-Right stay completely clear for future Thumb Safe-Zones */}
-      <div className="relative z-10 flex items-start justify-between gap-[clamp(8px,1cqw,14px)]">
+      <div className="ah-ml-hud-topbar relative z-10 flex items-start justify-between gap-[clamp(8px,1cqw,14px)]">
         {/* Top-Left: HP + Skills + Live 4-Axis */}
         {hud && (
-          <div className="bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-[clamp(8px,0.95cqw,14px)] py-[clamp(6px,0.65cqw,10px)] flex flex-col gap-1.5 w-[clamp(195px,21cqw,275px)]">
-            <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+          <div className="ah-ml-hud-left bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-[clamp(8px,0.95cqw,14px)] py-[clamp(6px,0.65cqw,10px)] flex flex-col gap-1.5 w-[clamp(195px,21cqw,275px)]">
+            <div className="ah-ml-hud-hp-row flex items-center justify-between font-mono text-[11px] tabular-nums">
               <span className="text-danger font-bold">HP {hud.hp}/{hud.maxHp}</span>
               {hud.act === 2 ? (
                 <span className="text-[#f43f5e] font-bold">BOMB x{hud.shield}</span>
@@ -145,17 +145,17 @@ export function GameHudOverlay({
                 hud.shield > 0 && <span className="text-success font-bold">SHD +{hud.shield}</span>
               )}
             </div>
-            <div className="w-full h-2 bg-track rounded-none overflow-hidden">
+            <div className="ah-ml-hud-hp-bar w-full h-2 bg-track rounded-none overflow-hidden">
               <div className="h-full bg-danger transition-all duration-100" style={{ width: `${hpPct}%` }} />
             </div>
 
-            <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px] tabular-nums pt-0.5">
-              <span className={hud.dashCdPct >= 1 ? 'text-on-surface' : 'text-on-surface-dim'}>
+            <div className="ah-ml-hud-cd-row flex items-center flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10px] tabular-nums pt-0.5">
+              <span className={`ah-ml-hud-cd-dup ${hud.dashCdPct >= 1 ? 'text-on-surface' : 'text-on-surface-dim'}`}>
                 대시 {Math.round(hud.dashCdPct * 100)}%
               </span>
               {hud.act === 2 && hud.act2 ? (
                 <>
-                  <span style={{ color: hud.soulCdPct >= 1 ? '#38bdf8' : '#787882' }}>
+                  <span className="ah-ml-hud-cd-dup" style={{ color: hud.soulCdPct >= 1 ? '#38bdf8' : '#787882' }}>
                     FORCE PUSH {Math.round(hud.soulCdPct * 100)}%
                   </span>
                   <span className={hud.awakeningPct >= 100 ? 'text-primary font-bold' : 'text-on-surface-dim'}>
@@ -165,11 +165,11 @@ export function GameHudOverlay({
               ) : (
                 <>
                   {!isSolo && (
-                    <span style={{ color: hud.soulCdPct >= 1 ? AXIS_META[hud.mainAxis].hex : '#787882' }}>
+                    <span className="ah-ml-hud-cd-dup" style={{ color: hud.soulCdPct >= 1 ? AXIS_META[hud.mainAxis].hex : '#787882' }}>
                       {AXIS_META[hud.mainAxis].mainSkill} Lv.{hud.axisLevels[hud.mainAxis]} ({Math.round(hud.soulCdPct * 100)}%)
                     </span>
                   )}
-                  <span className={hud.awakeningPct >= 100 ? 'text-primary font-bold' : 'text-on-surface-dim'}>
+                  <span className={`ah-ml-hud-cd-dup ${hud.awakeningPct >= 100 ? 'text-primary font-bold' : 'text-on-surface-dim'}`}>
                     {AXIS_META[hud.mainAxis].ultName} {hud.awakeningPct}%
                   </span>
                 </>
@@ -218,7 +218,7 @@ export function GameHudOverlay({
             )}
 
             {hud.act !== 2 && !isSolo && (
-              <div className="w-full h-1.5 flex overflow-hidden rounded-none border border-hairline mt-0.5">
+              <div className="ah-ml-hud-axis-bar w-full h-1.5 flex overflow-hidden rounded-none border border-hairline mt-0.5">
                 {ALL_AXES.map((axis) => (
                   <div
                     key={axis}
@@ -246,13 +246,13 @@ export function GameHudOverlay({
 
         {/* Top-Center: Room label + Boss Bar */}
         {hud && (
-          <div className="flex flex-col items-center gap-1.5 flex-1 max-w-[clamp(280px,36cqw,480px)]">
-            <div className="bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-3 py-1 font-mono text-[11px] text-on-surface tabular-nums">
+          <div className="ah-ml-hud-center flex flex-col items-center gap-1.5 flex-1 max-w-[clamp(280px,36cqw,480px)]">
+            <div className="ah-ml-hud-room bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-3 py-1 font-mono text-[11px] text-on-surface tabular-nums">
               {hud.roomLabel} · 잔여 {hud.enemiesLeft}
             </div>
             {hud.bossName && (
               <div
-                className={`w-full bg-surface/90 border rounded-xs px-3 py-1.5 flex flex-col gap-1 transition-all duration-300 ${
+                className={`ah-ml-hud-boss w-full bg-surface/90 border rounded-xs px-3 py-1.5 flex flex-col gap-1 transition-all duration-300 ${
                   hud.bossInvulnerable
                     ? 'border-on-surface-dim'
                     : hud.bossRage
@@ -260,7 +260,7 @@ export function GameHudOverlay({
                       : 'border-danger/70'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 font-headline text-xs font-bold">
+                <div className="ah-ml-hud-boss-head flex items-center justify-between gap-2 font-headline text-xs font-bold">
                   <span
                     className={`${
                       hud.bossInvulnerable
@@ -318,7 +318,7 @@ export function GameHudOverlay({
         )}
 
         {/* Top-Right: Controls & Exit */}
-        <div className="pointer-events-auto flex items-center gap-1 sm:gap-2 flex-wrap justify-end">
+        <div className="ah-ml-hud-right pointer-events-auto flex items-center gap-1 sm:gap-2 flex-wrap justify-end">
           {onJumpRoom && (
             <select
               aria-label="DEV 방 이동"
@@ -341,20 +341,23 @@ export function GameHudOverlay({
             type="button"
             onClick={onToggleMute}
             aria-pressed={muted}
-            className={`bg-surface/85 border rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+            aria-label={muted ? '음소거 해제' : '음소거'}
+            className={`ah-ml-hud-btn bg-surface/85 border rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
               muted
                 ? 'border-danger/60 text-danger hover:border-danger'
                 : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
             }`}
           >
-            {muted ? '음소거' : '소리'}
+            <span className="ah-ml-label-full">{muted ? '음소거' : '소리'}</span>
+            <span className="ah-ml-label-short">{muted ? '🔇' : '🔊'}</span>
           </button>
           <button
             type="button"
             onClick={onToggleBgm}
             aria-pressed={bgmEnabled}
+            aria-label={bgmEnabled ? 'BGM 끄기' : 'BGM 켜기'}
             title={muted && bgmEnabled ? '전체 음소거 해제 시 BGM이 재생됩니다' : undefined}
-            className={`bg-surface/85 border rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+            className={`ah-ml-hud-btn bg-surface/85 border rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
               !bgmEnabled
                 ? 'border-danger/60 text-danger hover:border-danger'
                 : muted
@@ -362,31 +365,36 @@ export function GameHudOverlay({
                   : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
             }`}
           >
-            {bgmEnabled ? 'BGM 켜짐' : 'BGM 꺼짐'}
+            <span className="ah-ml-label-full">{bgmEnabled ? 'BGM 켜짐' : 'BGM 꺼짐'}</span>
+            <span className="ah-ml-label-short">{bgmEnabled ? 'BGM' : 'BGM✕'}</span>
           </button>
           {onTogglePause && (
             <button
               type="button"
               onClick={onTogglePause}
-              className="bg-surface/85 border border-hairline hover:border-primary hover:text-primary rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-mono text-on-surface-muted transition-colors cursor-pointer whitespace-nowrap"
+              aria-label="일시정지"
+              className="ah-ml-hud-btn bg-surface/85 border border-hairline hover:border-primary hover:text-primary rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-mono text-on-surface-muted transition-colors cursor-pointer whitespace-nowrap"
               title="일시정지 (ESC)"
             >
-              ⏸ 일시정지
+              <span className="ah-ml-label-full">⏸ 일시정지</span>
+              <span className="ah-ml-label-short">⏸</span>
             </button>
           )}
           <button
             type="button"
             onClick={onQuit}
-            className="bg-surface/85 border border-hairline hover:border-danger hover:text-danger rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-body text-on-surface-muted transition-colors cursor-pointer whitespace-nowrap"
+            aria-label="나루터로 나가기"
+            className="ah-ml-hud-btn bg-surface/85 border border-hairline hover:border-danger hover:text-danger rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-body text-on-surface-muted transition-colors cursor-pointer whitespace-nowrap"
           >
-            나루터로
+            <span className="ah-ml-label-full">나루터로</span>
+            <span className="ah-ml-label-short">나가기</span>
           </button>
         </div>
       </div>
 
       {/* Boss Entrance Banner */}
       {hud?.bossBanner && (
-        <div className="pointer-events-none fixed inset-x-0 top-28 z-30 flex justify-center px-4">
+        <div className="ah-ml-boss-banner pointer-events-none fixed inset-x-0 top-28 z-30 flex justify-center px-4">
           <div className="relative overflow-hidden bg-surface/95 border border-danger/80 rounded-xs px-6 py-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.85)]">
             <div
               className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-35"
@@ -402,7 +410,7 @@ export function GameHudOverlay({
 
       {/* MMO Raid QTE Key Sequence Overlay */}
       {hud?.raidQte && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
+        <div className="ah-ml-raid-qte pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
           <div
             className={`relative overflow-hidden bg-[#0b0d14]/94 backdrop-blur-md border-2 rounded-xs px-6 py-4 flex flex-col items-center gap-3 shadow-[0_20px_60px_rgba(0,0,0,0.88)] ${
               hud.raidQte.wrongFlash ? 'border-danger animate-pulse' : 'border-primary'
@@ -449,7 +457,7 @@ export function GameHudOverlay({
 
       {/* Lost Ark-style Just-Space Counter Parry Prompt */}
       {hud?.raidParry && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4">
+        <div className="ah-ml-raid-parry pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4">
           <div
             className={`px-6 py-3 rounded-xs border-2 backdrop-blur-md flex flex-col items-center gap-2 shadow-[0_16px_48px_rgba(0,0,0,0.85)] transition-all ${
               hud.raidParry.inWindow
@@ -494,7 +502,7 @@ export function GameHudOverlay({
       {/* Room Clear 3-Choice Brand Selection (1-click instant or press 1/2/3) */}
       {brandChoices && brandChoices.length > 0 && (
         <div className="pointer-events-auto fixed inset-0 z-50 bg-black/75 flex items-center justify-center px-3 sm:px-4">
-          <div className="relative overflow-y-auto max-h-[92dvh] w-full max-w-[820px] bg-card border border-hairline rounded-xs p-4 sm:p-6 flex flex-col gap-3.5 sm:gap-5">
+          <div className="ah-ml-choice-dialog relative overflow-y-auto max-h-[92dvh] w-full max-w-[820px] bg-card border border-hairline rounded-xs p-4 sm:p-6 flex flex-col gap-3.5 sm:gap-5">
             <div
               className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.14]"
               style={{ backgroundImage: 'url(/game/textures/card-onyx.webp)' }}
@@ -522,7 +530,7 @@ export function GameHudOverlay({
                     key={`${choice.id}-${idx}`}
                     type="button"
                     onClick={() => onPickBrand(choice)}
-                    className={`relative bg-surface border rounded-xs p-4 text-left flex flex-col gap-2 transition-colors cursor-pointer ${
+                    className={`ah-ml-choice-card relative bg-surface border rounded-xs p-4 text-left flex flex-col gap-2 transition-colors cursor-pointer ${
                       willEvolve
                         ? 'border-primary/70 hover:border-primary'
                         : 'border-hairline hover:border-primary'
@@ -567,7 +575,7 @@ export function GameHudOverlay({
       {/* Act 2 Choice Modal (Mutation Core 4-choice / Forbidden Patch 3-choice) */}
       {act2Choices && act2Choices.choices.length > 0 && onPickAct2 && (
         <div className="pointer-events-auto fixed inset-0 z-50 bg-black/78 flex items-center justify-center px-3 sm:px-4">
-          <div className="relative overflow-y-auto max-h-[92dvh] w-full max-w-[920px] bg-card border border-[#38bdf8]/45 rounded-xs p-4 sm:p-6 flex flex-col gap-3.5 sm:gap-5 shadow-[0_24px_72px_rgba(0,0,0,0.9)]">
+          <div className="ah-ml-choice-dialog relative overflow-y-auto max-h-[92dvh] w-full max-w-[920px] bg-card border border-[#38bdf8]/45 rounded-xs p-4 sm:p-6 flex flex-col gap-3.5 sm:gap-5 shadow-[0_24px_72px_rgba(0,0,0,0.9)]">
             <div
               className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.12]"
               style={{ backgroundImage: 'url(/game/textures/card-onyx.webp)' }}
@@ -595,7 +603,7 @@ export function GameHudOverlay({
                   key={card.id}
                   type="button"
                   onClick={() => onPickAct2(card)}
-                  className="relative bg-surface border border-hairline hover:border-primary rounded-xs p-4 text-left flex flex-col gap-2 transition-all cursor-pointer hover:-translate-y-0.5"
+                  className="ah-ml-choice-card relative bg-surface border border-hairline hover:border-primary rounded-xs p-4 text-left flex flex-col gap-2 transition-all cursor-pointer hover:-translate-y-0.5"
                 >
                   <span
                     className="pointer-events-none absolute top-0 left-0 w-2 h-2 border-t border-l"

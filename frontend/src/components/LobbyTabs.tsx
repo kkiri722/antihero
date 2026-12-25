@@ -67,7 +67,7 @@ export function BuildGuideView() {
   const floors = isAct2 ? ACT2_FLOORS : ACT1_FLOORS
 
   return (
-    <div className="w-full max-w-[1260px] flex flex-col gap-4 pt-2 pb-8">
+    <div className="ah-ml-tab-wrap w-full max-w-[1260px] flex flex-col gap-4 pt-2 pb-8">
       {/* Top Header + Act 1 / Act 2 Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 px-1">
         <div className="flex flex-col gap-0.5 text-center sm:text-left">
@@ -116,11 +116,11 @@ export function BuildGuideView() {
       </div>
 
       {/* Widescreen 2-Column Body */}
-      <div className="grid grid-cols-1 lg:grid-cols-[0.95fr_1.35fr] gap-5 items-start">
+      <div className="ah-ml-guide-grid grid grid-cols-1 lg:grid-cols-[0.95fr_1.35fr] gap-5 items-start">
         {/* Left Column: Controls + Core Rules */}
         <div className="flex flex-col gap-4">
           <section
-            className="bg-card/95 border rounded-xs p-5 flex flex-col gap-3"
+            className="ah-ml-tab-card bg-card/95 border rounded-xs p-5 flex flex-col gap-3"
             style={{ borderColor: `${accentHex}50` }}
           >
             <div className="flex items-center justify-between gap-2">
@@ -155,7 +155,7 @@ export function BuildGuideView() {
             </div>
           </section>
 
-          <section className="bg-card/95 border border-hairline rounded-xs p-5 flex flex-col gap-2.5">
+          <section className="ah-ml-tab-card bg-card/95 border border-hairline rounded-xs p-5 flex flex-col gap-2.5">
             <h3 className="font-mono text-xs font-bold tracking-wider uppercase" style={{ color: accentHex }}>
               {isAct2 ? 'soul.json · 드롭 · 공통 규칙' : '핵심 규칙'}
             </h3>
@@ -202,7 +202,7 @@ export function BuildGuideView() {
         {/* Right Column: Act 1 (4 Classes + Floors 1-6) | Act 2 (Floors 7-12) */}
         <div className="flex flex-col gap-4">
           {!isAct2 && (
-            <section className="bg-card/95 border border-hairline rounded-xs p-5 flex flex-col gap-3">
+            <section className="ah-ml-tab-card bg-card/95 border border-hairline rounded-xs p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h3 className="font-mono text-xs font-bold text-primary tracking-wider uppercase">
                   4직군 핵심 요약
@@ -240,7 +240,7 @@ export function BuildGuideView() {
             </section>
           )}
 
-          <section className="bg-card/95 border border-hairline rounded-xs p-5 flex flex-col gap-3">
+          <section className="ah-ml-tab-card bg-card/95 border border-hairline rounded-xs p-5 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h3
                 className="font-mono text-xs font-bold tracking-wider uppercase"
@@ -317,7 +317,7 @@ export function SoulLedgerView({
   const hasAnySave = entries.length > 0 || checkpoints.length > 0
 
   return (
-    <div className="w-full max-w-[760px] flex flex-col gap-6 pt-4 pb-10">
+    <div className="ah-ml-tab-wrap w-full max-w-[760px] flex flex-col gap-6 pt-4 pb-10">
       <div className="flex flex-col gap-1.5 text-center">
         <h2 className="font-headline text-2xl sm:text-[28px] font-bold tracking-tight keep-all">
           저장 기록
