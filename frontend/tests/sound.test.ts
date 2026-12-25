@@ -89,8 +89,8 @@ test('BGM toggle and subscription API defaults to enabled and notifies cleanly',
   }
 })
 
-test('resolveCombatBgmTrack maps every floor 1-8 distinctly and reserves Yeomra theme for Floor 6 boss', () => {
-  const floorTracks = [1, 2, 3, 4, 5, 6, 7, 8].map((f) => resolveCombatBgmTrack(f, false))
+test('resolveCombatBgmTrack maps every floor 1-12 distinctly and reserves Yeomra/True Yeomra boss themes', () => {
+  const floorTracks = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((f) => resolveCombatBgmTrack(f, false))
   assert.deepEqual(floorTracks, [
     'act1_early',
     'floor2',
@@ -100,12 +100,18 @@ test('resolveCombatBgmTrack maps every floor 1-8 distinctly and reserves Yeomra 
     'floor6',
     'act2_abyss',
     'floor8',
+    'floor9',
+    'floor10',
+    'floor11',
+    'floor12',
   ])
-  assert.equal(new Set(floorTracks).size, 8)
+  assert.equal(new Set(floorTracks).size, 12)
   for (const f of [1, 2, 3, 4, 5]) {
     assert.equal(resolveCombatBgmTrack(f, true), 'boss_mid')
   }
   assert.equal(resolveCombatBgmTrack(6, true), 'boss_yeomra')
-  assert.equal(resolveCombatBgmTrack(7, true), 'boss_act2')
-  assert.equal(resolveCombatBgmTrack(8, true), 'boss_act2')
+  for (const f of [7, 8, 9, 10, 11]) {
+    assert.equal(resolveCombatBgmTrack(f, true), 'boss_act2')
+  }
+  assert.equal(resolveCombatBgmTrack(12, true), 'boss_true_yeomra')
 })

@@ -15,7 +15,7 @@ const RAID_KEY_LABELS: Record<RaidKey, string> = {
 
 const FLOOR_MOOD: Record<number, { edge: string; wash: string }> = {
   1: { edge: 'rgba(6,10,18,0.72)', wash: 'rgba(147,175,212,0.06)' },
-  2: { edge: 'rgba(28,6,12,0.74)', wash: 'rgba(244,63,94,0.07)' },
+  2: { edge: 'rgba(14,10,24,0.76)', wash: 'rgba(99,102,241,0.05)' },
   3: { edge: 'rgba(12,11,10,0.74)', wash: 'rgba(214,208,196,0.05)' },
   4: { edge: 'rgba(8,14,26,0.75)', wash: 'rgba(45,212,191,0.07)' },
   5: { edge: 'rgba(4,5,10,0.82)', wash: 'rgba(255,172,28,0.06)' },
@@ -23,6 +23,9 @@ const FLOOR_MOOD: Record<number, { edge: string; wash: string }> = {
   7: { edge: 'rgba(5,16,22,0.76)', wash: 'rgba(56,189,248,0.07)' },
   8: { edge: 'rgba(4,12,24,0.78)', wash: 'rgba(34,211,238,0.08)' },
   9: { edge: 'rgba(20,6,28,0.78)', wash: 'rgba(168,85,247,0.08)' },
+  10: { edge: 'rgba(26,16,4,0.78)', wash: 'rgba(245,158,11,0.08)' },
+  11: { edge: 'rgba(18,16,28,0.82)', wash: 'rgba(250,204,21,0.06)' },
+  12: { edge: 'rgba(18,6,10,0.82)', wash: 'rgba(245,158,11,0.05)' },
 }
 
 interface GameHudOverlayProps {
@@ -37,6 +40,10 @@ interface GameHudOverlayProps {
   onPickBrand: (choice: BrandChoice) => void
   onPickAct2?: (choice: Act2ChoiceCard) => void
   onJumpRoom?: (roomNum: number) => void
+  paused?: boolean
+  onTogglePause?: () => void
+  onOpenControls?: () => void
+  onRestartRound?: () => void
   onQuit: () => void
 }
 
@@ -52,6 +59,10 @@ export function GameHudOverlay({
   onPickBrand,
   onPickAct2,
   onJumpRoom,
+  paused = false,
+  onTogglePause,
+  onOpenControls,
+  onRestartRound,
   onQuit,
 }: GameHudOverlayProps) {
   useEffect(() => {
@@ -82,16 +93,12 @@ export function GameHudOverlay({
   const hpPct = hud && hud.maxHp > 0 ? Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100)) : 100
   const bossPct = hud && hud.bossMaxHp > 0 ? Math.max(0, Math.min(100, (hud.bossHp / hud.bossMaxHp) * 100)) : 0
   const mood = FLOOR_MOOD[hud?.floor ?? 1] ?? FLOOR_MOOD[1]
-  const moodWash = hud?.bossRage
-    ? 'rgba(220, 38, 38, 0.13)'
-    : hud?.roomCleared
-      ? 'rgba(245, 197, 66, 0.08)'
-      : mood.wash
+  const moodWash = hud?.roomCleared ? 'rgba(245, 197, 66, 0.08)' : mood.wash
   const lowHp = Boolean(hud && hpPct <= 30 && hud.hp > 0)
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-4 select-none">
-      {/* Per-floor tinted vignette + dynamic mood color grade + low-HP pulse */}
+      {/* Per-floor tinted vignette + dynamic mood color grade + top-only boss rage glow + exclusive low-HP red pulse */}
       <div
         className="pointer-events-none fixed inset-0 transition-all duration-700"
         style={{ background: `radial-gradient(ellipse at center, transparent 46%, ${mood.edge} 100%)` }}
@@ -102,6 +109,16 @@ export function GameHudOverlay({
         style={{ backgroundColor: moodWash }}
         aria-hidden="true"
       />
+      {hud?.bossRage && (
+        <div
+          className="pointer-events-none fixed inset-x-0 top-0 h-[36vh] animate-pulse"
+          style={{
+            background:
+              'linear-gradient(to bottom, rgba(245,197,66,0.22) 0%, rgba(230,57,70,0.08) 38%, transparent 100%)',
+          }}
+          aria-hidden="true"
+        />
+      )}
       {lowHp && (
         <div
           className="pointer-events-none fixed inset-0 animate-low-hp-vignette"
@@ -122,7 +139,11 @@ export function GameHudOverlay({
           <div className="bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-3 py-2 flex flex-col gap-1.5 min-w-[205px]">
             <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
               <span className="text-danger font-bold">HP {hud.hp}/{hud.maxHp}</span>
-              {hud.shield > 0 && <span className="text-success font-bold">SHD +{hud.shield}</span>}
+              {hud.act === 2 ? (
+                <span className="text-[#f43f5e] font-bold">BOMB x{hud.shield}</span>
+              ) : (
+                hud.shield > 0 && <span className="text-success font-bold">SHD +{hud.shield}</span>
+              )}
             </div>
             <div className="w-full h-2 bg-track rounded-none overflow-hidden">
               <div className="h-full bg-danger transition-all duration-100" style={{ width: `${hpPct}%` }} />
@@ -134,14 +155,11 @@ export function GameHudOverlay({
               </span>
               {hud.act === 2 && hud.act2 ? (
                 <>
-                  <span className={hud.act2.parryReady ? 'text-[#38bdf8] font-bold' : 'text-on-surface-dim'}>
-                    패링 {Math.round(hud.act2.parryCdPct * 100)}%
-                  </span>
-                  <span style={{ color: hud.soulCdPct >= 1 ? hud.act2.coreHex : '#787882' }}>
-                    {hud.act2.coreName ? `${hud.act2.coreName} Lv.${hud.act2.coreLevel}` : '파편 쇄도'} ({Math.round(hud.soulCdPct * 100)}%)
+                  <span style={{ color: hud.soulCdPct >= 1 ? '#38bdf8' : '#787882' }}>
+                    FORCE PUSH {Math.round(hud.soulCdPct * 100)}%
                   </span>
                   <span className={hud.awakeningPct >= 100 ? 'text-primary font-bold' : 'text-on-surface-dim'}>
-                    Reflog {hud.awakeningPct}%
+                    HYPER {hud.awakeningPct}%
                   </span>
                 </>
               ) : (
@@ -168,23 +186,8 @@ export function GameHudOverlay({
                     backgroundColor: `${hud.act2.echoHex}14`,
                   }}
                 >
-                  잔향 · {hud.act2.echoName}
+                  soul.json · {hud.act2.echoName}
                 </span>
-                {hud.act2.overclockStacks > 0 && (
-                  <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-xs border border-[#facc15]/60 text-[#facc15] bg-[#facc15]/10">
-                    OC {hud.act2.overclockStacks}/5
-                  </span>
-                )}
-                {(hud.act2.parryOverchargeSec ?? 0) > 0 && (
-                  <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-xs border border-[#38bdf8]/80 text-[#fde047] bg-[#38bdf8]/20 tabular-nums">
-                    ⚡ 패링 폭주 {hud.act2.parryOverchargeSec!.toFixed(1)}s
-                  </span>
-                )}
-                {hud.act2.anchorPlaced && (
-                  <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-xs border border-[#a78bfa]/70 text-[#c4b5fd] bg-[#a78bfa]/15">
-                    앵커 설치됨
-                  </span>
-                )}
                 {hud.act2.patches.map((pt) => (
                   <span
                     key={pt.id}
@@ -248,12 +251,31 @@ export function GameHudOverlay({
               {hud.roomLabel} · 잔여 {hud.enemiesLeft}
             </div>
             {hud.bossName && (
-              <div className={`w-full bg-surface/90 border rounded-xs px-3 py-1.5 flex flex-col gap-1 ${
-                hud.bossInvulnerable ? 'border-on-surface-dim' : 'border-danger/70'
-              }`}>
+              <div
+                className={`w-full bg-surface/90 border rounded-xs px-3 py-1.5 flex flex-col gap-1 transition-all duration-300 ${
+                  hud.bossInvulnerable
+                    ? 'border-on-surface-dim'
+                    : hud.bossRage
+                      ? 'border-[#f5c542] shadow-[0_0_24px_rgba(245,197,66,0.42),0_0_12px_rgba(230,57,70,0.38)]'
+                      : 'border-danger/70'
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2 font-headline text-xs font-bold">
-                  <span className={`${hud.bossInvulnerable ? 'text-on-surface-muted' : 'text-danger'} flex items-center gap-2 min-w-0`}>
+                  <span
+                    className={`${
+                      hud.bossInvulnerable
+                        ? 'text-on-surface-muted'
+                        : hud.bossRage
+                          ? 'text-[#fde047]'
+                          : 'text-danger'
+                    } flex items-center gap-2 min-w-0`}
+                  >
                     <span className="truncate">{hud.bossName}</span>
+                    {hud.bossRage && (
+                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border border-[#f5c542] text-[#fde047] bg-[#f5c542]/18 shrink-0 animate-pulse">
+                        🔥 광폭화
+                      </span>
+                    )}
                     {(hud.bossGroggySec ?? 0) > 0 && (
                       <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border border-primary/80 text-primary bg-primary/15 tabular-nums shrink-0">
                         ⚡ 그로기 {hud.bossGroggySec!.toFixed(1)}s
@@ -267,7 +289,11 @@ export function GameHudOverlay({
                 <div className="w-full h-2 bg-track overflow-hidden">
                   <div
                     className={`h-full transition-all duration-100 ${
-                      hud.bossInvulnerable ? 'bg-on-surface-dim' : 'bg-danger'
+                      hud.bossInvulnerable
+                        ? 'bg-on-surface-dim'
+                        : hud.bossRage
+                          ? 'bg-gradient-to-r from-[#e63946] via-[#f59e0b] to-[#fde047]'
+                          : 'bg-danger'
                     }`}
                     style={{ width: `${bossPct}%` }}
                   />
@@ -338,6 +364,16 @@ export function GameHudOverlay({
           >
             {bgmEnabled ? 'BGM 켜짐' : 'BGM 꺼짐'}
           </button>
+          {onTogglePause && (
+            <button
+              type="button"
+              onClick={onTogglePause}
+              className="bg-surface/85 border border-hairline hover:border-primary hover:text-primary rounded-xs px-2.5 py-1 font-mono text-xs text-on-surface-muted transition-colors cursor-pointer whitespace-nowrap"
+              title="일시정지 (ESC)"
+            >
+              ⏸ 일시정지
+            </button>
+          )}
           <button
             type="button"
             onClick={onQuit}
@@ -587,6 +623,95 @@ export function GameHudOverlay({
                   )}
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ESC Pause Menu Modal */}
+      {paused && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-40 bg-black/72 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="일시정지"
+        >
+          <div className="relative overflow-hidden w-full max-w-[360px] bg-surface/95 border border-primary/50 rounded-xs p-6 shadow-[0_24px_64px_rgba(0,0,0,0.88)] flex flex-col gap-3">
+            <div
+              className="pointer-events-none absolute inset-0 bg-repeat opacity-[0.07] mix-blend-overlay"
+              style={{ backgroundImage: 'url(/game/textures/surface-grit.webp)', backgroundSize: '320px 320px' }}
+              aria-hidden="true"
+            />
+            <div className="relative z-10 flex flex-col items-center gap-1 pb-2 border-b border-hairline">
+              <span className="font-mono text-[10px] font-bold tracking-[0.22em] text-primary">
+                PAUSED
+              </span>
+              <h2
+                className="text-4xl text-[#f7f4ec] leading-none"
+                style={{ fontFamily: "'East Sea Dokdo', 'Noto Sans KR', cursive", fontWeight: 400 }}
+              >
+                일시정지
+              </h2>
+              {hud?.roomLabel && (
+                <span className="font-mono text-[10px] text-on-surface-dim mt-1">{hud.roomLabel}</span>
+              )}
+            </div>
+
+            <div className="relative z-10 flex flex-col gap-2">
+              {onTogglePause && (
+                <button
+                  type="button"
+                  onClick={onTogglePause}
+                  className="w-full py-2.5 rounded-xs bg-primary text-[#0a0a0d] font-headline text-sm font-bold hover:brightness-110 transition-all cursor-pointer"
+                >
+                  계속하기 (ESC)
+                </button>
+              )}
+              {onOpenControls && (
+                <button
+                  type="button"
+                  onClick={onOpenControls}
+                  className="w-full py-2 rounded-xs bg-card border border-hairline hover:border-primary text-on-surface font-body text-sm transition-colors cursor-pointer"
+                >
+                  조작법 보기
+                </button>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  className={`py-2 rounded-xs bg-card border font-mono text-xs transition-colors cursor-pointer ${
+                    muted ? 'border-danger/60 text-danger' : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
+                  }`}
+                >
+                  {muted ? '🔇 효과음 꺼짐' : '🔊 효과음 켜짐'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleBgm}
+                  className={`py-2 rounded-xs bg-card border font-mono text-xs transition-colors cursor-pointer ${
+                    !bgmEnabled ? 'border-danger/60 text-danger' : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
+                  }`}
+                >
+                  {bgmEnabled ? '🎵 BGM 켜짐' : '🎵 BGM 꺼짐'}
+                </button>
+              </div>
+              {onRestartRound && (
+                <button
+                  type="button"
+                  onClick={onRestartRound}
+                  className="w-full py-2 rounded-xs bg-card border border-hairline hover:border-[#f5c542] hover:text-[#fde047] text-on-surface font-body text-sm transition-colors cursor-pointer"
+                >
+                  현재 라운드 다시 시작
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onQuit}
+                className="w-full py-2 rounded-xs bg-card border border-hairline hover:border-danger hover:text-danger text-on-surface-muted font-body text-sm transition-colors cursor-pointer"
+              >
+                타이틀로 나가기
+              </button>
             </div>
           </div>
         </div>

@@ -140,34 +140,34 @@ function getFloorSpec(floor: FloorNumber, owner: string, repo: string, commit: s
   if (floor === 7) {
     return {
       accent: '#38bdf8',
-      brushTitle: '제7층 휴지통 지옥',
-      brushQuote: '차마 영구 삭제 못 한 거다',
+      brushTitle: '제7층 휴지통 폭포',
+      brushQuote: 'soul.json 하나는 끝내 못 지웠다',
       popups: makePopups([
-        { tag: 'FATAL', title: 'RM_RF_INCOMPLETE', body: `/${owner}/${repo} moved to /trash/.limbo`, variant: 'fatal' },
-        { tag: 'WARN', title: 'git reflog HEAD@{1}', body: 'orphaned objects still reachable — recover?', variant: 'warn' },
-        { tag: '$ stderr', title: 'TRASH_BIN_OVERFLOW', body: 'compressing abandoned builds into cubes...', variant: 'terminal' },
-        { tag: 'FATAL', title: 'ZERO_DAY_PARRY_REQUIRED', body: 'press [F] to deflect red compressed cubes!', variant: 'fatal' },
-        { tag: '저승 영장', title: '[저승 심판서 · 제7조]', body: '죄목: "버려진 파일이다. 곧 영구 삭제될 뿐이다."', variant: 'court' },
-        { tag: 'WARN', title: 'WARN: DRAIN_VORTEX_ACTIVE', body: 'suction cycle every 10s — dash out of center', variant: 'warn' },
-        { tag: '$ stderr', title: 'TMP_GHOST: .swp file detected', body: 'slime splits on death unless marked by echo', variant: 'terminal' },
-        { tag: 'FATAL', title: 'GarbageExecutor.boot()', body: '제2막 삭제된 심연 · 제7층 휴지통 지옥 강하', variant: 'fatal' },
+        { tag: 'FATAL', title: 'FORMAT /FORCE INCOMPLETE', body: `/${owner}/${repo} → soul.json survived`, variant: 'fatal' },
+        { tag: 'WARN', title: 'STACK_MERGED: 4 → 1', body: 'FE/BE/DATA/SYS merged into soul.json', variant: 'warn' },
+        { tag: '$ stderr', title: 'TRASH_CHUTE_FLUSH', body: 'full-screen drain suction every 10s', variant: 'terminal' },
+        { tag: 'FATAL', title: 'FORMATION_READY [F]', body: 'toggle WIDE spread ↔ FOCUS (+25% dmg)', variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제7조]', body: '죄목: "다 지웠는데 JSON 하나만 남아 날아올랐다."', variant: 'court' },
+        { tag: 'WARN', title: 'SKILL: FORCE PUSH [E]', body: 'piercing talisman beam + homing volley', variant: 'warn' },
+        { tag: '$ stderr', title: 'LEAK_PENALTY: -5 HP', body: 'do not let wave drones slip below!', variant: 'terminal' },
+        { tag: 'FATAL', title: 'GarbageExecutorMk2.boot()', body: '제2막 1945 공중전 · 제7층 휴지통 폭포 돌입', variant: 'fatal' },
       ]),
     }
   }
   if (floor === 8) {
     return {
       accent: '#2dd4bf',
-      brushTitle: '제8층 고아 메모리 지옥',
-      brushQuote: '기억의 주소는 남아 있다',
+      brushTitle: '제8층 고아 메모리 성층권',
+      brushQuote: '기억의 주소는 하늘에 남아 있다',
       popups: makePopups([
-        { tag: 'FATAL', title: 'SIGSEGV: DANGLING_POINTER', body: `free(${owner}/${repo}) still referenced!`, variant: 'fatal' },
-        { tag: 'WARN', title: 'MEMORY_LEAK_DETECTED', body: 'coolant sludge pooling beneath heap island', variant: 'warn' },
-        { tag: '$ stderr', title: 'zombie_process.defunct', body: 'press [F] near corpse core to GC-throw!', variant: 'terminal' },
-        { tag: 'FATAL', title: 'POINTER_CHAIN_LOCKED', body: 'press [SPACE] to dash-slice red tethers!', variant: 'fatal' },
-        { tag: '저승 영장', title: '[저승 심판서 · 제8조]', body: '죄목: "참조가 끊겨 누수된다."', variant: 'court' },
-        { tag: 'WARN', title: 'GC_CORE_ARMED', body: 'throw core at boss to purge leaks & deal 4% HP', variant: 'warn' },
-        { tag: '$ stderr', title: 'free(): double free detected', body: 'reconnecting broken heap islands...', variant: 'terminal' },
-        { tag: 'FATAL', title: 'DanglingPointer.bind()', body: '제8층 고아 메모리 지옥 · 사슬 절단 개시', variant: 'fatal' },
+        { tag: 'FATAL', title: 'SIGSEGV: DANGLING_POINTER', body: `free(${owner}/${repo}) still flying!`, variant: 'fatal' },
+        { tag: 'WARN', title: 'ORBITAL_LASER_PURGE', body: '3 plasma beams sweep 1/3 vertical lane', variant: 'warn' },
+        { tag: '$ stderr', title: 'ANCHOR_TETHER_ACTIVE', body: 'destroy 3 anchor drones to expose core', variant: 'terminal' },
+        { tag: 'FATAL', title: 'POINTER_LANCE_DIVE', body: 'watch red center line & sidestep dive', variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제8조]', body: '죄목: "참조가 끊긴 채 성층권을 떠돈다."', variant: 'court' },
+        { tag: 'WARN', title: 'MINE_LAYER_SWARM', body: 'clear drifting mines before 6-way burst', variant: 'warn' },
+        { tag: '$ stderr', title: 'soul.json :: integrity ok', body: 'reconnecting lost heap addresses...', variant: 'terminal' },
+        { tag: 'FATAL', title: 'DanglingPointerShip.bind()', body: '제8층 고아 메모리 성층권 · 돌파 개시', variant: 'fatal' },
       ]),
     }
   }
@@ -175,16 +175,67 @@ function getFloorSpec(floor: FloorNumber, owner: string, repo: string, commit: s
     return {
       accent: '#a855f7',
       brushTitle: '제9층 무한 루프 천궁',
-      brushQuote: '끝나지 않는 반복을 끊어라',
+      brushQuote: '끝나지 않는 반복을 뚫어라',
       popups: makePopups([
-        { tag: 'FATAL', title: 'DEADLOCK: while (true) {}', body: `${owner}/${repo} thread frozen in sky loop`, variant: 'fatal' },
-        { tag: 'WARN', title: 'FORK_BOMB_DETECTED', body: 'splitter drones divide on kill — focus burst!', variant: 'warn' },
-        { tag: '$ stderr', title: 'SIGSTOP: stack overflow depth 9999', body: 'cross-laser sweep imminent — [SHIFT] dodge', variant: 'terminal' },
-        { tag: 'FATAL', title: 'MUTEX_STARVATION', body: 'destroy both shield nodes to expose core', variant: 'fatal' },
+        { tag: 'FATAL', title: 'DEADLOCK: while (true) {}', body: `${owner}/${repo} locked in infinite loop`, variant: 'fatal' },
+        { tag: 'WARN', title: 'TIME_REWIND_DETECTED', body: 'enemy bullets reverse direction for 1.5s!', variant: 'warn' },
+        { tag: '$ stderr', title: 'LOOP_PORTAL_DETECTED', body: 'destroy portal: clear bullets + HYPER +35% + boss dmg', variant: 'terminal' },
+        { tag: 'FATAL', title: 'CROSS_LASER_SWEEP', body: 'rotating 4-way beam — hold Shift to dodge', variant: 'fatal' },
         { tag: '저승 영장', title: '[저승 심판서 · 제9조]', body: '죄목: "탈출 조건 없는 반복문으로 하늘을 가두었다."', variant: 'court' },
-        { tag: 'WARN', title: 'CORE_OVERLOAD_BEAM', body: 'parry [F] crimson cores for massive counter dmg', variant: 'warn' },
-        { tag: '$ stderr', title: 'kernel: task blocked for more than 120s', body: 'breaking infinite recursion...', variant: 'terminal' },
+        { tag: 'WARN', title: 'MUTEX_SHIELD_NODES', body: 'destroy both nodes with [F] FOCUS mode', variant: 'warn' },
+        { tag: '$ stderr', title: 'FORCE_PUSH --force', body: 'breaking infinite recursion via soul.json', variant: 'terminal' },
         { tag: 'FATAL', title: 'DeadlockOverlord.boot()', body: '제9층 무한 루프 천궁 · 돌파 개시', variant: 'fatal' },
+      ]),
+    }
+  }
+  if (floor === 10) {
+    return {
+      accent: '#f59e0b',
+      brushTitle: '제10층 롤백 시간협곡',
+      brushQuote: '되감겨도 앞으로 뚫는다',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'GIT_RESET --hard HEAD~1', body: `${owner}/${repo} timeline reverting upward!`, variant: 'fatal' },
+        { tag: 'WARN', title: 'REVERSE_ORBITAL_BARRAGE', body: 'bottom → top golden laser lane — sidestep!', variant: 'warn' },
+        { tag: '$ stderr', title: 'PHASE_CORE_SYNC', body: 'boss rollback flips purple ↔ red core!', variant: 'terminal' },
+        { tag: 'FATAL', title: 'CHRONOS_SURGE_ROUND', body: 'slow shots suddenly accelerate forward', variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제10조]', body: '죄목: "시간을 거슬러 커밋을 지우려 한다."', variant: 'court' },
+        { tag: 'WARN', title: 'CLOCKHAND_DUAL_LASER', body: 'minute hand (slow) + second hand (fast)', variant: 'warn' },
+        { tag: '$ stderr', title: 'soul.json :: reflog locked', body: 'destroy 2 hourglass engines → slow time & awaken Rage', variant: 'terminal' },
+        { tag: 'FATAL', title: 'RevertChronos.boot()', body: '제10층 롤백 시간협곡 · 돌파 개시', variant: 'fatal' },
+      ]),
+    }
+  }
+  if (floor === 11) {
+    return {
+      accent: '#facc15',
+      brushTitle: '제11층 루트 권한 성역',
+      brushQuote: '관리자 권한도 404 앞엔 무력하다',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'HTTP 403 Forbidden', body: `sudo access denied for /${owner}/${repo}`, variant: 'fatal' },
+        { tag: 'WARN', title: 'FIREWALL_GATE_SWEEP', body: 'pass through the green 200 OK gap!', variant: 'warn' },
+        { tag: '$ stderr', title: 'ROOT_OVERRIDE', body: '200 OK pass grants 1.6x damage for 3.5s', variant: 'terminal' },
+        { tag: 'FATAL', title: 'KILL -9', body: 'tracking execution beam — break line on lock!', variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제11조]', body: '죄목: "허가 없는 배포 시도. 루트 권한 박탈."', variant: 'court' },
+        { tag: 'WARN', title: '403 GRID LOCK', body: '2 green 200 OK safe tiles inside 3x2 grid', variant: 'warn' },
+        { tag: '$ stderr', title: 'AUTH_SHIELD_NODES', body: 'destroy 2 auth nodes to awaken ROOT PANIC', variant: 'terminal' },
+        { tag: 'FATAL', title: 'KernelArchitect.boot()', body: '제11층 루트 권한 성역 · 돌파 개시', variant: 'fatal' },
+      ]),
+    }
+  }
+  if (floor === 12) {
+    return {
+      accent: '#e63946',
+      brushTitle: '제12층 진·염라전',
+      brushQuote: '삭제 따윈 없다 — HTTP 200 OK로 배포한다',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'TARGET: /dev/null', body: `sudo rm -rf /${owner}/${repo}/soul.json`, variant: 'fatal' },
+        { tag: 'WARN', title: 'FORMAT /FORCE CHARGING', body: 'collect 3 golden soul.json shards to counter!', variant: 'warn' },
+        { tag: '$ stderr', title: 'SOUL_RESONANCE', body: '3/3 shards cancel wipe + stun boss (-1500)', variant: 'terminal' },
+        { tag: 'FATAL', title: 'KARMA_SCALES_ACTIVE', body: 'shatter both balance turrets to open mirror core', variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 최종 판결]', body: '죄목: "끝내 포기하지 않았다. 이제 마지막 시험이다."', variant: 'court' },
+        { tag: 'WARN', title: 'ZERO-DAY AWAKENING', body: 'Phase 3 full dreadnought zoom-out reveal!', variant: 'warn' },
+        { tag: '$ stderr', title: 'HTTP 200 OK :: standby', body: 'overdrive HYPER & FORCE PUSH unlocked in Phase 3', variant: 'terminal' },
+        { tag: 'FATAL', title: 'TrueYeomra.ascend()', body: '제12층 진·염라전 · 최종 결전 개시', variant: 'fatal' },
       ]),
     }
   }

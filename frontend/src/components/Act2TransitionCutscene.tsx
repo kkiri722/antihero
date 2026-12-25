@@ -54,32 +54,32 @@ export function Act2TransitionCutscene({ onComplete }: Act2TransitionCutscenePro
         durationMs: 5000,
         headline: (
           <>
-            갓이 벗겨지고, 1막의 힘이 <span className={RED}>모두 빨려 들어갔다</span>.
+            갓이 벗겨지고, 네 갈래 스택이 <span className={RED}>모두 지워졌다</span>.
           </>
         ),
-        sub: '사공들 사이에 소문만 돌던 맨 밑바닥으로 둘이 추락한다.',
+        sub: '프론트·백·데이터·시스템 — 염라의 FORMAT /FORCE가 폴더째 심연으로 밀어 넣는다.',
       },
       {
-        tag: '03 / 05 · 404 부적 각성',
+        tag: '03 / 05 · soul.json 각성',
         image: '/game/story/act2_3.webp',
         durationMs: 5400,
         headline: (
           <>
-            그 순간, 흩어진 부적들이 <span className={GOLD}>날개</span>로 돋아났다.
+            남은 건 단 하나의 <span className={GOLD}>soul.json</span> — 부적이 날개로 돋아났다.
           </>
         ),
         sub: (
           <>
-            갓 아래 숨겨 두었던 옛 서기의 빛 — <span className={GOLD}>황금 후광</span>이 어둠을 가른다.
+            프로젝트의 영혼만 남은 마지막 JSON 파일이 <span className={GOLD}>황금 후광과 404 날개</span>로 깨어난다.
           </>
         ),
       },
       {
-        tag: '04 / 05 · 7층 휴지통 지옥',
+        tag: '04 / 05 · 7층 휴지통 폭포',
         image: '/game/story/act2_4.webp',
         durationMs: 5200,
-        headline: '“싹 비웠다더니, 이건 못 지웠네.”',
-        sub: '지옥 바닥의 중력이 무거워 날개는 아직 못 펴도, 두 발은 멀쩡하다.',
+        headline: '“싹 비웠다더니, soul.json 하나는 못 지웠네.”',
+        sub: '영혼기 편대와 함께 7층 휴지통 폭포의 하늘로 치솟는다.',
       },
       {
         tag: '05 / 05 · 제2막 개막',
@@ -87,10 +87,10 @@ export function Act2TransitionCutscene({ onComplete }: Act2TransitionCutscenePro
         durationMs: 5800,
         headline: (
           <>
-            “이제 다시 <span className={GOLD}>기어올라 갈</span> 차례다.”
+            “이제 <span className={GOLD}>삭제된 하늘을 뚫고</span> 올라갈 차례다.”
           </>
         ),
-        sub: '제2막 [7~8층]이 열렸습니다.',
+        sub: '제2막 [7~12층 · 1945 공중전]이 열렸습니다.',
         isClimax: true,
       },
     ],

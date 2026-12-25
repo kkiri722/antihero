@@ -116,6 +116,8 @@ export class Floor4Controller implements FloorController {
   private currentShape: Floor4Shape = 'rect'
   private bossOverlayGfx?: Phaser.GameObjects.Graphics
   private prismGfx?: Phaser.GameObjects.Graphics
+  private midbossAuraRing?: Phaser.GameObjects.Image
+  private midbossAuraGlow?: Phaser.GameObjects.Image
   private cloneTestTriggered = false
   private volleyTimers: Phaser.Time.TimerEvent[] = []
   private cloneTest: {
@@ -748,6 +750,8 @@ export class Floor4Controller implements FloorController {
       this.bossOverlayGfx?.clear()
       this.bossOverlayDrawn = false
     }
+    this.midbossAuraRing?.setVisible(false)
+    this.midbossAuraGlow?.setVisible(false)
   }
 
   updateEnemy(
@@ -888,22 +892,73 @@ export class Floor4Controller implements FloorController {
       return
     }
 
-    // Mid-boss: 만화경 호법 (real glows crimson-magenta vs translucent cyan fake clone!)
+    // Mid-boss: 만화경 호법 (painterly crimson seal aura + 2 mirror illusion clones at 75% & 40% HP!)
     if (e.kind === 'midboss-f4') {
       e.x += (dx / dist) * e.speed * 0.68 * moveMult * dt + e.vx * dt
       e.y += (dy / dist) * e.speed * 0.68 * moveMult * dt + e.vy * dt
-      if (this.bossOverlayGfx) {
-        this.bossOverlayGfx.lineStyle(3, 0xf43f5e, 0.52 + Math.sin(host.nowMs * 0.01) * 0.2)
-        this.bossOverlayGfx.strokeCircle(e.x, e.y - 44, 58)
-        this.bossOverlayDrawn = true
+      if (!this.midbossAuraGlow) {
+        this.midbossAuraGlow = host.scene.add
+          .image(e.x, e.y - 8, 'fx-glow')
+          .setDepth(10)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setTint(0xf43f5e)
+          .setScale(1.25, 0.72)
+          .setAlpha(0.24)
       }
-      e.attackTimer -= dt
-      if (!e.phaseSummoned && e.hp <= e.maxHp * 0.75) {
-        e.phaseSummoned = true
-        host.setBossBanner('만화경 호법 — 붉은 테두리가 진짜다!', 2.2)
-        host.spawnPortalEnemy('doppelganger', Phaser.Math.Clamp(e.x + (e.x > 1024 ? -220 : 220), 440, 1608), e.y, false)
+      if (!this.midbossAuraRing) {
+        this.midbossAuraRing = host.scene.add
+          .image(e.x, e.y - 8, 'fx-ring-brush')
+          .setDepth(11)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setTint(0xf43f5e)
+          .setScale(0.68, 0.42)
+          .setAlpha(0.62)
+      }
+      const auraPulse = 0.56 + Math.sin(host.nowMs * 0.008) * 0.14
+      this.midbossAuraGlow
+        .setVisible(true)
+        .setPosition(e.x, e.y - 8)
+        .setAlpha(0.2 + Math.sin(host.nowMs * 0.008) * 0.06)
+      this.midbossAuraRing
+        .setVisible(true)
+        .setPosition(e.x, e.y - 8)
+        .setAlpha(auraPulse)
+        .setRotation(this.midbossAuraRing.rotation + dt * 1.4)
+
+      e.phaseStage = e.phaseStage ?? 0
+      if ((e.phaseStage === 0 && e.hp <= e.maxHp * 0.75) || (e.phaseStage === 1 && e.hp <= e.maxHp * 0.4)) {
+        e.phaseStage += 1
+        const slots = [
+          { x: Phaser.Math.Clamp(e.x - 240, 420, 1628), y: Phaser.Math.Clamp(e.y, 320, 880) },
+          { x: Phaser.Math.Clamp(e.x, 420, 1628), y: Phaser.Math.Clamp(e.y, 320, 880) },
+          { x: Phaser.Math.Clamp(e.x + 240, 420, 1628), y: Phaser.Math.Clamp(e.y, 320, 880) },
+        ]
+        for (let i = slots.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1))
+          const tmp = slots[i]
+          slots[i] = slots[j]
+          slots[j] = tmp
+        }
+        e.x = slots[0].x
+        e.y = slots[0].y
+        host.spawnRing(e.x, e.y - 40, 0xf43f5e, 120)
+        for (let cIdx = 1; cIdx <= 2; cIdx++) {
+          const pos = slots[cIdx]
+          const beforeLen = host.enemies.length
+          host.spawnEnemy('doppelganger', pos.x, pos.y, false)
+          const clone = host.enemies.length > beforeLen ? host.enemies[host.enemies.length - 1] : null
+          if (clone && clone.kind === 'doppelganger') {
+            clone.sprite.setTexture('midboss-f4').setOrigin(0.5, 0.94).setScale(0.44).setTint(0x67e8f9).setAlpha(0.72)
+            clone.hp = 750
+            clone.maxHp = 750
+            clone.radius = 44
+          }
+          host.spawnRing(pos.x, pos.y - 40, 0x22d3ee, 110)
+        }
+        host.setBossBanner('만화경 호법 — 환영 분신 전개! 진홍 인장이 진짜다!', 2.4)
         playSound('gong')
       }
+      e.attackTimer -= dt
       if (e.attackTimer <= 0) {
         e.patternStep = (e.patternStep + 1) % 2
         if (e.patternStep === 0) {
@@ -1141,7 +1196,7 @@ export class Floor4Controller implements FloorController {
 
   getBossMeta(boss: EnemyEntity): BossHudMeta | null {
     if (boss.kind === 'midboss-f4') {
-      return { name: "쌍둥이 상 '만화경 호법' [중간보스]", invulnerable: false, status: '붉은 테두리가 진짜!' }
+      return { name: "쌍둥이 상 '만화경 호법' [중간보스]", invulnerable: false, status: '진홍 인장 오라가 진짜!' }
     }
     if (boss.kind !== 'boss-f4') return null
     const name = boss.isRage ? "투영판관 '천면거울' [파쇄]" : "투영판관 '천면거울'"
@@ -1211,6 +1266,10 @@ export class Floor4Controller implements FloorController {
       this.bossOverlayDrawn = false
     }
     this.prismGfx?.clear()
+    this.midbossAuraRing?.destroy()
+    this.midbossAuraRing = undefined
+    this.midbossAuraGlow?.destroy()
+    this.midbossAuraGlow = undefined
   }
 
   destroy(): void {

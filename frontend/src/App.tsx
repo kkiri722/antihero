@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Act2EndingCutscene } from './components/Act2EndingCutscene'
 import { Act2TransitionCutscene } from './components/Act2TransitionCutscene'
 import { BuildCrashOverlay } from './components/BuildCrashOverlay'
 import { ControlsGuideModal } from './components/ControlsGuideModal'
@@ -40,7 +41,7 @@ import {
 import { buildStyleProfile } from './game/stylePresets'
 import type { BrandChoice, HudSnapshot, RepoSoulProfile, RunConfig, RunVerdict, SoulAxis } from './game/types'
 
-type Screen = 'title' | 'briefing' | 'cutscene' | 'act2cutscene' | 'playing' | 'verdict'
+type Screen = 'title' | 'briefing' | 'cutscene' | 'act2cutscene' | 'act2ending' | 'playing' | 'verdict'
 
 interface ArenaSceneHandle {
   applyBrandChoice(choice: BrandChoice): void
@@ -48,6 +49,7 @@ interface ArenaSceneHandle {
   jumpToRoom(roomNum: number): void
   resumeFromFloorTransition(): void
   resumeFromControlsGuide(): void
+  setUserPaused(paused: boolean): void
 }
 
 const LAST_URL_KEY = 'ah_v3_last_repo'
@@ -106,6 +108,7 @@ function App() {
   const [act2Choices, setAct2Choices] = useState<Act2ChoiceModalPayload | null>(null)
   const [crashFloor, setCrashFloor] = useState<FloorNumber | null>(null)
   const [controlsGuideAct, setControlsGuideAct] = useState<ControlsGuideAct | null>(null)
+  const [paused, setPaused] = useState(false)
   const [chapter, setChapter] = useState<1 | 2>(1)
   const [startRoom, setStartRoom] = useState<number>(1)
   const [verdict, setVerdict] = useState<RunVerdict | null>(null)
@@ -121,6 +124,8 @@ function App() {
   const [bgmAutoplayBlocked, setBgmAutoplayBlocked] = useState<boolean>(() => isBgmAutoplayBlocked())
   const [runSeed, setRunSeed] = useState(0)
   const [cutsceneNextScreen, setCutsceneNextScreen] = useState<'playing' | 'title'>('playing')
+  const [act2CutsceneNextScreen, setAct2CutsceneNextScreen] = useState<'playing' | 'title'>('title')
+  const [act2EndingNextScreen, setAct2EndingNextScreen] = useState<'verdict' | 'title'>('verdict')
   const [gameLoading, setGameLoading] = useState(false)
   const [act2Unlocked, setAct2Unlocked] = useState<boolean>(() => {
     try {
@@ -193,6 +198,8 @@ function App() {
       setBgmTrack('intro_cutscene')
     } else if (screen === 'act2cutscene') {
       setBgmTrack('act2_cutscene')
+    } else if (screen === 'act2ending') {
+      setBgmTrack('act2_ending')
     } else if (screen === 'verdict') {
       setBgmTrack('result')
     }
@@ -273,12 +280,33 @@ function App() {
     }
   }, [])
 
+  const setGamePaused = useCallback((next: boolean) => {
+    setPaused(next)
+    sceneRef.current?.setUserPaused(next)
+  }, [])
+
+  useEffect(() => {
+    if (screen !== 'playing') {
+      setPaused(false)
+      return
+    }
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || ev.repeat) return
+      if (brandChoices || act2Choices || crashFloor !== null || controlsGuideAct !== null || gameLoading) return
+      ev.preventDefault()
+      setGamePaused(!paused)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [screen, paused, brandChoices, act2Choices, crashFloor, controlsGuideAct, gameLoading, setGamePaused])
+
   const launchGameRun = (overrideRoom?: number, preserveRunId = false, hardModeOverride?: boolean | null) => {
     if (!preserveRunId || !activeRunIdRef.current) {
       activeRunIdRef.current = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
     }
     retryRoomRef.current = overrideRoom ?? null
     resumedHardModeRef.current = hardModeOverride ?? null
+    setPaused(false)
     setBrandChoices(null)
     setAct2Choices(null)
     setCrashFloor(null)
@@ -367,6 +395,31 @@ function App() {
     setScreen('cutscene')
   }
 
+  const handleStartAct2 = (withCutscene: boolean) => {
+    unlockAudio()
+    const next = buildStyleProfile('frontend')
+    setProfile(next)
+    profileRef.current = next
+    setMainAxis(next.main_axis)
+    setSubAxis(next.sub_axis)
+    setInvertTraits(false)
+    setErrorMsg(null)
+    setChapter(2)
+    const targetRoom =
+      devEnabled && startRoomRef.current >= ACT2_FIRST_ROOM
+        ? startRoomRef.current
+        : ACT2_FIRST_ROOM
+    setStartRoom(targetRoom)
+    startRoomRef.current = targetRoom
+    if (withCutscene) {
+      setAct2CutsceneNextScreen('playing')
+      setVerdict(null)
+      setScreen('act2cutscene')
+    } else {
+      launchGameRun(targetRoom)
+    }
+  }
+
   const handlePickBrand = useCallback((choice: BrandChoice) => {
     setBrandChoices(null)
     sceneRef.current?.applyBrandChoice(choice)
@@ -383,6 +436,7 @@ function App() {
   }, [])
 
   const handleJumpRoom = useCallback((roomNum: number) => {
+    setGamePaused(false)
     setBrandChoices(null)
     setAct2Choices(null)
     setCrashFloor(null)
@@ -510,6 +564,7 @@ function App() {
           // Ignore storage restrictions
         }
         setAct2Unlocked(true)
+        setAct2CutsceneNextScreen('title')
         setScreen('act2cutscene')
       } else if (res.cleared && (res.act ?? 1) === 2 && res.reachedRoom >= TOTAL_ROOMS) {
         try {
@@ -518,7 +573,8 @@ function App() {
           // Ignore storage restrictions
         }
         setAct2Cleared(true)
-        setScreen('verdict')
+        setAct2EndingNextScreen('verdict')
+        setScreen('act2ending')
       } else {
         setScreen('verdict')
       }
@@ -622,8 +678,19 @@ function App() {
           onPickBrand={handlePickBrand}
           onPickAct2={handlePickAct2}
           onJumpRoom={devEnabled ? handleJumpRoom : undefined}
+          paused={paused}
+          onTogglePause={() => setGamePaused(!paused)}
+          onOpenControls={() => {
+            setPaused(false)
+            setControlsGuideAct(hud?.act ?? (startRoomRef.current >= ACT2_FIRST_ROOM ? 2 : 1))
+          }}
+          onRestartRound={() => {
+            setGamePaused(false)
+            launchGameRun(hud?.room ?? startRoomRef.current, true, Boolean(karmaHardMode))
+          }}
           onQuit={() => {
             retryRoomRef.current = null
+            setGamePaused(false)
             setBrandChoices(null)
             setAct2Choices(null)
             setCrashFloor(null)
@@ -645,6 +712,7 @@ function App() {
             act={controlsGuideAct}
             onConfirm={() => {
               setControlsGuideAct(null)
+              setGamePaused(false)
               sceneRef.current?.resumeFromControlsGuide()
             }}
           />
@@ -657,8 +725,29 @@ function App() {
     return (
       <Act2TransitionCutscene
         onComplete={() => {
-          setScreen(verdict ? 'verdict' : 'title')
+          if (act2CutsceneNextScreen === 'playing') {
+            setAct2CutsceneNextScreen('title')
+            const targetRoom =
+              devEnabled && startRoomRef.current >= ACT2_FIRST_ROOM
+                ? startRoomRef.current
+                : ACT2_FIRST_ROOM
+            launchGameRun(targetRoom)
+          } else {
+            setChapter(2)
+            setStartRoom(ACT2_FIRST_ROOM)
+            setVerdict(null)
+            setScreen('title')
+          }
         }}
+      />
+    )
+  }
+
+  if (screen === 'act2ending') {
+    return (
+      <Act2EndingCutscene
+        repoLabel={profile ? `${profile.owner}/${profile.repo}` : null}
+        onComplete={() => setScreen(act2EndingNextScreen)}
       />
     )
   }
@@ -722,13 +811,20 @@ function App() {
         onToggleBgm={handleToggleBgm}
         onSummon={(u) => void requestSummon(u)}
         onStyleStart={handleStyleStart}
+        onStartAct2={handleStartAct2}
         onWatchIntro={() => {
           setCutsceneNextScreen('title')
           setScreen('cutscene')
         }}
         onWatchAct2Cutscene={() => {
+          setAct2CutsceneNextScreen('title')
           setVerdict(null)
           setScreen('act2cutscene')
+        }}
+        onWatchAct2Ending={() => {
+          unlockAudio()
+          setAct2EndingNextScreen('title')
+          setScreen('act2ending')
         }}
         startRoom={startRoom}
         onChangeStartRoom={setStartRoom}

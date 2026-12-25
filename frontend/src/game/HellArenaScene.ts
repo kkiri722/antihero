@@ -154,6 +154,7 @@ export class HellArenaScene extends Phaser.Scene {
   private controlsGuideState: ControlsGuideState = createControlsGuideState()
   private controlsGuidePaused = false
   private controlsGuidePauseStartMs = 0
+  private userPaused = false
 
   private camFocusX = WORLD_W / 2
   private camFocusY = 660
@@ -697,7 +698,7 @@ export class HellArenaScene extends Phaser.Scene {
 
     this.inputAdapter = new DesktopInputAdapter(this)
     this.qteKeyHandler = (ev: KeyboardEvent) => {
-      if (ev.repeat || !this.activeQte || this.runEnded || this.roomPaused || this.floorIntroPaused || this.controlsGuidePaused) return
+      if (ev.repeat || !this.activeQte || this.runEnded || this.roomPaused || this.floorIntroPaused || this.controlsGuidePaused || this.userPaused) return
       let key: RaidKey | null = null
       if (ev.code === 'ArrowUp') key = 'UP'
       else if (ev.code === 'ArrowDown') key = 'DOWN'
@@ -1017,6 +1018,16 @@ export class HellArenaScene extends Phaser.Scene {
       return
     }
     this.inputAdapter.reset()
+  }
+
+  setUserPaused(paused: boolean): void {
+    if (this.userPaused === paused) return
+    this.userPaused = paused
+    if (paused) this.scene.pause()
+    else {
+      this.scene.resume()
+      this.inputAdapter?.reset()
+    }
   }
 
   applyAct2Choice(card: Act2ChoiceCard): void {
@@ -2097,20 +2108,8 @@ export class HellArenaScene extends Phaser.Scene {
       pil.glow.setAlpha(0.14 + Math.sin(nowSec * 2.2 + pi * 1.7) * 0.05)
     }
 
-    // Boss Phase-2 crimson edge vignette pulse
-    const activeBoss = this.enemies.find((e) => isBossKind(e.kind))
-    if (activeBoss && activeBoss.hp <= activeBoss.maxHp * 0.5 && !this.runEnded) {
-      this.bossVignetteGfx.clear()
-      this.bossVignetteDrawn = true
-      const vAlpha = 0.06 + Math.sin(nowSec * 4.5) * 0.04
-      const vw = this.scale.width
-      const vh = this.scale.height
-      this.bossVignetteGfx.fillStyle(0xe63946, vAlpha)
-      this.bossVignetteGfx.fillRect(0, 0, vw, 18)
-      this.bossVignetteGfx.fillRect(0, vh - 18, vw, 18)
-      this.bossVignetteGfx.fillRect(0, 18, 18, vh - 36)
-      this.bossVignetteGfx.fillRect(vw - 18, 18, 18, vh - 36)
-    } else if (this.bossVignetteDrawn) {
+    // Clear legacy boss border so crimson screen edge stays exclusive to player low HP
+    if (this.bossVignetteDrawn) {
       this.bossVignetteGfx.clear()
       this.bossVignetteDrawn = false
     }
@@ -3152,17 +3151,21 @@ export class HellArenaScene extends Phaser.Scene {
       }
     }
 
-    // Backend Main Lv.3: Load-balancing electric fence linking ALL active turrets
-    if (beMainLv >= 3 && this.turrets.length >= 2) {
-      const pulse = 0.65 + Math.sin(this.time.now * 0.025) * 0.25
+    // Backend electric fence: Lv.3 links ALL turrets; Ult turrets ALWAYS link together at any level!
+    const linkedTurrets =
+      beMainLv >= 3 && this.turrets.length >= 2
+        ? this.turrets
+        : this.turrets.filter((t) => t.isUlt)
+    if (linkedTurrets.length >= 2) {
+      const pulse = 0.8 + Math.sin(this.time.now * 0.008) * 0.14
       this.turretLinkTick -= dt
       const dealTick = this.turretLinkTick <= 0
       if (dealTick) this.turretLinkTick = 0.35
       const hitSet = new Set<number>()
-      for (let i = 0; i < this.turrets.length; i++) {
-        for (let j = i + 1; j < this.turrets.length; j++) {
-          const a = this.turrets[i]
-          const b = this.turrets[j]
+      for (let i = 0; i < linkedTurrets.length; i++) {
+        for (let j = i + 1; j < linkedTurrets.length; j++) {
+          const a = linkedTurrets[i]
+          const b = linkedTurrets[j]
           this.turretLinkGfx.lineStyle(7, 0xf59e0b, pulse * 0.48)
           this.turretLinkGfx.lineBetween(a.x, a.y - 32, b.x, b.y - 32)
           this.turretLinkGfx.lineStyle(2.5, 0xfff5d6, pulse)

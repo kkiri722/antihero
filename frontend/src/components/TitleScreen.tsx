@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { LEGACY_ECHO_FROM_AXIS, LEGACY_ECHO_META } from '../game/Act2LoadoutTracker'
 import { ALL_FLOOR_ROOMS, getFloorNumberForRoom, isFloorEntryRoom } from '../game/enemyRegistry'
 import { formatCheckpointDate, type RunCheckpoint } from '../game/runCheckpoints'
 import { ALL_AXES, AXIS_META, type SoulAxis } from '../game/types'
@@ -25,8 +24,10 @@ interface TitleScreenProps {
   onToggleBgm: () => void
   onSummon: (githubUrl: string) => void
   onStyleStart: (axis: SoulAxis) => void
+  onStartAct2: (withCutscene: boolean) => void
   onWatchIntro: () => void
   onWatchAct2Cutscene: () => void
+  onWatchAct2Ending?: () => void
   startRoom: number
   onChangeStartRoom: (roomNum: number) => void
   showDevTools: boolean
@@ -77,8 +78,10 @@ export function TitleScreen({
   onToggleBgm,
   onSummon,
   onStyleStart,
+  onStartAct2,
   onWatchIntro,
   onWatchAct2Cutscene,
+  onWatchAct2Ending,
   startRoom,
   onChangeStartRoom,
   showDevTools,
@@ -146,9 +149,9 @@ export function TitleScreen({
       {/* Trailer-style underworld key art backdrop */}
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
         <img
-          src="/game/arenas/title-bg.webp"
+          src={chapter === 2 ? '/game/arenas/title-bg-act2.webp' : '/game/arenas/title-bg.webp'}
           alt=""
-          className="w-full h-full object-cover object-top opacity-[0.84] select-none"
+          className="w-full h-full object-cover object-top opacity-[0.88] select-none transition-opacity duration-300"
         />
         <div
           className="absolute inset-x-0 bottom-0 h-[65%] overflow-hidden opacity-[0.24] mix-blend-screen"
@@ -294,10 +297,10 @@ export function TitleScreen({
           </button>
           <button
             type="button"
-            onClick={onWatchIntro}
+            onClick={chapter === 2 ? onWatchAct2Cutscene : onWatchIntro}
             className="px-2.5 py-1.5 rounded-xs border border-white/12 bg-[#080a10]/72 backdrop-blur-md font-body text-[11px] text-on-surface-muted hover:border-primary hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
           >
-            오프닝
+            {chapter === 2 ? '2막 컷신' : '오프닝'}
           </button>
         </div>
       </header>
@@ -307,8 +310,13 @@ export function TitleScreen({
           <div className="w-full max-w-[920px] flex flex-col items-center gap-4 py-2">
             <div className="relative flex items-center justify-center">
               <div
-                className="pointer-events-none absolute w-[280px] h-[280px] rounded-full blur-3xl opacity-45"
-                style={{ background: 'radial-gradient(circle, rgba(56,189,248,0.18) 0%, rgba(245,197,66,0.22) 45%, transparent 72%)' }}
+                className="pointer-events-none absolute w-[280px] h-[280px] rounded-full blur-3xl opacity-50 transition-all duration-500"
+                style={{
+                  background:
+                    chapter === 2
+                      ? 'radial-gradient(circle, rgba(56,189,248,0.34) 0%, rgba(245,197,66,0.24) 48%, transparent 74%)'
+                      : 'radial-gradient(circle, rgba(56,189,248,0.18) 0%, rgba(245,197,66,0.22) 45%, transparent 72%)',
+                }}
                 aria-hidden="true"
               />
               <div
@@ -317,9 +325,19 @@ export function TitleScreen({
                 aria-hidden="true"
               />
               <img
-                src={errorMsg || emptyHint ? '/mascot/angry.webp' : '/mascot/basic.webp'}
-                alt="사공사자"
-                className="relative z-10 w-[184px] h-[184px] sm:w-[228px] sm:h-[228px] object-contain select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.84)]"
+                src={
+                  chapter === 2
+                    ? '/mascot/angel-idle.webp'
+                    : errorMsg || emptyHint
+                      ? '/mascot/angry.webp'
+                      : '/mascot/basic.webp'
+                }
+                alt={chapter === 2 ? '404 천사 사공사자' : '사공사자'}
+                className={
+                  chapter === 2
+                    ? 'relative z-10 w-[200px] h-[200px] sm:w-[244px] sm:h-[244px] object-contain select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.84)]'
+                    : 'relative z-10 w-[184px] h-[184px] sm:w-[228px] sm:h-[228px] object-contain select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.84)]'
+                }
               />
             </div>
 
@@ -363,20 +381,22 @@ export function TitleScreen({
                       '0 2px 6px rgba(0,0,0,0.95), 0 8px 20px rgba(0,0,0,0.92), 0 18px 36px rgba(0,0,0,0.72)',
                   }}
                 >
-                  이승에 멈춘 인연,
+                  {chapter === 2 ? '삭제된 하늘을 뚫고,' : '이승에 멈춘 인연,'}
                 </span>
                 <span
                   className="relative bg-clip-text text-transparent"
                   style={{
                     backgroundImage:
-                      'linear-gradient(180deg, #ffffff 0%, #f6f3ec 56%, #d2cbc0 100%)',
+                      chapter === 2
+                        ? 'linear-gradient(180deg, #f0f9ff 0%, #bae6fd 58%, #7dd3fc 100%)'
+                        : 'linear-gradient(180deg, #ffffff 0%, #f6f3ec 56%, #d2cbc0 100%)',
                   }}
                 >
-                  이승에 멈춘 인연,
+                  {chapter === 2 ? '삭제된 하늘을 뚫고,' : '이승에 멈춘 인연,'}
                 </span>
               </span>
 
-              {/* Line 2: Deep vermilion-red dry-brush calligraphy with crimson ember glow */}
+              {/* Line 2: Vermilion-red for Act 1, Sky Cyan-Gold for Act 2 */}
               <span
                 className="relative block text-[66px] sm:text-[94px] leading-[0.92] tracking-[0.055em] -mt-1"
                 style={{ filter: 'url(#ah-brush-ink)' }}
@@ -386,30 +406,36 @@ export function TitleScreen({
                   className="pointer-events-none absolute inset-0 text-transparent"
                   style={{
                     textShadow:
-                      '0 3px 8px rgba(0,0,0,0.96), 0 10px 26px rgba(0,0,0,0.92), 0 0 32px rgba(230,57,70,0.52), 0 0 60px rgba(153,27,27,0.38)',
+                      chapter === 2
+                        ? '0 3px 8px rgba(0,0,0,0.96), 0 10px 26px rgba(0,0,0,0.92), 0 0 32px rgba(56,189,248,0.52), 0 0 60px rgba(245,197,66,0.34)'
+                        : '0 3px 8px rgba(0,0,0,0.96), 0 10px 26px rgba(0,0,0,0.92), 0 0 32px rgba(230,57,70,0.52), 0 0 60px rgba(153,27,27,0.38)',
                   }}
                 >
-                  저승을 깨고 꺼내라
+                  {chapter === 2 ? 'soul.json으로 비상하라' : '저승을 깨고 꺼내라'}
                 </span>
                 <span
                   className="relative bg-clip-text text-transparent"
                   style={{
                     backgroundImage:
-                      'linear-gradient(180deg, #ff6b6b 0%, #e63946 44%, #991b1b 100%)',
+                      chapter === 2
+                        ? 'linear-gradient(180deg, #7dd3fc 0%, #38bdf8 46%, #f5c542 100%)'
+                        : 'linear-gradient(180deg, #ff6b6b 0%, #e63946 44%, #991b1b 100%)',
                   }}
                 >
-                  저승을 깨고 꺼내라
+                  {chapter === 2 ? 'soul.json으로 비상하라' : '저승을 깨고 꺼내라'}
                 </span>
               </span>
 
-              {/* Subtle hand-swept red ink underline streak */}
+              {/* Subtle hand-swept ink underline streak */}
               <span
                 aria-hidden="true"
                 className="pointer-events-none mx-auto mt-1 block h-[3px] w-[72%] rounded-full opacity-75"
                 style={{
                   filter: 'url(#ah-brush-ink)',
                   background:
-                    'linear-gradient(90deg, transparent 0%, rgba(230,57,70,0.85) 18%, rgba(255,107,107,0.95) 50%, rgba(230,57,70,0.65) 82%, transparent 100%)',
+                    chapter === 2
+                      ? 'linear-gradient(90deg, transparent 0%, rgba(56,189,248,0.85) 18%, rgba(245,197,66,0.95) 50%, rgba(56,189,248,0.65) 82%, transparent 100%)'
+                      : 'linear-gradient(90deg, transparent 0%, rgba(230,57,70,0.85) 18%, rgba(255,107,107,0.95) 50%, rgba(230,57,70,0.65) 82%, transparent 100%)',
                 }}
               />
             </h1>
@@ -452,7 +478,7 @@ export function TitleScreen({
                         : 'text-on-surface-muted hover:text-on-surface'
                     }`}
                   >
-                    제2막 · 7~8층
+                    제2막 · 7~12층
                   </button>
                 ) : (
                   <button
@@ -462,11 +488,11 @@ export function TitleScreen({
                     aria-disabled="true"
                     title="제1막 6층 염라대왕 클리어 시 해금됩니다."
                     onClick={() =>
-                      setLockNotice('제1막 6층 염라대왕 클리어 시 제2막 [7~8층]이 열립니다.')
+                      setLockNotice('제1막 6층 염라대왕 클리어 시 제2막 [7~12층]이 열립니다.')
                     }
                     className="min-h-[34px] px-4 rounded-[6px] font-mono text-[11px] font-bold text-white/40 hover:text-white/65 transition-colors cursor-not-allowed whitespace-nowrap"
                   >
-                    🔒 제2막 · 7~8층
+                    🔒 제2막 · 7~12층
                   </button>
                 )}
               </div>
@@ -520,79 +546,110 @@ export function TitleScreen({
               </div>
             )}
 
-            {/* Sleek single-line GitHub summon bar */}
-            <form
-              onSubmit={handleSubmit}
-              className="w-full max-w-[660px] flex flex-col gap-2"
-            >
-              <div className="flex flex-col sm:flex-row gap-2 p-1.5 rounded-xs border border-primary/40 bg-[#090b11]/80 backdrop-blur-md shadow-[0_18px_44px_rgba(0,0,0,0.58)]">
-                <input
-                  id="gh-repo-input"
-                  type="text"
-                  aria-label="GitHub 레포지토리 주소"
-                  value={url}
-                  onChange={(e) => {
-                    setUrl(e.target.value)
-                    if (emptyHint && e.target.value.trim()) setEmptyHint(false)
-                  }}
-                  placeholder="https://github.com/your-name/test-repo"
-                  className="flex-1 bg-transparent px-3.5 py-2.5 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="shrink-0 min-h-[42px] px-5 bg-primary text-on-primary rounded-[6px] font-headline text-sm font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shadow-[0_0_20px_rgba(245,197,66,0.22)]"
-                >
-                  {loading ? '조회 중...' : '망령 소환하기 →'}
-                </button>
-              </div>
-              {emptyHint && (
-                <p className="font-body text-xs text-primary text-center keep-all">
-                  GitHub 레포 주소를 입력하거나 아래 스타일 중 하나를 골라주세요.
-                </p>
-              )}
-            </form>
-
-            {/* Compact 4-style quick launch cards with clear 1-2 line combat descriptions */}
-            <div className="w-full max-w-[920px] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
-              {ALL_AXES.map((axis) => {
-                const meta = AXIS_META[axis]
-                const info = CLASS_SHORT_ROLE[axis]
-                const echo = LEGACY_ECHO_META[LEGACY_ECHO_FROM_AXIS[axis]]
-                return (
+            {/* Act 1 only: single-line GitHub summon bar */}
+            {chapter === 1 && (
+              <form
+                onSubmit={handleSubmit}
+                className="w-full max-w-[660px] flex flex-col gap-2"
+              >
+                <div className="flex flex-col sm:flex-row gap-2 p-1.5 rounded-xs border border-primary/40 bg-[#090b11]/80 backdrop-blur-md shadow-[0_18px_44px_rgba(0,0,0,0.58)]">
+                  <input
+                    id="gh-repo-input"
+                    type="text"
+                    aria-label="GitHub 레포지토리 주소"
+                    value={url}
+                    onChange={(e) => {
+                      setUrl(e.target.value)
+                      if (emptyHint && e.target.value.trim()) setEmptyHint(false)
+                    }}
+                    placeholder="https://github.com/your-name/test-repo"
+                    className="flex-1 bg-transparent px-3.5 py-2.5 font-mono text-sm text-on-surface placeholder:text-on-surface-dim focus:outline-none"
+                  />
                   <button
-                    key={axis}
+                    type="submit"
+                    disabled={loading}
+                    className="shrink-0 min-h-[42px] px-5 bg-primary text-on-primary rounded-[6px] font-headline text-sm font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shadow-[0_0_20px_rgba(245,197,66,0.22)]"
+                  >
+                    {loading ? '조회 중...' : '망령 소환하기 →'}
+                  </button>
+                </div>
+                {emptyHint && (
+                  <p className="font-body text-xs text-primary text-center keep-all">
+                    GitHub 레포 주소를 입력하거나 아래 스타일 중 하나를 골라주세요.
+                  </p>
+                )}
+              </form>
+            )}
+
+            {/* Act 1: 4-style quick launch cards / Act 2: Minimal centered soul.json launch */}
+            {chapter === 2 ? (
+              <div className="w-full max-w-[520px] flex flex-col items-center gap-3 pt-1 text-center">
+                <p className="font-body text-[13px] sm:text-sm text-on-surface/82 keep-all drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                  <code className="font-mono text-[#ff6b6b]">FORMAT /FORCE</code> 후 단 하나 남은{' '}
+                  <code className="font-mono text-[#fde047]">soul.json</code> — 404 날개로 하늘을 뚫어라
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
                     type="button"
                     disabled={loading}
-                    onClick={() => onStyleStart(axis)}
-                    className="group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs px-3.5 py-3 flex flex-col justify-between gap-2 transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:bg-[#111623]/90 disabled:opacity-50 shadow-[0_10px_26px_rgba(0,0,0,0.48)]"
-                    style={{ borderColor: `${meta.hex}4a` }}
+                    onClick={() => onStartAct2(false)}
+                    className="min-h-[46px] px-7 bg-gradient-to-r from-[#38bdf8] to-[#f5c542] text-[#05080f] rounded-[8px] font-headline text-[15px] font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-[0_0_28px_rgba(56,189,248,0.36)]"
                   >
-                    <span
-                      className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
-                      style={{ backgroundColor: meta.hex }}
-                      aria-hidden="true"
-                    />
-                    <div className="flex flex-col gap-1.5 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-headline text-[16px] font-bold text-on-surface tracking-tight truncate">
-                          {meta.label}
-                        </span>
-                        <span
-                          className="font-mono text-[10px] shrink-0 transition-transform group-hover:translate-x-0.5"
-                          style={{ color: chapter === 2 ? '#7dd3fc' : meta.hex }}
-                        >
-                          {chapter === 2 ? echo.name : info.role} →
-                        </span>
-                      </div>
-                      <p className="font-body text-[12px] leading-[1.48] text-on-surface/78 keep-all">
-                        {chapter === 2 ? echo.summary : info.desc}
-                      </p>
-                    </div>
+                    바로 시작하기 →
                   </button>
-                )
-              })}
-            </div>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => onStartAct2(true)}
+                    className="min-h-[46px] px-5 rounded-[8px] border border-[#38bdf8]/45 bg-[#08101c]/80 text-[#bae6fd] hover:border-[#38bdf8] hover:text-white font-headline text-sm font-bold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap backdrop-blur-md"
+                  >
+                    컷신 다시 보기
+                  </button>
+                </div>
+                <p className="font-mono text-[11px] text-on-surface/65 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+                  F 포메이션(확산↔집중) · E FORCE PUSH · SPACE 대시 · R 404 폭탄
+                </p>
+              </div>
+            ) : (
+              <div className="w-full max-w-[920px] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+                {ALL_AXES.map((axis) => {
+                  const meta = AXIS_META[axis]
+                  const info = CLASS_SHORT_ROLE[axis]
+                  return (
+                    <button
+                      key={axis}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => onStyleStart(axis)}
+                      className="group relative overflow-hidden text-left bg-[#090b11]/78 backdrop-blur-md border rounded-xs px-3.5 py-3 flex flex-col justify-between gap-2 transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:bg-[#111623]/90 disabled:opacity-50 shadow-[0_10px_26px_rgba(0,0,0,0.48)]"
+                      style={{ borderColor: `${meta.hex}4a` }}
+                    >
+                      <span
+                        className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
+                        style={{ backgroundColor: meta.hex }}
+                        aria-hidden="true"
+                      />
+                      <div className="flex flex-col gap-1.5 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-headline text-[16px] font-bold text-on-surface tracking-tight truncate">
+                            {meta.label}
+                          </span>
+                          <span
+                            className="font-mono text-[10px] shrink-0 transition-transform group-hover:translate-x-0.5"
+                            style={{ color: meta.hex }}
+                          >
+                            {info.role} →
+                          </span>
+                        </div>
+                        <p className="font-body text-[12px] leading-[1.48] text-on-surface/78 keep-all">
+                          {info.desc}
+                        </p>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
 
             {showDevTools && (
               <div className="w-full max-w-[600px] bg-[#090b11]/78 backdrop-blur-md border border-white/12 rounded-xs px-3.5 py-2.5 flex flex-col gap-2 shadow-[0_12px_28px_rgba(0,0,0,0.48)]">
@@ -608,6 +665,15 @@ export function TitleScreen({
                     >
                       2막 컷신 보기
                     </button>
+                    {onWatchAct2Ending && (
+                      <button
+                        type="button"
+                        onClick={onWatchAct2Ending}
+                        className="px-2 py-0.5 rounded-xs border border-[#fde047]/50 bg-[#fde047]/12 font-mono text-[10px] font-bold text-[#fde047] hover:bg-[#fde047]/22 transition-colors cursor-pointer"
+                      >
+                        2막 엔딩 컷신
+                      </button>
+                    )}
                   </div>
                   <div className="flex items-center gap-1 flex-wrap">
                     {floorEntries.map((entry) => {

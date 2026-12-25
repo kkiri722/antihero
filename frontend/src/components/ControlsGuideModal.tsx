@@ -6,7 +6,7 @@ interface ControlsGuideModalProps {
   onConfirm: () => void
 }
 
-type ControlId = 'move' | 'attack' | 'skill' | 'ult' | 'parry' | 'dash'
+type ControlId = 'move' | 'attack' | 'skill' | 'ult' | 'parry' | 'dash' | 'pause'
 
 interface LegendItem {
   readonly id: ControlId
@@ -23,7 +23,7 @@ interface KeycapDef {
 
 const KEYBOARD_ROWS: readonly (readonly KeycapDef[])[] = [
   [
-    { label: '`', small: true },
+    { label: 'ESC', controlId: 'pause', small: true },
     { label: '1' },
     { label: '2' },
     { label: '3' },
@@ -101,15 +101,17 @@ const ACT1_LEGEND: readonly LegendItem[] = [
   { id: 'ult', keyLabel: 'R', desc: '궁극기 (게이지 100%)' },
   { id: 'parry', keyLabel: 'F', desc: '카운터 (노란 구간에 F!)' },
   { id: 'dash', keyLabel: 'Space', desc: '무적 대시' },
+  { id: 'pause', keyLabel: 'ESC', desc: '일시정지 · 메뉴 (조작법 / 재시작 / 사운드)' },
 ]
 
 const ACT2_LEGEND: readonly LegendItem[] = [
-  { id: 'move', keyLabel: '↑↓←→', desc: '이동' },
-  { id: 'attack', keyLabel: 'Q (꾹)', desc: '기본 공격 · 자동 조준' },
-  { id: 'skill', keyLabel: 'E', desc: '변이 코어 / 파편 쇄도' },
-  { id: 'ult', keyLabel: 'R', desc: 'Reflog 오버드라이브' },
-  { id: 'parry', keyLabel: 'F', desc: '제로데이 패링 (탄막 반사)' },
-  { id: 'dash', keyLabel: 'Space', desc: '무적 대시' },
+  { id: 'move', keyLabel: '↑↓←→ / WASD', desc: '8방향 비행 (Shift: 저속 정밀 회피)' },
+  { id: 'attack', keyLabel: 'Q', desc: '자동사격 토글 (기본 ON)' },
+  { id: 'skill', keyLabel: 'E', desc: 'FORCE PUSH (관통 파동 + 유도 미사일)' },
+  { id: 'ult', keyLabel: 'R', desc: '404 전화면 폭탄 (탄막 소거 + 무적)' },
+  { id: 'parry', keyLabel: 'F', desc: '포메이션 전환 (WIDE 확산 ↔ FOCUS 집중 +25%)' },
+  { id: 'dash', keyLabel: 'Space', desc: '무적 비행 대시' },
+  { id: 'pause', keyLabel: 'ESC', desc: '일시정지 · 메뉴 (조작법 / 재시작 / 사운드)' },
 ]
 
 export function ControlsGuideModal({ act, onConfirm }: ControlsGuideModalProps) {
@@ -292,7 +294,9 @@ export function ControlsGuideModal({ act, onConfirm }: ControlsGuideModalProps) 
                 key={item.id}
                 onMouseEnter={() => setHovered(item.id)}
                 onMouseLeave={() => setHovered(null)}
-                className="flex items-center gap-2.5 rounded-xs border px-3 py-2 transition-colors duration-150 bg-surface/85"
+                className={`flex items-center gap-2.5 rounded-xs border px-3 py-2 transition-colors duration-150 bg-surface/85 ${
+                  item.id === 'pause' ? 'col-span-2 sm:col-span-3' : ''
+                }`}
                 style={{
                   borderColor: isHot ? accentHex : 'rgba(255,255,255,0.1)',
                 }}

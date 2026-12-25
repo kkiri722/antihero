@@ -117,6 +117,69 @@ const FLOOR9_ROOMS = [
   },
 ] as const
 
+const FLOOR10_ROOMS = [
+  {
+    id: 30,
+    label: '10층 롤백 시간협곡 · 1/2 역행 항로',
+    arenaTex: 'arena-f8-r1',
+    pillars: [],
+    slowZones: [],
+    initialSpawns: [],
+    waves: [],
+  },
+  {
+    id: 31,
+    label: '10층 롤백 시간협곡 · 2/2 리버트 크로노스 모함',
+    arenaTex: 'arena-f8-r1',
+    pillars: [],
+    slowZones: [],
+    initialSpawns: [],
+    waves: [],
+  },
+] as const
+
+const FLOOR11_ROOMS = [
+  {
+    id: 32,
+    label: '11층 루트 권한 성역 · 1/2 보안 회랑',
+    arenaTex: 'arena-f8-r1',
+    pillars: [],
+    slowZones: [],
+    initialSpawns: [],
+    waves: [],
+  },
+  {
+    id: 33,
+    label: '11층 루트 권한 성역 · 2/2 커널 아키텍트 요새',
+    arenaTex: 'arena-f8-r1',
+    pillars: [],
+    slowZones: [],
+    initialSpawns: [],
+    waves: [],
+  },
+] as const
+
+const FLOOR12_ROOMS = [
+  {
+    id: 34,
+    label: '12층 진·염라전 · 1/2 /dev/null 최심부',
+    arenaTex: 'arena-f8-r1',
+    pillars: [],
+    slowZones: [],
+    initialSpawns: [],
+    waves: [],
+  },
+  {
+    id: 35,
+    label: '12층 진·염라전 · 2/2 진·염라대왕',
+    arenaTex: 'arena-f8-r1',
+    pillars: [],
+    slowZones: [],
+    initialSpawns: [],
+    waves: [],
+  },
+] as const
+
 export const ALL_FLOOR_ROOMS = [
   ...FLOOR1_ROOMS,
   ...FLOOR2_ROOMS,
@@ -127,12 +190,15 @@ export const ALL_FLOOR_ROOMS = [
   ...FLOOR7_ROOMS,
   ...FLOOR8_ROOMS,
   ...FLOOR9_ROOMS,
+  ...FLOOR10_ROOMS,
+  ...FLOOR11_ROOMS,
+  ...FLOOR12_ROOMS,
 ] as const
 export const TOTAL_ROOMS = ALL_FLOOR_ROOMS.length
 export const ACT1_FINAL_ROOM = 22
 export const ACT2_FIRST_ROOM = 23
 
-export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12
 
 export const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start: number; readonly end: number }[] = [
   { floor: 1, start: 1, end: 3 },
@@ -144,6 +210,9 @@ export const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly
   { floor: 7, start: 23, end: 24 },
   { floor: 8, start: 25, end: 26 },
   { floor: 9, start: 27, end: 28 },
+  { floor: 10, start: 29, end: 30 },
+  { floor: 11, start: 31, end: 32 },
+  { floor: 12, start: 33, end: 34 },
 ]
 
 export function isMidBossKind(kind: AnyEnemyKind): boolean {

@@ -27,7 +27,13 @@ export type BgmTrackId =
   | 'boss_yeomra'
   | 'act2_abyss'
   | 'floor8'
+  | 'floor9'
+  | 'floor10'
+  | 'floor11'
+  | 'floor12'
   | 'boss_act2'
+  | 'boss_true_yeomra'
+  | 'act2_ending'
   | 'result'
 
 export const BGM_TRACK_URLS: Record<BgmTrackId, string> = {
@@ -44,12 +50,19 @@ export const BGM_TRACK_URLS: Record<BgmTrackId, string> = {
   boss_yeomra: '/game/audio/bgm-boss-yeomra.mp3',
   act2_abyss: '/game/audio/bgm-act2-abyss.mp3',
   floor8: '/game/audio/floor8.mp3',
+  floor9: '/game/audio/floor9.mp3',
+  floor10: '/game/audio/floor10.mp3',
+  floor11: '/game/audio/floor11.mp3',
+  floor12: '/game/audio/floor12.mp3',
   boss_act2: '/game/audio/bgm-boss-act2.mp3',
+  boss_true_yeomra: '/game/audio/boss_true_yeomra.mp3',
+  act2_ending: '/game/audio/act2_ending.mp3',
   result: '/game/audio/bgm-result.mp3',
 }
 
 export function resolveCombatBgmTrack(floorNum: number, isMainBossRoom: boolean): BgmTrackId {
   if (isMainBossRoom) {
+    if (floorNum >= 12) return 'boss_true_yeomra'
     if (floorNum >= 7) return 'boss_act2'
     if (floorNum === 6) return 'boss_yeomra'
     return 'boss_mid'
@@ -69,8 +82,16 @@ export function resolveCombatBgmTrack(floorNum: number, isMainBossRoom: boolean)
       return 'floor6'
     case 7:
       return 'act2_abyss'
-    default:
+    case 8:
       return 'floor8'
+    case 9:
+      return 'floor9'
+    case 10:
+      return 'floor10'
+    case 11:
+      return 'floor11'
+    default:
+      return 'floor12'
   }
 }
 

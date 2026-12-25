@@ -92,27 +92,27 @@ test('ENEMY_SPAWN_SPECS defines all 36 enemy kinds with valid stats and ENEMY_RO
   assert.equal(isBossKind('todo'), false)
 })
 
-test('Floor helpers map 28 rooms cleanly and all room spawns reference valid specs', () => {
-  assert.equal(TOTAL_ROOMS, 28)
-  assert.equal(ALL_FLOOR_ROOMS.length, 28)
+test('Floor helpers map 34 rooms cleanly and all room spawns reference valid specs', () => {
+  assert.equal(TOTAL_ROOMS, 34)
+  assert.equal(ALL_FLOOR_ROOMS.length, 34)
   assert.equal(isBossKind('boss-f7'), true)
   assert.equal(isBossKind('boss-f8'), true)
 
   assert.deepEqual(
-    Array.from({ length: 28 }, (_, i) => getFloorNumberForRoom(i + 1)),
-    [1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 8, 8, 9, 9]
+    Array.from({ length: 34 }, (_, i) => getFloorNumberForRoom(i + 1)),
+    [1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12]
   )
   assert.deepEqual(
-    Array.from({ length: 28 }, (_, i) => getRoomIndexInFloor(i + 1)),
-    [0, 1, 2, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 0, 1, 0, 1, 0, 1]
+    Array.from({ length: 34 }, (_, i) => getRoomIndexInFloor(i + 1)),
+    [0, 1, 2, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]
   )
   assert.deepEqual(
-    Array.from({ length: 28 }, (_, i) => i + 1).filter((r) => isBossRoomNumber(r)),
-    [3, 7, 11, 15, 19, 22, 24, 26, 28]
+    Array.from({ length: 34 }, (_, i) => i + 1).filter((r) => isBossRoomNumber(r)),
+    [3, 7, 11, 15, 19, 22, 24, 26, 28, 30, 32, 34]
   )
   assert.deepEqual(
-    Array.from({ length: 28 }, (_, i) => i + 1).filter((r) => isFloorEntryRoom(r)),
-    [1, 4, 8, 12, 16, 20, 23, 25, 27]
+    Array.from({ length: 34 }, (_, i) => i + 1).filter((r) => isFloorEntryRoom(r)),
+    [1, 4, 8, 12, 16, 20, 23, 25, 27, 29, 31, 33]
   )
 
   for (const room of ALL_FLOOR_ROOMS) {
