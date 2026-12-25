@@ -97,21 +97,21 @@ export function GameHudOverlay({
   const lowHp = Boolean(hud && hpPct <= 30 && hud.hp > 0)
 
   return (
-    <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-4 select-none">
+    <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-[clamp(8px,1.1cqw,18px)] select-none">
       {/* Per-floor tinted vignette + dynamic mood color grade + top-only boss rage glow + exclusive low-HP red pulse */}
       <div
-        className="pointer-events-none fixed inset-0 transition-all duration-700"
+        className="pointer-events-none absolute inset-0 transition-all duration-700"
         style={{ background: `radial-gradient(ellipse at center, transparent 46%, ${mood.edge} 100%)` }}
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none fixed inset-0 transition-colors duration-700"
+        className="pointer-events-none absolute inset-0 transition-colors duration-700"
         style={{ backgroundColor: moodWash }}
         aria-hidden="true"
       />
       {hud?.bossRage && (
         <div
-          className="pointer-events-none fixed inset-x-0 top-0 h-[36vh] animate-pulse"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[36%] animate-pulse"
           style={{
             background:
               'linear-gradient(to bottom, rgba(245,197,66,0.22) 0%, rgba(230,57,70,0.08) 38%, transparent 100%)',
@@ -121,22 +121,22 @@ export function GameHudOverlay({
       )}
       {lowHp && (
         <div
-          className="pointer-events-none fixed inset-0 animate-low-hp-vignette"
+          className="pointer-events-none absolute inset-0 animate-low-hp-vignette"
           style={{ background: 'radial-gradient(ellipse at center, transparent 52%, rgba(220, 38, 38, 0.42) 100%)' }}
           aria-hidden="true"
         />
       )}
       <div
-        className="pointer-events-none fixed inset-0 bg-repeat opacity-[0.06] mix-blend-overlay"
+        className="pointer-events-none absolute inset-0 bg-repeat opacity-[0.06] mix-blend-overlay"
         style={{ backgroundImage: 'url(/game/textures/surface-grit.webp)', backgroundSize: '384px 384px' }}
         aria-hidden="true"
       />
 
       {/* Top Bar ONLY — Bottom-Left & Bottom-Right stay completely clear for future Thumb Safe-Zones */}
-      <div className="relative z-10 flex items-start justify-between gap-3">
+      <div className="relative z-10 flex items-start justify-between gap-[clamp(8px,1cqw,14px)]">
         {/* Top-Left: HP + Skills + Live 4-Axis */}
         {hud && (
-          <div className="bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-3 py-2 flex flex-col gap-1.5 min-w-[205px]">
+          <div className="bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-[clamp(8px,0.95cqw,14px)] py-[clamp(6px,0.65cqw,10px)] flex flex-col gap-1.5 w-[clamp(195px,21cqw,275px)]">
             <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
               <span className="text-danger font-bold">HP {hud.hp}/{hud.maxHp}</span>
               {hud.act === 2 ? (
@@ -246,7 +246,7 @@ export function GameHudOverlay({
 
         {/* Top-Center: Room label + Boss Bar */}
         {hud && (
-          <div className="flex flex-col items-center gap-1.5 flex-1 max-w-[440px]">
+          <div className="flex flex-col items-center gap-1.5 flex-1 max-w-[clamp(280px,36cqw,480px)]">
             <div className="bg-surface/85 backdrop-blur-sm border border-hairline rounded-xs px-3 py-1 font-mono text-[11px] text-on-surface tabular-nums">
               {hud.roomLabel} · 잔여 {hud.enemiesLeft}
             </div>

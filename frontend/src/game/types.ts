@@ -112,6 +112,7 @@ export interface HudSnapshot {
   floor?: number
   bossRage?: boolean
   roomCleared?: boolean
+  finisherReady?: boolean
   hp: number
   maxHp: number
   shield: number

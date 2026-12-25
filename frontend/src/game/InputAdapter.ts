@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { resolveGameInput, type AimMode, type GameInputState } from './inputResolver'
+import { consumeVirtualPress, resetVirtualInput, virtualInput } from './virtualInput'
 
 export type { GameInputState }
 
@@ -63,6 +64,7 @@ export class DesktopInputAdapter {
     for (const key of Object.values(this.keys)) {
       key.reset()
     }
+    resetVirtualInput()
     this.rightQueued = false
     this.suppressMouseUntilRelease = this.scene.input.activePointer.isDown
   }
@@ -80,23 +82,31 @@ export class DesktopInputAdapter {
     if (this.suppressMouseUntilRelease && !pointer.isDown) {
       this.suppressMouseUntilRelease = false
     }
-    const effectivePointerDown = this.suppressMouseUntilRelease ? false : pointer.isDown
+    const effectivePointerDown = virtualInput.active
+      ? false
+      : this.suppressMouseUntilRelease
+        ? false
+        : pointer.isDown
+    const vUp = virtualInput.moveY < -0.22
+    const vDown = virtualInput.moveY > 0.22
+    const vLeft = virtualInput.moveX < -0.22
+    const vRight = virtualInput.moveX > 0.22
 
     const res = resolveGameInput(
       {
-        up: this.keys.up.isDown,
-        down: this.keys.down.isDown,
-        left: this.keys.left.isDown,
-        right: this.keys.right.isDown,
-        qDown: this.keys.q.isDown,
-        ePressed: Phaser.Input.Keyboard.JustDown(this.keys.e),
-        rPressed: Phaser.Input.Keyboard.JustDown(this.keys.r),
-        fPressed: Phaser.Input.Keyboard.JustDown(this.keys.f),
-        spacePressed: Phaser.Input.Keyboard.JustDown(this.keys.space),
+        up: this.keys.up.isDown || vUp,
+        down: this.keys.down.isDown || vDown,
+        left: this.keys.left.isDown || vLeft,
+        right: this.keys.right.isDown || vRight,
+        qDown: this.keys.q.isDown || virtualInput.attackHeld,
+        ePressed: Phaser.Input.Keyboard.JustDown(this.keys.e) || consumeVirtualPress('ePressed'),
+        rPressed: Phaser.Input.Keyboard.JustDown(this.keys.r) || consumeVirtualPress('rPressed'),
+        fPressed: Phaser.Input.Keyboard.JustDown(this.keys.f) || consumeVirtualPress('fPressed'),
+        spacePressed: Phaser.Input.Keyboard.JustDown(this.keys.space) || consumeVirtualPress('spacePressed'),
         pointerDown: effectivePointerDown,
         mouseLeftDown: effectivePointerDown && !pointer.rightButtonDown(),
-        mouseRightQueued,
-        aimMode: this.aimMode,
+        mouseRightQueued: virtualInput.active ? false : mouseRightQueued,
+        aimMode: virtualInput.active ? 'keyboard' : this.aimMode,
         heroX,
         heroY,
         heroAimY,
@@ -112,7 +122,7 @@ export class DesktopInputAdapter {
   }
 
   get isFHeld(): boolean {
-    return this.keys.f.isDown
+    return this.keys.f.isDown || virtualInput.fHeld
   }
 
   destroy(): void {

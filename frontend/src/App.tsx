@@ -6,7 +6,9 @@ import { ControlsGuideModal } from './components/ControlsGuideModal'
 import { GameHudOverlay } from './components/GameHudOverlay'
 import { GameOverScreen } from './components/GameOverScreen'
 import { IntroCutscene } from './components/IntroCutscene'
+import { LandscapeGuard } from './components/LandscapeGuard'
 import { type SavedRepoEntry } from './components/LobbyTabs'
+import { MobileTouchControls } from './components/MobileTouchControls'
 import { SoulVerdictModal } from './components/SoulVerdictModal'
 import { SummonBriefingCard } from './components/SummonBriefingCard'
 import { SummonRitualOverlay } from './components/SummonRitualOverlay'
@@ -656,48 +658,71 @@ function App() {
   }
 
   if (screen === 'playing' && profile) {
+    const touchUiHidden =
+      paused ||
+      Boolean(brandChoices) ||
+      Boolean(act2Choices) ||
+      crashFloor !== null ||
+      controlsGuideAct !== null ||
+      gameLoading
     return (
-      <div className="relative h-screen w-screen overflow-hidden bg-surface flex items-center justify-center">
-        <div ref={mountRef} className="w-full h-full flex items-center justify-center" />
-        {gameLoading && (
-          <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-surface/90">
-            <span className="font-mono text-sm tracking-widest text-primary animate-pulse">
-              전장 소환 중...
-            </span>
-          </div>
-        )}
-        <GameHudOverlay
-          hud={hud}
-          brandChoices={brandChoices}
-          act2Choices={act2Choices}
-          isSolo={profile.mode === 'solo'}
-          muted={muted}
-          bgmEnabled={bgmEnabled}
-          onToggleMute={handleToggleMute}
-          onToggleBgm={handleToggleBgm}
-          onPickBrand={handlePickBrand}
-          onPickAct2={handlePickAct2}
-          onJumpRoom={devEnabled ? handleJumpRoom : undefined}
-          paused={paused}
-          onTogglePause={() => setGamePaused(!paused)}
-          onOpenControls={() => {
-            setPaused(false)
-            setControlsGuideAct(hud?.act ?? (startRoomRef.current >= ACT2_FIRST_ROOM ? 2 : 1))
-          }}
-          onRestartRound={() => {
-            setGamePaused(false)
-            launchGameRun(hud?.room ?? startRoomRef.current, true, Boolean(karmaHardMode))
-          }}
-          onQuit={() => {
-            retryRoomRef.current = null
-            setGamePaused(false)
-            setBrandChoices(null)
-            setAct2Choices(null)
-            setCrashFloor(null)
-            setControlsGuideAct(null)
-            setScreen('title')
+      <div className="touch-game-stage relative h-[100dvh] w-screen overflow-hidden bg-[#050507] flex items-center justify-center">
+        <LandscapeGuard
+          onPortraitChange={(isPortrait) => {
+            if (isPortrait && !paused) setGamePaused(true)
           }}
         />
+        {/* Unified 16:9 stage wrapper so HUD always aligns identically to the Phaser canvas across all monitors */}
+        <div
+          className="relative overflow-hidden"
+          style={{
+            width: 'min(100vw, calc(100dvh * 16 / 9))',
+            height: 'min(100dvh, calc(100vw * 9 / 16))',
+            containerType: 'inline-size',
+          }}
+        >
+          <div ref={mountRef} className="w-full h-full flex items-center justify-center" />
+          {gameLoading && (
+            <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-surface/90">
+              <span className="font-mono text-sm tracking-widest text-primary animate-pulse">
+                전장 소환 중...
+              </span>
+            </div>
+          )}
+          <GameHudOverlay
+            hud={hud}
+            brandChoices={brandChoices}
+            act2Choices={act2Choices}
+            isSolo={profile.mode === 'solo'}
+            muted={muted}
+            bgmEnabled={bgmEnabled}
+            onToggleMute={handleToggleMute}
+            onToggleBgm={handleToggleBgm}
+            onPickBrand={handlePickBrand}
+            onPickAct2={handlePickAct2}
+            onJumpRoom={devEnabled ? handleJumpRoom : undefined}
+            paused={paused}
+            onTogglePause={() => setGamePaused(!paused)}
+            onOpenControls={() => {
+              setPaused(false)
+              setControlsGuideAct(hud?.act ?? (startRoomRef.current >= ACT2_FIRST_ROOM ? 2 : 1))
+            }}
+            onRestartRound={() => {
+              setGamePaused(false)
+              launchGameRun(hud?.room ?? startRoomRef.current, true, Boolean(karmaHardMode))
+            }}
+            onQuit={() => {
+              retryRoomRef.current = null
+              setGamePaused(false)
+              setBrandChoices(null)
+              setAct2Choices(null)
+              setCrashFloor(null)
+              setControlsGuideAct(null)
+              setScreen('title')
+            }}
+          />
+          <MobileTouchControls hud={hud} hidden={touchUiHidden} />
+        </div>
         {crashFloor !== null && (
           <BuildCrashOverlay
             floor={crashFloor}
@@ -794,6 +819,7 @@ function App() {
 
   return (
     <>
+      <LandscapeGuard />
       <TitleScreen
         initialUrl={lastUrl}
         loading={loading}

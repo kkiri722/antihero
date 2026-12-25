@@ -548,7 +548,7 @@ export class Floor5Controller implements FloorController {
     // Iron gates (Rooms 13 & 14)
     this.updateIronGates(dt, nowSec, host)
 
-    // Panopticon rotating watchtower searchlight (Room 18)
+    // Panopticon & Boss diamond watchtower rotating searchlight
     this.updateSearchlight(dt, host)
 
     // Stealth lantern hiding mini-game (Room 19)
@@ -1489,40 +1489,67 @@ export class Floor5Controller implements FloorController {
     }
   }
 
+  private getSearchlightOrigin(): { x: number; y: number; range: number; halfAng: number; speed: number } | null {
+    if (this.currentShape === 'panopticon') {
+      return { x: PANOPTICON_TOWER.x, y: PANOPTICON_TOWER.y - 20, range: 560, halfAng: 0.28, speed: 0.9 }
+    }
+    if (this.currentShape === 'diamond') {
+      return { x: DIAMOND_BOUNDS.cx, y: DIAMOND_BOUNDS.cy - 235, range: 520, halfAng: 0.24, speed: 0.72 }
+    }
+    return null
+  }
+
+  private isSearchlightSuppressed(host: ArenaHost): boolean {
+    if (this.currentShape !== 'diamond') return false
+    const boss = host.enemies.find((o) => o.kind === 'boss-f5' && o.hp > 0)
+    if (!boss || (boss.groggyTimer ?? 0) > 0) return true
+    if (this.compression.phase !== 'idle' || this.soulIsolated) return true
+    return false
+  }
+
   private isInSearchlight(x: number, y: number): boolean {
-    if (this.currentShape !== 'panopticon') return false
-    const dx = x - PANOPTICON_TOWER.x
-    const dy = y - PANOPTICON_TOWER.y
+    const origin = this.getSearchlightOrigin()
+    if (!origin) return false
+    const dx = x - origin.x
+    const dy = y - origin.y
     const dist = Math.hypot(dx, dy)
-    if (dist > 560 || dist < 60) return false
+    if (dist > origin.range || dist < 60) return false
     const diff = Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(dy, dx) - this.searchlightAngle))
-    return diff <= 0.28
+    return diff <= origin.halfAng
   }
 
   private updateSearchlight(dt: number, host: ArenaHost): void {
-    if (this.currentShape !== 'panopticon') return
-    this.searchlightAngle += 0.9 * dt
+    const origin = this.getSearchlightOrigin()
+    if (!origin || this.isSearchlightSuppressed(host)) {
+      this.searchlightExposure = 0
+      return
+    }
+    this.searchlightAngle += origin.speed * dt
     this.searchlightAlarmCd = Math.max(0, this.searchlightAlarmCd - dt)
 
-    const ox = PANOPTICON_TOWER.x
-    const oy = PANOPTICON_TOWER.y - 20
+    const isBossRoom = this.currentShape === 'diamond'
+    const ox = origin.x
+    const oy = origin.y
     const heroInCone = this.isInSearchlight(host.heroX, host.heroY)
     if (heroInCone) {
       this.searchlightExposure += dt
-      if (this.searchlightExposure >= 0.4 && this.searchlightAlarmCd <= 0) {
-        this.searchlightAlarmCd = 1.45
+      if (this.searchlightExposure >= (isBossRoom ? 0.45 : 0.4) && this.searchlightAlarmCd <= 0) {
+        this.searchlightAlarmCd = isBossRoom ? 2.1 : 1.45
         this.searchlightExposure = 0
-        this.lanternDimTimer = Math.max(this.lanternDimTimer, 3.6)
+        this.lanternDimTimer = Math.max(this.lanternDimTimer, isBossRoom ? 3.2 : 3.6)
+        const alarmDmg = isBossRoom ? 14 : 20
         if (host.dashTimer <= 0) {
-          host.damageHero(20)
+          host.damageHero(alarmDmg)
         }
         host.shakeCamera(160, 0.008)
         host.spawnRing(host.heroX, host.heroY - 22, 0xff2a3c, 130)
-        host.spawnFloatingText(host.heroX, host.heroY - 68, '🚨 감시탑 포착! -20', '#ff4d5a', 760)
+        host.spawnFloatingText(host.heroX, host.heroY - 68, `🚨 감시탑 포착! -${alarmDmg}`, '#ff4d5a', 760)
         const baseAng = Math.atan2(host.heroY - oy, host.heroX - ox)
-        for (let k = -3; k <= 3; k++) {
+        const spreadCount = isBossRoom ? 2 : 3
+        const spd = isBossRoom ? 340 : 395
+        for (let k = -spreadCount; k <= spreadCount; k++) {
           const ang = baseAng + k * 0.16
-          host.spawnEnemyOrb(ox, oy, Math.cos(ang) * 395, Math.sin(ang) * 395, 18, 0.88)
+          host.spawnEnemyOrb(ox, oy, Math.cos(ang) * spd, Math.sin(ang) * spd, isBossRoom ? 14 : 18, 0.88)
         }
         playSound('gong')
       }
@@ -1532,11 +1559,11 @@ export class Floor5Controller implements FloorController {
 
     if (this.overlayGfx) {
       const coneColor = heroInCone ? 0xff2a3c : 0xffb347
-      const coneAlpha = heroInCone ? 0.28 + Math.min(0.18, this.searchlightExposure * 0.4) : 0.16
+      const coneAlpha = heroInCone ? 0.28 + Math.min(0.18, this.searchlightExposure * 0.4) : 0.15
       this.overlayGfx.fillStyle(coneColor, coneAlpha)
       this.overlayGfx.beginPath()
       this.overlayGfx.moveTo(ox, oy)
-      this.overlayGfx.arc(ox, oy, 560, this.searchlightAngle - 0.28, this.searchlightAngle + 0.28)
+      this.overlayGfx.arc(ox, oy, origin.range, this.searchlightAngle - origin.halfAng, this.searchlightAngle + origin.halfAng)
       this.overlayGfx.closePath()
       this.overlayGfx.fillPath()
       this.overlayDrawn = true
