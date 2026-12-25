@@ -212,7 +212,7 @@ export class Floor7Controller implements FloorController {
       .setRotation(nowSec * (isRage ? 2.8 : 2.1))
       .setAlpha(0.62 + Math.sin(nowSec * 16) * 0.18)
 
-    const strength = isRage ? 290 : 235
+    const strength = isRage ? 255 : 205
     if (host.dashTimer <= 0) {
       const pull = computeVortexPullVector(host.heroX, host.heroY, center.x, center.y, strength, 760)
       if (pull.vx !== 0 || pull.vy !== 0) {
@@ -223,7 +223,7 @@ export class Floor7Controller implements FloorController {
         this.drainTickTimer -= dt
         if (this.drainTickTimer <= 0) {
           this.drainTickTimer = 0.45
-          host.damageHero(isRage ? 21 : 16)
+          host.damageHero(isRage ? 16 : 12)
           host.shakeCamera(110, 0.006)
           host.spawnFloatingText(host.heroX, host.heroY - 58, '배수구 흡입!', '#ff6b6b', 500)
         }
@@ -287,7 +287,6 @@ export class Floor7Controller implements FloorController {
       host.shakeCamera(220, 0.011)
       host.spawnLightFlash(boss.x, boss.y - 24, 0xf59e0b, 2.5, 300)
       host.spawnRing(boss.x, boss.y - 16, 0xff4b2b, 185)
-      host.spawnShockwaveRing(boss.x, boss.y - 14, 520, 340, 18, boss.isRage ? 0xff4b2b : 0xf59e0b)
       if (host.dashTimer <= 0 && Math.hypot(host.heroX - boss.x, host.heroY - boss.y) <= 170) {
         host.damageHero(22)
       }
@@ -616,10 +615,10 @@ export class Floor7Controller implements FloorController {
         const brokeSeal = this.sealedFloorHpRatio !== null
         this.sealedFloorHpRatio = null
         this.sealWasteTimer = 0
-        boss.armorBrokenTimer = brokeSeal ? 11.0 : 9.5
-        boss.groggyTimer = brokeSeal ? 2.2 : 2.0
+        boss.armorBrokenTimer = brokeSeal ? 13.0 : 11.5
+        boss.groggyTimer = brokeSeal ? 3.0 : 2.8
         this.bossSlamActive = false
-        const bonusDmg = brokeSeal ? Math.round(boss.maxHp * 0.1) : 340
+        const bonusDmg = brokeSeal ? Math.round(boss.maxHp * 0.14) : 750
         boss.hp = Math.max(1, boss.hp - bonusDmg)
         host.triggerHitstop(0.14)
         host.shakeCamera(260, 0.013)
@@ -672,12 +671,16 @@ export class Floor7Controller implements FloorController {
       return { blocked: false, dmg: Math.min(e.hp - floorHp, Math.max(1, Math.round(nextDmg * 0.15))) }
     }
 
+    if (e.kind === 'boss-f7' && (e.groggyTimer ?? 0) > 0) {
+      return { blocked: false, dmg: Math.round(nextDmg * 1.35) }
+    }
+
     if (e.kind === 'boss-f7' && (e.armorBrokenTimer ?? 0) <= 0 && (e.groggyTimer ?? 0) <= 0) {
       if ((e.immuneToastTimer ?? 0) <= 0) {
         e.immuneToastTimer = 1.6
-        host.spawnFloatingText(e.x, e.y - 115, '압축 장갑 (-85%) · [F] 패링!', '#94a3b8', 750)
+        host.spawnFloatingText(e.x, e.y - 115, '압축 장갑 (-65%) · [F] 패링!', '#94a3b8', 750)
       }
-      return { blocked: false, dmg: Math.max(1, Math.round(nextDmg * 0.15)) }
+      return { blocked: false, dmg: Math.max(1, Math.round(nextDmg * 0.35)) }
     }
 
     return { blocked: false, dmg: nextDmg }
@@ -714,9 +717,9 @@ export class Floor7Controller implements FloorController {
       status: sealed
         ? '🔒 [F] 패링 필수! 붉은 압축 폐기탄을 되돌려 봉인을 깨라!'
         : (boss.groggyTimer ?? 0) > 0
-          ? '⚡ 그로기! 폭딜 찬스 (100% 피해)!'
+          ? '⚡ 그로기! 폭딜 찬스 (135% 피해)!'
           : armorUp
-            ? '🛡 압축 장갑 (-85%) · 붉은 압축탄 [F] 패링!'
+            ? '🛡 압축 장갑 (-65%) · 붉은 압축탄 [F] 패링!'
             : `🔓 장갑 파쇄됨! (100% 피해 · ${(boss.armorBrokenTimer ?? 0).toFixed(1)}s)`,
     }
   }

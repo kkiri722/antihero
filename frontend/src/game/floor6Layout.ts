@@ -34,17 +34,17 @@ export const FLOOR6_CENTER = { x: 1024, y: 600 } as const
 export const FLOOR6_SEAL_RADIUS = 295
 
 export const FLOOR6_BRAZIERS = [
-  { x: 545, y: 405 },
-  { x: 1503, y: 405 },
-  { x: 545, y: 785 },
-  { x: 1503, y: 785 },
+  { x: 430, y: 365 },
+  { x: 1618, y: 365 },
+  { x: 430, y: 845 },
+  { x: 1618, y: 845 },
 ] as const
 
 export const FLOOR6_PILLARS = [
-  { x: 755, y: 495 },
-  { x: 1293, y: 495 },
-  { x: 755, y: 735 },
-  { x: 1293, y: 735 },
+  { x: 690, y: 465 },
+  { x: 1358, y: 465 },
+  { x: 690, y: 765 },
+  { x: 1358, y: 765 },
 ] as const
 
 export const FLOOR6_ROOMS: readonly Floor6RoomSpec[] = [
@@ -125,8 +125,8 @@ export const FLOOR6_ROOMS: readonly Floor6RoomSpec[] = [
 ]
 
 export function clampToFloor6Bounds(x: number, y: number, r: number): { x: number; y: number } {
-  const nx = Math.max(ARENA.minX + r * 0.45, Math.min(ARENA.maxX - r * 0.45, x))
-  const ny = Math.max(ARENA.minY - 12, Math.min(ARENA.maxY + 12, y))
+  const nx = Math.max(ARENA.minX - 95 + r * 0.45, Math.min(ARENA.maxX + 95 - r * 0.45, x))
+  const ny = Math.max(ARENA.minY - 45, Math.min(ARENA.maxY + 45, y))
   return { x: nx, y: ny }
 }
 

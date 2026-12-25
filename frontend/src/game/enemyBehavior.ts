@@ -187,8 +187,8 @@ export const ENEMY_ROLES = {
     recoverSec: 1.05,
   },
   slime: {
-    maxHp: 175,
-    eliteMaxHp: 300,
+    maxHp: 140,
+    eliteMaxHp: 240,
     speed: 92,
     eliteSpeed: 106,
     dmg: 16,
@@ -199,14 +199,14 @@ export const ENEMY_ROLES = {
     eliteKnockbackScale: 0.3,
   },
   slimeMini: {
-    maxHp: 62,
+    maxHp: 44,
     speed: 134,
     dmg: 12,
     radius: 15,
     knockbackScale: 0.9,
   },
   tmpghost: {
-    maxHp: 135,
+    maxHp: 105,
     speed: 152,
     dmg: 17,
     radius: 20,
@@ -218,8 +218,8 @@ export const ENEMY_ROLES = {
     orbSpeed: 345,
   },
   zombie8: {
-    maxHp: 165,
-    eliteMaxHp: 310,
+    maxHp: 135,
+    eliteMaxHp: 245,
     speed: 104,
     eliteSpeed: 118,
     dmg: 18,
@@ -230,7 +230,7 @@ export const ENEMY_ROLES = {
     eliteKnockbackScale: 0.35,
   },
   leak8: {
-    maxHp: 195,
+    maxHp: 155,
     speed: 88,
     dmg: 16,
     radius: 22,

@@ -101,6 +101,7 @@ export interface Act2HudState {
   parryCdPct: number
   parryReady: boolean
   parryCount: number
+  parryOverchargeSec?: number
   overclockStacks: number
   anchorPlaced: boolean
   patches: { id: string; name: string; hex: string }[]
@@ -108,6 +109,9 @@ export interface Act2HudState {
 
 export interface HudSnapshot {
   act?: 1 | 2
+  floor?: number
+  bossRage?: boolean
+  roomCleared?: boolean
   hp: number
   maxHp: number
   shield: number
@@ -119,6 +123,7 @@ export interface HudSnapshot {
   bossBanner: string | null
   bossHp: number
   bossMaxHp: number
+  bossGroggySec?: number
   bossInvulnerable: boolean
   bossStatus: string | null
   soulCdPct: number

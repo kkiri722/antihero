@@ -177,7 +177,7 @@ export class Floor8Controller implements FloorController {
     this.chainRegenTick += dt
     if (this.chainRegenTick >= 0.5) {
       this.chainRegenTick = 0
-      boss.hp = Math.min(boss.maxHp, boss.hp + 14)
+      boss.hp = Math.min(boss.maxHp, boss.hp + 8)
     }
 
     const bx = boss.x
@@ -211,20 +211,20 @@ export class Floor8Controller implements FloorController {
         host.shakeCamera(160, 0.01)
         host.spawnLightFlash(mx, my, 0x22d3ee, 2.5, 240)
         host.spawnRing(mx, my, 0x22d3ee, 110)
-        boss.hp = Math.max(1, boss.hp - Math.round(boss.maxHp * 0.03))
+        boss.hp = Math.max(1, boss.hp - Math.round(boss.maxHp * 0.05))
         const left = this.getAliveAnchorCount()
         if (left === 0) {
-          this.relinkTimer = 11.0
-          boss.groggyTimer = 3.2
-          boss.attackTimer = 3.4
+          this.relinkTimer = 13.5
+          boss.groggyTimer = 3.6
+          boss.attackTimer = 3.8
           this.bossRushPhase = 'idle'
           host.clearEnemyProjectiles()
-          const burst = Math.round(boss.maxHp * 0.08)
+          const burst = Math.round(boss.maxHp * 0.12)
           boss.hp = Math.max(1, boss.hp - burst)
           host.spawnLightFlash(boss.x, boss.y - 54, 0xfde047, 3.4, 380)
           host.spawnRing(boss.x, boss.y - 54, 0x22d3ee, 250)
           host.spawnHealOrb?.(boss.x, boss.y + 52, 18, 18)
-          host.setBossBanner(`✂ 사슬 절단! 3.2초 그로기 (-${burst})!`, 2.2)
+          host.setBossBanner(`✂ 사슬 절단! 3.6초 그로기 (-${burst})!`, 2.2)
           playSound('clear')
           playSound('gong')
         } else {
@@ -377,7 +377,7 @@ export class Floor8Controller implements FloorController {
           c.hitIds.add(e.id)
           if (e.kind === 'boss-f8') {
             const gimmickMult = host.getAct2GimmickDmgMult?.() ?? 1
-            const bonus = Math.round(e.maxHp * 0.04 * gimmickMult)
+            const bonus = Math.round(e.maxHp * 0.07 * gimmickMult)
             e.hp = Math.max(1, e.hp - bonus)
             this.purgePuddlesNear(e.x, e.y, 260, host)
             host.triggerHitstop(0.1)
@@ -389,8 +389,14 @@ export class Floor8Controller implements FloorController {
             break
           }
           host.damageEnemy?.(e, 260, c.vx * 0.25, c.vy * 0.25)
-          host.spawnRing(e.x, e.y - 24, 0x22d3ee, 72)
+          host.spawnRing(e.x, e.y - 24, 0x22d3ee, 140)
           host.spawnFloatingText(e.x, e.y - 52, 'GC -260!', '#22d3ee', 580)
+          for (const other of [...host.enemies]) {
+            if (other.id === e.id || other.hp <= 0 || other.kind === 'boss-f8') continue
+            if (Math.hypot(other.x - e.x, other.y - e.y) <= 140 + other.radius) {
+              host.damageEnemy?.(other, 160, (other.x - e.x) * 1.4, (other.y - e.y) * 1.4)
+            }
+          }
         }
       }
 
@@ -555,7 +561,7 @@ export class Floor8Controller implements FloorController {
         },
         onFail: () => {
           host.damageHero(28)
-          host.spawnShockwaveRing(e.x, e.y - 16, 680, 390, 24, 0xff2a3c)
+          host.spawnRing(e.x, e.y - 16, 0xff2a3c, 180)
           this.spawnLeakPuddle(host.heroX, host.heroY, host)
           const spec = FLOOR8_ROOMS[this.roomIndex]
           if (spec?.bossRageSummons) {
@@ -671,9 +677,9 @@ export class Floor8Controller implements FloorController {
     if (!p.fromEnemy && p.isReflectedWaste) {
       const boss = host.enemies.find((e) => e.kind === 'boss-f8' && e.hp > 0)
       if (boss && Math.hypot(p.x - boss.x, p.y - (boss.y - 48)) <= p.radius + boss.radius + 14) {
-        const bonus = Math.round(boss.maxHp * 0.06)
+        const bonus = Math.round(boss.maxHp * 0.1)
         boss.hp = Math.max(1, boss.hp - bonus)
-        boss.groggyTimer = 2.4
+        boss.groggyTimer = 2.8
         this.bossRushPhase = 'idle'
         host.triggerHitstop(0.12)
         host.shakeCamera(220, 0.012)
@@ -700,14 +706,17 @@ export class Floor8Controller implements FloorController {
     if ((e.act2MarkTimer ?? 0) > 0) {
       nextDmg = Math.round(nextDmg * 1.15)
     }
+    if (e.kind === 'boss-f8' && (e.groggyTimer ?? 0) > 0) {
+      return { blocked: false, dmg: Math.round(nextDmg * 1.3) }
+    }
     if (e.kind === 'boss-f8' && this.roomIndex === 1) {
       const alive = this.getAliveAnchorCount()
       if (alive > 0 && (e.groggyTimer ?? 0) <= 0) {
         if ((e.immuneToastTimer ?? 0) <= 0) {
           e.immuneToastTimer = 1.4
-          host.spawnFloatingText(e.x, e.y - 120, `사슬 보호 (-80%) · [SPACE] 절단 (${3 - alive}/3)`, '#ff6b6b', 720)
+          host.spawnFloatingText(e.x, e.y - 120, `사슬 보호 (-60%) · [SPACE] 절단 (${3 - alive}/3)`, '#ff6b6b', 720)
         }
-        return { blocked: false, dmg: Math.max(1, Math.round(nextDmg * 0.2)) }
+        return { blocked: false, dmg: Math.max(1, Math.round(nextDmg * 0.4)) }
       }
     }
     return { blocked: false, dmg: nextDmg }
@@ -743,7 +752,7 @@ export class Floor8Controller implements FloorController {
       invulnerable: alive > 0,
       status:
         (boss.groggyTimer ?? 0) > 0
-          ? '⚡ 사슬 붕괴 · 그로기! (피해 100%)'
+          ? '⚡ 사슬 붕괴 · 그로기! (피해 130%)'
           : alive > 0
             ? `🔗 포인터 사슬 ${alive}/3 연결 중 — [SPACE] 대시로 끊어라!`
             : `🔓 사슬 해제됨! (${this.relinkTimer.toFixed(1)}s 뒤 재연결)`,

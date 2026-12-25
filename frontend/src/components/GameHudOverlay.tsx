@@ -13,6 +13,18 @@ const RAID_KEY_LABELS: Record<RaidKey, string> = {
   SPACE: '␣',
 }
 
+const FLOOR_MOOD: Record<number, { edge: string; wash: string }> = {
+  1: { edge: 'rgba(6,10,18,0.72)', wash: 'rgba(147,175,212,0.06)' },
+  2: { edge: 'rgba(28,6,12,0.74)', wash: 'rgba(244,63,94,0.07)' },
+  3: { edge: 'rgba(12,11,10,0.74)', wash: 'rgba(214,208,196,0.05)' },
+  4: { edge: 'rgba(8,14,26,0.75)', wash: 'rgba(45,212,191,0.07)' },
+  5: { edge: 'rgba(4,5,10,0.82)', wash: 'rgba(255,172,28,0.06)' },
+  6: { edge: 'rgba(24,14,4,0.72)', wash: 'rgba(245,197,66,0.08)' },
+  7: { edge: 'rgba(5,16,22,0.76)', wash: 'rgba(56,189,248,0.07)' },
+  8: { edge: 'rgba(4,12,24,0.78)', wash: 'rgba(34,211,238,0.08)' },
+  9: { edge: 'rgba(20,6,28,0.78)', wash: 'rgba(168,85,247,0.08)' },
+}
+
 interface GameHudOverlayProps {
   hud: HudSnapshot | null
   brandChoices: BrandChoice[] | null
@@ -69,15 +81,34 @@ export function GameHudOverlay({
 
   const hpPct = hud && hud.maxHp > 0 ? Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100)) : 100
   const bossPct = hud && hud.bossMaxHp > 0 ? Math.max(0, Math.min(100, (hud.bossHp / hud.bossMaxHp) * 100)) : 0
+  const mood = FLOOR_MOOD[hud?.floor ?? 1] ?? FLOOR_MOOD[1]
+  const moodWash = hud?.bossRage
+    ? 'rgba(220, 38, 38, 0.13)'
+    : hud?.roomCleared
+      ? 'rgba(245, 197, 66, 0.08)'
+      : mood.wash
+  const lowHp = Boolean(hud && hpPct <= 30 && hud.hp > 0)
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-4 select-none">
-      {/* Screen-space vignette + subtle matte surface grit */}
+      {/* Per-floor tinted vignette + dynamic mood color grade + low-HP pulse */}
       <div
-        className="pointer-events-none fixed inset-0"
-        style={{ background: 'radial-gradient(ellipse at center, transparent 48%, rgba(4,6,10,0.68) 100%)' }}
+        className="pointer-events-none fixed inset-0 transition-all duration-700"
+        style={{ background: `radial-gradient(ellipse at center, transparent 46%, ${mood.edge} 100%)` }}
         aria-hidden="true"
       />
+      <div
+        className="pointer-events-none fixed inset-0 transition-colors duration-700"
+        style={{ backgroundColor: moodWash }}
+        aria-hidden="true"
+      />
+      {lowHp && (
+        <div
+          className="pointer-events-none fixed inset-0 animate-low-hp-vignette"
+          style={{ background: 'radial-gradient(ellipse at center, transparent 52%, rgba(220, 38, 38, 0.42) 100%)' }}
+          aria-hidden="true"
+        />
+      )}
       <div
         className="pointer-events-none fixed inset-0 bg-repeat opacity-[0.06] mix-blend-overlay"
         style={{ backgroundImage: 'url(/game/textures/surface-grit.webp)', backgroundSize: '384px 384px' }}
@@ -142,6 +173,11 @@ export function GameHudOverlay({
                 {hud.act2.overclockStacks > 0 && (
                   <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-xs border border-[#facc15]/60 text-[#facc15] bg-[#facc15]/10">
                     OC {hud.act2.overclockStacks}/5
+                  </span>
+                )}
+                {(hud.act2.parryOverchargeSec ?? 0) > 0 && (
+                  <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-xs border border-[#38bdf8]/80 text-[#fde047] bg-[#38bdf8]/20 tabular-nums">
+                    ⚡ 패링 폭주 {hud.act2.parryOverchargeSec!.toFixed(1)}s
                   </span>
                 )}
                 {hud.act2.anchorPlaced && (
@@ -216,8 +252,13 @@ export function GameHudOverlay({
                 hud.bossInvulnerable ? 'border-on-surface-dim' : 'border-danger/70'
               }`}>
                 <div className="flex items-center justify-between gap-2 font-headline text-xs font-bold">
-                  <span className={hud.bossInvulnerable ? 'text-on-surface-muted' : 'text-danger'}>
-                    {hud.bossName}
+                  <span className={`${hud.bossInvulnerable ? 'text-on-surface-muted' : 'text-danger'} flex items-center gap-2 min-w-0`}>
+                    <span className="truncate">{hud.bossName}</span>
+                    {(hud.bossGroggySec ?? 0) > 0 && (
+                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border border-primary/80 text-primary bg-primary/15 tabular-nums shrink-0">
+                        ⚡ 그로기 {hud.bossGroggySec!.toFixed(1)}s
+                      </span>
+                    )}
                   </span>
                   <span className="font-mono text-[11px] text-on-surface-muted tabular-nums shrink-0">
                     {hud.bossHp} / {hud.bossMaxHp}

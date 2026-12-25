@@ -630,17 +630,17 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
   firePrimary(aimX: number, aimY: number): void {
     const h = this.host
     playSound('throw')
-    const dmg = Math.round(16 * h.tracker.getDamageMult())
+    const dmg = Math.round(24 * h.tracker.getDamageMult())
     const ox = h.heroX + aimX * 22
     const oy = h.heroY - 32 + aimY * 12
     const isOverclockMax = h.tracker.mutationCore === 'overclock_chain' && h.tracker.overclockStacks >= 5
-    h.spawnPlayerProj(ox, oy, aimX * 790, aimY * 790, {
+    h.spawnPlayerProj(ox, oy, aimX * 900, aimY * 900, {
       dmg,
-      pierceLeft: isOverclockMax ? 1 : 0,
+      pierceLeft: isOverclockMax ? 2 : 1,
       homing: false,
       heavy: false,
       subAxis: 'frontend',
-      scale: isOverclockMax ? 0.44 : 0.37,
+      scale: isOverclockMax ? 0.5 : 0.42,
       tint: isOverclockMax ? 0xfacc15 : 0xe2e8f0,
       isPrimary: true,
     })
@@ -657,15 +657,15 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
     if (!core) {
       // Pre-core baseline (Floor 7 Room 18 before picking Mutation Core)
       h.shakeCamera(65, 0.003)
-      for (const off of [-0.14, 0, 0.14]) {
+      for (const off of [-0.24, -0.12, 0, 0.12, 0.24]) {
         const ang = baseAng + off
-        h.spawnPlayerProj(h.heroX + Math.cos(ang) * 20, h.heroY - 32, Math.cos(ang) * 840, Math.sin(ang) * 840, {
-          dmg: Math.round(30 * dmgMult),
-          pierceLeft: 1,
+        h.spawnPlayerProj(h.heroX + Math.cos(ang) * 20, h.heroY - 32, Math.cos(ang) * 900, Math.sin(ang) * 900, {
+          dmg: Math.round(42 * dmgMult),
+          pierceLeft: 2,
           homing: false,
           heavy: false,
           subAxis: 'frontend',
-          scale: 0.42,
+          scale: 0.46,
           tint: 0x38bdf8,
         })
       }
@@ -690,7 +690,7 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
       h.scene.tweens.add({ targets: gfx, alpha: 0, duration: 240, onComplete: () => gfx.destroy() })
 
       let hits = 0
-      const beamDmg = Math.round((lv >= 2 ? 138 : 105) * dmgMult)
+      const beamDmg = Math.round((lv >= 2 ? 175 : 135) * dmgMult)
       for (const e of [...h.enemies]) {
         const vx = ex - h.heroX
         const vy = ey - (h.heroY - 28)
@@ -777,12 +777,12 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
     if (core === 'overclock_chain') {
       h.tracker.addOverclockStacks(2)
       h.shakeCamera(100, 0.005)
-      h.spawnRing(h.heroX, h.heroY - 26, 0xfacc15, 165)
+      h.spawnRing(h.heroX, h.heroY - 26, 0xfacc15, 205)
       h.spawnLightFlash(h.heroX, h.heroY - 26, 0xfacc15, 1.9, 180)
-      const pulseDmg = Math.round((lv >= 2 ? 62 : 46) * dmgMult)
+      const pulseDmg = Math.round((lv >= 2 ? 95 : 68) * dmgMult)
       for (const e of [...h.enemies]) {
         const d = Math.hypot(e.x - h.heroX, e.y - h.heroY)
-        if (d <= 165) {
+        if (d <= 205) {
           const safe = d || 1
           h.damageEnemy(e, pulseDmg, ((e.x - h.heroX) / safe) * 140, ((e.y - h.heroY) / safe) * 140)
           e.staggerTimer = Math.max(e.staggerTimer, 0.35)
@@ -807,7 +807,7 @@ export class Act2CombatLoadout implements PlayerCombatLoadout {
     for (let i = h.projectiles.length - 1; i >= 0; i--) {
       if (h.projectiles[i].fromEnemy) h.removeProjAt(i)
     }
-    const dmg = Math.round(64 * h.tracker.getDamageMult())
+    const dmg = Math.round(92 * h.tracker.getDamageMult())
     for (let k = 0; k < 10; k++) {
       const ang = (Math.PI * 2 * k) / 10
       h.spawnPlayerProj(h.heroX + Math.cos(ang) * 24, h.heroY - 28, Math.cos(ang) * 860, Math.sin(ang) * 860, {

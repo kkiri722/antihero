@@ -213,9 +213,9 @@ const ALL_PATCH_IDS: readonly ForbiddenPatchId[] = [
 
 export const ACT2_DAMAGE_MULT_CAP = 2.0
 export const ACT2_TELEGRAPH_MIN_SEC = 0.8
-export const ACT2_BASE_PARRY_CD = 1.4
-export const ACT2_BASE_PARRY_WINDOW = 0.24
-export const ACT2_BASE_PARRY_RADIUS = 92
+export const ACT2_BASE_PARRY_CD = 1.1
+export const ACT2_BASE_PARRY_WINDOW = 0.3
+export const ACT2_BASE_PARRY_RADIUS = 112
 
 export class Act2LoadoutTracker {
   readonly legacyEcho: LegacyEchoId
@@ -226,6 +226,7 @@ export class Act2LoadoutTracker {
   overclockStacks = 0
   overclockTimer = 0
   parryBuffTimer = 0
+  baseParryOverchargeTimer = 0
   killHasteTimer = 0
   roomElapsed = 0
   stillTimer = 0
@@ -249,6 +250,9 @@ export class Act2LoadoutTracker {
   tick(dt: number, isMoving: boolean): { overheatTickDmg: number } {
     this.roomElapsed += dt
     if (this.parryBuffTimer > 0) this.parryBuffTimer = Math.max(0, this.parryBuffTimer - dt)
+    if (this.baseParryOverchargeTimer > 0) {
+      this.baseParryOverchargeTimer = Math.max(0, this.baseParryOverchargeTimer - dt)
+    }
     if (this.killHasteTimer > 0) this.killHasteTimer = Math.max(0, this.killHasteTimer - dt)
     if (this.overclockTimer > 0) {
       this.overclockTimer = Math.max(0, this.overclockTimer - dt)
@@ -292,6 +296,7 @@ export class Act2LoadoutTracker {
 
   onParrySuccess(clearedOrbs: number): { grantedShield: boolean } {
     this.parryCount += 1
+    this.baseParryOverchargeTimer = 2.8
     if (this.hasPatch('glass_cannon')) {
       this.parryBuffTimer = 4.0
     }
@@ -374,6 +379,7 @@ export class Act2LoadoutTracker {
   getDamageMult(): number {
     let mult = 1.0
     if (this.hasPatch('oom_surge')) mult *= 1.28
+    if (this.baseParryOverchargeTimer > 0) mult *= 1.25
     if (this.hasPatch('glass_cannon') && this.parryBuffTimer > 0) mult *= 1.6
     if (this.overclockStacks > 0) mult *= 1 + this.overclockStacks * 0.05
     return Math.min(ACT2_DAMAGE_MULT_CAP, mult)
@@ -390,6 +396,7 @@ export class Act2LoadoutTracker {
   getFireRateMult(): number {
     let mult = 1.0
     if (this.hasPatch('nocache_serial')) mult *= 0.82
+    if (this.baseParryOverchargeTimer > 0) mult *= 1.3
     if (this.hasPatch('hot_reload') && this.roomElapsed <= 5.0) mult *= 1.35
     if (this.overclockStacks > 0) mult *= 1 + this.overclockStacks * 0.08
     return Math.max(0.55, mult)

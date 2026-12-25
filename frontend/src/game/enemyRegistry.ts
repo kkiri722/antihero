@@ -96,6 +96,27 @@ export interface EnemySpawnSpec {
   readonly floor: FloorNumber
 }
 
+const FLOOR9_ROOMS = [
+  {
+    id: 28,
+    label: '9층 무한 루프 천궁 · 1/2 데드락 항로',
+    arenaTex: 'arena-f8-r1',
+    pillars: [],
+    slowZones: [],
+    initialSpawns: [],
+    waves: [],
+  },
+  {
+    id: 29,
+    label: '9층 무한 루프 천궁 · 2/2 데드락 오버로드 전함',
+    arenaTex: 'arena-f8-r1',
+    pillars: [],
+    slowZones: [],
+    initialSpawns: [],
+    waves: [],
+  },
+] as const
+
 export const ALL_FLOOR_ROOMS = [
   ...FLOOR1_ROOMS,
   ...FLOOR2_ROOMS,
@@ -105,12 +126,13 @@ export const ALL_FLOOR_ROOMS = [
   ...FLOOR6_ROOMS,
   ...FLOOR7_ROOMS,
   ...FLOOR8_ROOMS,
+  ...FLOOR9_ROOMS,
 ] as const
 export const TOTAL_ROOMS = ALL_FLOOR_ROOMS.length
 export const ACT1_FINAL_ROOM = 22
 export const ACT2_FIRST_ROOM = 23
 
-export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+export type FloorNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 
 export const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly start: number; readonly end: number }[] = [
   { floor: 1, start: 1, end: 3 },
@@ -121,6 +143,7 @@ export const FLOOR_ROOM_RANGES: readonly { readonly floor: FloorNumber; readonly
   { floor: 6, start: 20, end: 22 },
   { floor: 7, start: 23, end: 24 },
   { floor: 8, start: 25, end: 26 },
+  { floor: 9, start: 27, end: 28 },
 ]
 
 export function isMidBossKind(kind: AnyEnemyKind): boolean {
@@ -742,7 +765,7 @@ export const ENEMY_SPAWN_SPECS: Record<AnyEnemyKind, EnemySpawnSpec> = {
     scale: 0.84,
     originY: 0.94,
     isFloating: false,
-    maxHp: 27000,
+    maxHp: 23500,
     radius: 86,
     speed: 98,
     dmg: 34,

@@ -387,6 +387,15 @@ function App() {
     setAct2Choices(null)
     setCrashFloor(null)
     setControlsGuideAct(null)
+    const targetIsShmup = roomNum >= ACT2_FIRST_ROOM
+    const currentIsShmup = startRoomRef.current >= ACT2_FIRST_ROOM
+    if (targetIsShmup !== currentIsShmup) {
+      setStartRoom(roomNum)
+      startRoomRef.current = roomNum
+      retryRoomRef.current = roomNum
+      setRunSeed((n) => n + 1)
+      return
+    }
     sceneRef.current?.jumpToRoom(roomNum)
   }, [])
 
@@ -515,13 +524,17 @@ function App() {
       }
     })
 
+    const useShmup = effectiveStartRoom >= ACT2_FIRST_ROOM
     void Promise.all([
       import('phaser'),
       import('./game/config'),
-      import('./game/HellArenaScene'),
+      useShmup ? import('./game/ShmupArenaScene') : import('./game/HellArenaScene'),
     ]).then(([PhaserMod, configMod, sceneMod]) => {
       if (cancelled) return
-      const scene = new sceneMod.HellArenaScene(runCfg, bus)
+      const scene =
+        'ShmupArenaScene' in sceneMod
+          ? new sceneMod.ShmupArenaScene(runCfg, bus)
+          : new sceneMod.HellArenaScene(runCfg, bus)
       sceneRef.current = scene
       game = new PhaserMod.default.Game(configMod.createPhaserConfig(container, [scene]))
       setGameLoading(false)

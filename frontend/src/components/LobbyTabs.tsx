@@ -316,7 +316,7 @@ export function BuildGuideView() {
           </h3>
           <ul className="flex flex-col gap-2 font-body text-[13px] text-on-surface-muted keep-all leading-relaxed">
             <li>
-              <strong className="text-on-surface">상시 [F] 제로데이 패링:</strong> 쿨 <span className="font-mono text-on-surface">1.4s</span> · 적 탄막 반사, 성공 시 쿨 초기화 + 무적. 7·8층 보스 핵심 파훼기!
+              <strong className="text-on-surface">상시 [F] 제로데이 패링:</strong> 쿨 <span className="font-mono text-on-surface">1.1s</span> · 적 탄막 반사 + 195px 충격파, 성공 시 쿨 초기화·무적·2.8초 화력/공속 폭주. 7·8층 보스 핵심 파훼기!
             </li>
             <li>
               <strong className="text-on-surface">레거시 잔향 (4종):</strong> 출발 직군에 따라 1막의 흔적(잔상 회피 · 재시도 큐 · 트랜잭션 흔적 · 최후의 방화벽) 계승.

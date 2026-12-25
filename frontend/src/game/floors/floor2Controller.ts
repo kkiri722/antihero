@@ -599,7 +599,7 @@ export class Floor2Controller implements FloorController {
         },
         onFail: () => {
           host.damageHero(26)
-          host.spawnShockwaveRing(e.x, e.y - 16, 620, 360, 22, 0xf43f5e)
+          host.spawnRing(e.x, e.y - 16, 0xf43f5e, 180)
           castBossF2PlantStake(host)
           for (const sp of FLOOR2_ROOMS[3].bossPhase2Summons ?? []) {
             host.spawnPortalEnemy(sp.kind as SpawnableEnemyKind, sp.x, sp.y, sp.elite)

@@ -101,15 +101,6 @@ export function castBossF5MaceSlam(
     if (host.runEnded || host.roomPaused || host.floorIntroPaused || e.hp <= 0 || !e.sprite.active) return
     host.shakeCamera(200, 0.011)
     host.spawnRing(e.x, e.y - 16, isRage ? 0xff2a3c : 0xf59e0b, range)
-    // Earthquake shockwave rings — dash (SPACE) over them!
-    host.spawnShockwaveRing(e.x, e.y - 12, 560, 355, isRage ? 26 : 22, 0xff6b35)
-    if (isRage) {
-      host.scene.time.delayedCall(520, () => {
-        if (!host.runEnded && !host.roomPaused && !host.floorIntroPaused && e.hp > 0 && e.sprite.active) {
-          host.spawnShockwaveRing(e.x, e.y - 12, 590, 375, 26, 0xff2a3c)
-        }
-      })
-    }
     const hdx = host.heroX - e.x
     const hdy = host.heroY - e.y
     const hDist = Math.hypot(hdx, hdy)
@@ -818,8 +809,7 @@ export class Floor5Controller implements FloorController {
           onFail: () => {
             this.lanternDimTimer = Math.max(this.lanternDimTimer, 3.8)
             host.damageHero(isRage ? 24 : 20)
-            host.spawnShockwaveRing(e.x, e.y - 12, 540, 340, isRage ? 24 : 20, 0xff2a3c)
-            host.setBossBanner('패링 실패! 철퇴 충격파 + 등불 어두워짐!', 2.0)
+            host.setBossBanner('패링 실패! 등불 어두워짐!', 2.0)
           },
         })
         return

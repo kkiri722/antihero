@@ -6,6 +6,7 @@ import {
   SoundLimiter,
   isBgmEnabled,
   playSound,
+  resolveCombatBgmTrack,
   setBgmEnabled,
   setBgmSuspended,
   shouldBgmPlay,
@@ -86,4 +87,25 @@ test('BGM toggle and subscription API defaults to enabled and notifies cleanly',
     setBgmEnabled(true)
     setBgmSuspended(false)
   }
+})
+
+test('resolveCombatBgmTrack maps every floor 1-8 distinctly and reserves Yeomra theme for Floor 6 boss', () => {
+  const floorTracks = [1, 2, 3, 4, 5, 6, 7, 8].map((f) => resolveCombatBgmTrack(f, false))
+  assert.deepEqual(floorTracks, [
+    'act1_early',
+    'floor2',
+    'act1_mid',
+    'floor4',
+    'floor5',
+    'floor6',
+    'act2_abyss',
+    'floor8',
+  ])
+  assert.equal(new Set(floorTracks).size, 8)
+  for (const f of [1, 2, 3, 4, 5]) {
+    assert.equal(resolveCombatBgmTrack(f, true), 'boss_mid')
+  }
+  assert.equal(resolveCombatBgmTrack(6, true), 'boss_yeomra')
+  assert.equal(resolveCombatBgmTrack(7, true), 'boss_act2')
+  assert.equal(resolveCombatBgmTrack(8, true), 'boss_act2')
 })

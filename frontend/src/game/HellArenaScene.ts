@@ -33,6 +33,7 @@ import {
   isBossKind,
   isBossRoomNumber,
   isFloorEntryRoom,
+  isMidBossKind,
 } from './enemyRegistry'
 import type { GameEventBus } from './EventBus'
 import { ARENA_TEXTURE_URLS, getArenaTextureKeyForRoom, getEvictableArenaTextures } from './arenaTextures'
@@ -50,7 +51,7 @@ import {
   stepKeySequence,
   type RaidKey,
 } from './raidMechanics'
-import { playSound, setBgmTrack } from './sound'
+import { playSound, resolveCombatBgmTrack, setBgmTrack } from './sound'
 import { SoulDriftTracker } from './SoulDriftTracker'
 import {
   consumeControlsGuideForFloor,
@@ -75,6 +76,20 @@ const ENTITY_SCALE = 0.85
 const HERO_SCALE = 0.34 * ENTITY_SCALE
 const SOUL_SCALE = 0.26 * ENTITY_SCALE
 
+const FLOOR_MOTE_STYLE: Record<
+  number,
+  { c1: number; c2: number; dir: -1 | 1; alpha1: number; alpha2: number; speedMult: number }
+> = {
+  1: { c1: 0xffac1c, c2: 0xd6cbb8, dir: -1, alpha1: 0.5, alpha2: 0.26, speedMult: 0.9 },
+  2: { c1: 0xf43f5e, c2: 0xff8a65, dir: -1, alpha1: 0.58, alpha2: 0.32, speedMult: 1.25 },
+  3: { c1: 0xe5e0d5, c2: 0x4b5563, dir: 1, alpha1: 0.42, alpha2: 0.34, speedMult: 0.75 },
+  4: { c1: 0x2dd4bf, c2: 0xa78bfa, dir: -1, alpha1: 0.52, alpha2: 0.34, speedMult: 1.0 },
+  5: { c1: 0xffac1c, c2: 0x64748b, dir: -1, alpha1: 0.45, alpha2: 0.22, speedMult: 0.7 },
+  6: { c1: 0xf5c542, c2: 0xfb7185, dir: 1, alpha1: 0.56, alpha2: 0.38, speedMult: 0.85 },
+  7: { c1: 0x38bdf8, c2: 0xf59e0b, dir: -1, alpha1: 0.52, alpha2: 0.3, speedMult: 1.05 },
+  8: { c1: 0x22d3ee, c2: 0x67e8f9, dir: -1, alpha1: 0.58, alpha2: 0.36, speedMult: 1.3 },
+}
+
 export class HellArenaScene extends Phaser.Scene {
   private readonly cfg: RunConfig
   private readonly bus: GameEventBus
@@ -93,6 +108,15 @@ export class HellArenaScene extends Phaser.Scene {
   private groundMistLayer!: Phaser.GameObjects.TileSprite
   private mistLayer!: Phaser.GameObjects.TileSprite
   private heroLanternGlow!: Phaser.GameObjects.Image
+  private heroFloorLight?: Phaser.GameObjects.Image
+  private soulFloorLight?: Phaser.GameObjects.Image
+  private ambientLights: {
+    sprite: Phaser.GameObjects.Image
+    baseAlpha: number
+    phase: number
+    baseScaleX: number
+    baseScaleY: number
+  }[] = []
   private fogRT!: Phaser.GameObjects.RenderTexture
   private fogBrush!: Phaser.GameObjects.Image
   private fogStamp!: Phaser.GameObjects.Image
@@ -105,6 +129,8 @@ export class HellArenaScene extends Phaser.Scene {
   private bossWipeDrawn = false
   private exitBeacon?: Phaser.GameObjects.Image
   private embers: EmberMote[] = []
+  private emberDir: -1 | 1 = -1
+  private emberSpeedMult = 1
   private readonly floors: FloorController[] = createFloorControllers()
   private readonly enemyOwnerMap = new Map<AnyEnemyKind, FloorController>()
   private activeFloor!: FloorController
@@ -406,6 +432,42 @@ export class HellArenaScene extends Phaser.Scene {
       .setDepth(7)
       .setAlpha(0.14)
       .setTint(0x4c6284)
+
+    this.heroFloorLight = this.add
+      .image(this.heroX, this.heroY + 8, 'fx-glow')
+      .setDepth(8)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(0xffb347)
+      .setScale(2.4, 1.35)
+      .setAlpha(0.15)
+
+    if (this.cfg.profile.mode !== 'solo') {
+      this.soulFloorLight = this.add
+        .image(this.soulX, this.soulY + 26, 'fx-glow')
+        .setDepth(8)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(AXIS_META[this.mainAxis].tint)
+        .setScale(1.55, 0.9)
+        .setAlpha(0.13)
+    }
+
+    const ambientSpecs = [
+      { x: WORLD_W / 2, y: ARENA.minY + 130, sx: 5.4, sy: 2.8, baseAlpha: 0.11, phase: 0 },
+      { x: WORLD_W / 2, y: WORLD_H * 0.54, sx: 6.2, sy: 3.3, baseAlpha: 0.08, phase: 2.1 },
+      { x: WORLD_W / 2, y: ARENA.maxY - 120, sx: 4.6, sy: 2.2, baseAlpha: 0.07, phase: 4.2 },
+    ]
+    this.ambientLights = ambientSpecs.map((spec) => ({
+      sprite: this.add
+        .image(spec.x, spec.y, 'fx-glow')
+        .setDepth(9)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(spec.sx, spec.sy)
+        .setAlpha(spec.baseAlpha),
+      baseAlpha: spec.baseAlpha,
+      phase: spec.phase,
+      baseScaleX: spec.sx,
+      baseScaleY: spec.sy,
+    }))
 
     this.exitBeacon = this.add
       .image(WORLD_W / 2, ARENA.minY + 12, 'fx-glow')
@@ -1248,6 +1310,7 @@ export class HellArenaScene extends Phaser.Scene {
   private updateSoulTint(): void {
     const color = AXIS_META[this.mainAxis].tint
     this.soulGlow?.setTint(color)
+    this.soulFloorLight?.setTint(color)
     this.soulSprite?.setTint(this.mixTint(color))
   }
 
@@ -1696,16 +1759,8 @@ export class HellArenaScene extends Phaser.Scene {
     }
     const theme = this.activeFloor.theme
     const layout = ALL_FLOOR_ROOMS[roomNum - 1] ?? ALL_FLOOR_ROOMS[0]
-    const isBossTrack = layout.initialSpawns.some((s) => isBossKind(s.kind))
-    if (floorNum >= 7) {
-      setBgmTrack(isBossTrack ? 'boss_act2' : 'act2_abyss')
-    } else if (isBossTrack) {
-      setBgmTrack('boss_yeomra')
-    } else if (floorNum <= 2) {
-      setBgmTrack('act1_early')
-    } else {
-      setBgmTrack('act1_mid')
-    }
+    const isMainBossRoom = layout.initialSpawns.some((s) => isBossKind(s.kind) && !isMidBossKind(s.kind))
+    setBgmTrack(resolveCombatBgmTrack(floorNum, isMainBossRoom))
     const arenaTex = getArenaTextureKeyForRoom(roomNum)
     this.pendingArenaTex = arenaTex
     this.ensureArenaTexture(arenaTex, true)
@@ -1715,6 +1770,19 @@ export class HellArenaScene extends Phaser.Scene {
     }
     this.groundMistLayer.setTint(theme.groundMistTint)
     this.mistLayer.setTint(theme.mistTint)
+    for (let i = 0; i < this.ambientLights.length; i++) {
+      this.ambientLights[i].sprite.setTint(i === 0 ? theme.entryRingTint : theme.mistTint)
+    }
+    const moteStyle = FLOOR_MOTE_STYLE[floorNum] ?? FLOOR_MOTE_STYLE[1]
+    this.emberDir = moteStyle.dir
+    this.emberSpeedMult = moteStyle.speedMult
+    for (let i = 0; i < this.embers.length; i++) {
+      const isPrimary = i % 3 !== 0
+      this.embers[i].obj.setFillStyle(
+        isPrimary ? moteStyle.c1 : moteStyle.c2,
+        isPrimary ? moteStyle.alpha1 : moteStyle.alpha2
+      )
+    }
 
     if (isFloorEntryRoom(roomNum)) {
       this.floorIntroPaused = true
@@ -1734,7 +1802,7 @@ export class HellArenaScene extends Phaser.Scene {
       : (this.cfg.profile.mode !== 'solo' && this.subAxis === 'system' ? 1 : 0) + (this.hasOpenIssueShellTrait ? 1 : 0)
 
     const isBossRoom = isBossRoomNumber(roomNum)
-    const targetZoom = isBossRoom ? 0.92 : 1.15
+    const targetZoom = roomNum === ACT1_FINAL_ROOM ? 0.78 : isBossRoom ? 0.92 : 1.15
     this.tweens.add({
       targets: this.cameras.main,
       zoom: targetZoom,
@@ -2010,11 +2078,14 @@ export class HellArenaScene extends Phaser.Scene {
       this.mistLayer.tilePositionY += dt * 10
     }
 
-    // Floating ember/ash motes
+    // Floating per-floor ambient motes (embers, falling petals, ink ash, glitch sparks)
     for (const m of this.embers) {
-      m.y -= m.vy * dt
-      if (m.y < ARENA.minY - 30) {
+      m.y += this.emberDir * m.vy * this.emberSpeedMult * dt
+      if (this.emberDir < 0 && m.y < ARENA.minY - 30) {
         m.y = ARENA.maxY + 20
+        m.baseX = ARENA.minX + Math.random() * (ARENA.maxX - ARENA.minX)
+      } else if (this.emberDir > 0 && m.y > ARENA.maxY + 30) {
+        m.y = ARENA.minY - 20
         m.baseX = ARENA.minX + Math.random() * (ARENA.maxX - ARENA.minX)
       }
       m.obj.setPosition(m.baseX + Math.sin(nowSec * 1.4 + m.phase) * m.amp, m.y)
@@ -2177,6 +2248,7 @@ export class HellArenaScene extends Phaser.Scene {
         this.activeParryGfx.lineStyle(4, 0x38bdf8, 0.85)
         this.activeParryGfx.strokeCircle(this.heroX, this.heroY - 26, pRad)
 
+        let reflectedWaste = false
         for (let i = this.projectiles.length - 1; i >= 0; i--) {
           const p = this.projectiles[i]
           if (!p.fromEnemy) continue
@@ -2184,6 +2256,7 @@ export class HellArenaScene extends Phaser.Scene {
           if (d <= pRad + p.radius) {
             this.activeParryHitCount += 1
             if (p.isParryTarget) {
+              reflectedWaste = true
               p.fromEnemy = false
               p.isParryTarget = false
               p.isReflectedWaste = true
@@ -2228,6 +2301,23 @@ export class HellArenaScene extends Phaser.Scene {
         if (this.activeParryHitCount > 0) {
           const res = this.act2Tracker.onParrySuccess(this.activeParryHitCount)
           if (res.grantedShield) this.heroShield = Math.min(3, this.heroShield + 1)
+          const shockRadius = 195
+          const shockDmg = Math.round(65 * this.act2Tracker.getDamageMult())
+          this.spawnRing(this.heroX, this.heroY - 26, 0x38bdf8, shockRadius)
+          for (const e of [...this.enemies]) {
+            if (e.hp <= 0) continue
+            const dx = e.x - this.heroX
+            const dy = e.y - (this.heroY - 26)
+            const dist = Math.hypot(dx, dy)
+            if (dist <= shockRadius + e.radius) {
+              const safe = dist || 1
+              this.damageEnemy(e, shockDmg, (dx / safe) * 190, (dy / safe) * 190)
+              e.staggerTimer = Math.max(e.staggerTimer, 0.55)
+            }
+          }
+          if (!reflectedWaste) {
+            this.host.spawnFloatingText(this.heroX, this.heroY - 96, '패링 폭주! 공속·화력 UP', '#38bdf8', 780)
+          }
           this.activeParryCooldown = 0
           this.activeParryWindowTimer = 0
           this.activeParryGfx.clear()
@@ -2473,6 +2563,13 @@ export class HellArenaScene extends Phaser.Scene {
     this.heroLanternGlow.setPosition(this.heroX, this.heroY - 28 + bobY)
     this.heroLanternGlow.setScale(1.98 + Math.sin(nowSec * 3.1) * 0.12)
     this.heroLanternGlow.setAlpha(0.22 + Math.sin(nowSec * 2.7) * 0.04)
+    this.heroFloorLight?.setPosition(this.heroX, this.heroY + 6)
+    this.heroFloorLight?.setAlpha(0.14 + Math.sin(nowSec * 2.2) * 0.025)
+    for (const light of this.ambientLights) {
+      const pulse = Math.sin(nowSec * 0.65 + light.phase)
+      light.sprite.setAlpha(light.baseAlpha + Math.sin(nowSec * 0.85 + light.phase) * 0.022)
+      light.sprite.setScale(light.baseScaleX * (1 + pulse * 0.04), light.baseScaleY * (1 + pulse * 0.04))
+    }
 
     // Soul companion spring-follow (pinned shivering inside cage when isolated on Floor 5)
     if (this.soulSprite && this.soulShadow && this.soulGlow) {
@@ -2489,6 +2586,8 @@ export class HellArenaScene extends Phaser.Scene {
       this.soulSprite.setDepth(this.soulIsolated ? 20 + this.soulCageY * 0.01 + 2 : 20 + this.soulY * 0.01 + 0.05)
       this.soulGlow.setPosition(this.soulX, this.soulY)
       this.soulGlow.setAlpha(this.soulIsolated ? 0.14 : 0.32 + Math.sin(nowSec * 4.0) * 0.08)
+      this.soulFloorLight?.setPosition(this.soulX, this.soulIsolated ? this.soulCageY + 24 : this.heroY + 2)
+      this.soulFloorLight?.setAlpha(this.soulIsolated ? 0.06 : 0.12 + Math.sin(nowSec * 3.0) * 0.025)
       this.soulShadow.setPosition(this.soulX, this.soulIsolated ? this.soulCageY + 26 : this.heroY - 4)
     }
 
@@ -4227,6 +4326,9 @@ export class HellArenaScene extends Phaser.Scene {
     const soulCdDenom = this.isAct2 ? this.act2Tracker.getCoreCdSec() : this.soulCdMax * this.soulCdMult
     this.bus.emit('hud', {
       act: this.isAct2 ? 2 : 1,
+      floor: getFloorNumberForRoom(this.currentRoom),
+      bossRage: Boolean(boss?.isRage),
+      roomCleared: this.fogClearedForRoom,
       hp: Math.round(this.heroHp),
       maxHp: this.heroMaxHp,
       shield: this.heroShield,
@@ -4238,6 +4340,7 @@ export class HellArenaScene extends Phaser.Scene {
       bossBanner: this.bossBanner,
       bossHp: boss ? Math.max(0, Math.round(boss.hp)) : 0,
       bossMaxHp: boss ? boss.maxHp : 0,
+      bossGroggySec: boss && (boss.groggyTimer ?? 0) > 0 ? Number((boss.groggyTimer ?? 0).toFixed(1)) : 0,
       bossInvulnerable,
       bossStatus,
       soulCdPct: Math.max(0, Math.min(1, 1 - this.soulCd / Math.max(0.1, soulCdDenom))),
@@ -4280,6 +4383,10 @@ export class HellArenaScene extends Phaser.Scene {
             parryCdPct: Math.max(0, Math.min(1, 1 - this.activeParryCooldown / ACT2_BASE_PARRY_CD)),
             parryReady: this.activeParryCooldown <= 0,
             parryCount: this.act2Tracker.parryCount,
+            parryOverchargeSec:
+              this.act2Tracker.baseParryOverchargeTimer > 0
+                ? Number(this.act2Tracker.baseParryOverchargeTimer.toFixed(1))
+                : 0,
             overclockStacks: this.act2Tracker.overclockStacks,
             anchorPlaced: Boolean(this.txAnchor),
             patches: this.act2Tracker.patches.map((id) => ({

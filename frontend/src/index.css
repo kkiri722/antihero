@@ -197,6 +197,31 @@ html {
   will-change: transform;
 }
 
+@keyframes lobby-mist-drift {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+.animate-lobby-mist-slow {
+  animation: lobby-mist-drift 46s linear infinite;
+  will-change: transform;
+}
+
+.animate-lobby-mist-reverse {
+  animation: lobby-mist-drift 62s linear infinite reverse;
+  will-change: transform;
+}
+
+@keyframes low-hp-vignette {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+
+.animate-low-hp-vignette {
+  animation: low-hp-vignette 1.6s ease-in-out infinite;
+  will-change: opacity;
+}
+
 .animate-ritual-soul-rise {
   animation: ritual-soul-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
@@ -218,5 +243,10 @@ html {
   .animate-impact-shake,
   .animate-ritual-soul-rise {
     animation-duration: 1ms !important;
+  }
+  .animate-lobby-mist-slow,
+  .animate-lobby-mist-reverse,
+  .animate-low-hp-vignette {
+    animation: none !important;
   }
 }

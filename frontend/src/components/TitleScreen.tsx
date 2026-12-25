@@ -151,6 +151,30 @@ export function TitleScreen({
           className="w-full h-full object-cover object-top opacity-[0.84] select-none"
         />
         <div
+          className="absolute inset-x-0 bottom-0 h-[65%] overflow-hidden opacity-[0.24] mix-blend-screen"
+          style={{
+            maskImage: 'linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 55%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 55%, transparent 100%)',
+          }}
+        >
+          <div
+            className="w-[200%] h-full bg-repeat-x animate-lobby-mist-slow"
+            style={{
+              backgroundImage: 'url(/game/textures/fog-wisps.webp)',
+              backgroundSize: '50% 100%',
+            }}
+          />
+        </div>
+        <div className="absolute inset-0 overflow-hidden opacity-[0.13] mix-blend-screen brightness-110 saturate-50">
+          <div
+            className="w-[200%] h-full bg-repeat-x animate-lobby-mist-reverse"
+            style={{
+              backgroundImage: 'url(/game/textures/fog-wisps.webp)',
+              backgroundSize: '50% 100%',
+            }}
+          />
+        </div>
+        <div
           className="absolute inset-0"
           style={{
             background:

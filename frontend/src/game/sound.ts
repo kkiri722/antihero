@@ -18,9 +18,15 @@ export type BgmTrackId =
   | 'intro_cutscene'
   | 'act2_cutscene'
   | 'act1_early'
+  | 'floor2'
   | 'act1_mid'
+  | 'floor4'
+  | 'floor5'
+  | 'floor6'
+  | 'boss_mid'
   | 'boss_yeomra'
   | 'act2_abyss'
+  | 'floor8'
   | 'boss_act2'
   | 'result'
 
@@ -29,11 +35,43 @@ export const BGM_TRACK_URLS: Record<BgmTrackId, string> = {
   intro_cutscene: '/game/audio/bgm-intro-cutscene.mp3',
   act2_cutscene: '/game/audio/bgm-act2-cutscene.mp3',
   act1_early: '/game/audio/bgm-act1-early.mp3',
+  floor2: '/game/audio/floor2.mp3',
   act1_mid: '/game/audio/bgm-act1-mid.mp3',
+  floor4: '/game/audio/floor4.mp3',
+  floor5: '/game/audio/floor5.mp3',
+  floor6: '/game/audio/floor6.mp3',
+  boss_mid: '/game/audio/boss.mp3',
   boss_yeomra: '/game/audio/bgm-boss-yeomra.mp3',
   act2_abyss: '/game/audio/bgm-act2-abyss.mp3',
+  floor8: '/game/audio/floor8.mp3',
   boss_act2: '/game/audio/bgm-boss-act2.mp3',
   result: '/game/audio/bgm-result.mp3',
+}
+
+export function resolveCombatBgmTrack(floorNum: number, isMainBossRoom: boolean): BgmTrackId {
+  if (isMainBossRoom) {
+    if (floorNum >= 7) return 'boss_act2'
+    if (floorNum === 6) return 'boss_yeomra'
+    return 'boss_mid'
+  }
+  switch (floorNum) {
+    case 1:
+      return 'act1_early'
+    case 2:
+      return 'floor2'
+    case 3:
+      return 'act1_mid'
+    case 4:
+      return 'floor4'
+    case 5:
+      return 'floor5'
+    case 6:
+      return 'floor6'
+    case 7:
+      return 'act2_abyss'
+    default:
+      return 'floor8'
+  }
 }
 
 export const SOUND_MUTE_STORAGE_KEY = 'ah_v3_sound_muted'

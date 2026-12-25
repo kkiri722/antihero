@@ -171,6 +171,23 @@ function getFloorSpec(floor: FloorNumber, owner: string, repo: string, commit: s
       ]),
     }
   }
+  if (floor === 9) {
+    return {
+      accent: '#a855f7',
+      brushTitle: '제9층 무한 루프 천궁',
+      brushQuote: '끝나지 않는 반복을 끊어라',
+      popups: makePopups([
+        { tag: 'FATAL', title: 'DEADLOCK: while (true) {}', body: `${owner}/${repo} thread frozen in sky loop`, variant: 'fatal' },
+        { tag: 'WARN', title: 'FORK_BOMB_DETECTED', body: 'splitter drones divide on kill — focus burst!', variant: 'warn' },
+        { tag: '$ stderr', title: 'SIGSTOP: stack overflow depth 9999', body: 'cross-laser sweep imminent — [SHIFT] dodge', variant: 'terminal' },
+        { tag: 'FATAL', title: 'MUTEX_STARVATION', body: 'destroy both shield nodes to expose core', variant: 'fatal' },
+        { tag: '저승 영장', title: '[저승 심판서 · 제9조]', body: '죄목: "탈출 조건 없는 반복문으로 하늘을 가두었다."', variant: 'court' },
+        { tag: 'WARN', title: 'CORE_OVERLOAD_BEAM', body: 'parry [F] crimson cores for massive counter dmg', variant: 'warn' },
+        { tag: '$ stderr', title: 'kernel: task blocked for more than 120s', body: 'breaking infinite recursion...', variant: 'terminal' },
+        { tag: 'FATAL', title: 'DeadlockOverlord.boot()', body: '제9층 무한 루프 천궁 · 돌파 개시', variant: 'fatal' },
+      ]),
+    }
+  }
   return {
     accent: '#e63946',
     brushTitle: '제1층 나태지옥',

@@ -167,8 +167,8 @@ export class Floor1Controller implements FloorController {
     }
 
     // Boss: 만년초안
-    e.x += (dx / dist) * e.speed * 0.72 * moveMult * dt + e.vx * dt
-    e.y += (dy / dist) * e.speed * 0.72 * moveMult * dt + e.vy * dt
+    e.x += (dx / dist) * e.speed * (e.isRage ? 0.84 : 0.72) * moveMult * dt + e.vx * dt
+    e.y += (dy / dist) * e.speed * (e.isRage ? 0.84 : 0.72) * moveMult * dt + e.vy * dt
     e.attackTimer -= dt
     if (!e.phaseSummoned && e.hp <= e.maxHp * 0.5) {
       e.phaseSummoned = true
@@ -177,13 +177,23 @@ export class Floor1Controller implements FloorController {
         host.spawnPortalEnemy(sp.kind, sp.x, sp.y, sp.elite)
       }
     }
+    if (!e.isRage && e.hp <= e.maxHp * 0.4) {
+      e.isRage = true
+      host.triggerHitstop(0.08)
+      host.shakeCamera(220, 0.01)
+      host.spawnLightFlash(e.x, e.y - 48, 0xf59e0b, 2.8, 320)
+      host.spawnRing(e.x, e.y - 45, 0xe63946, 210)
+      host.setBossBanner("만년초안 [마감 임박] — \"내일… 아니, 오늘 끝내주마!\"", 2.2)
+      playSound('gong')
+      castBossF1ProcrastinationSeal(host)
+    }
     if (e.attackTimer <= 0) {
       e.patternStep = (e.patternStep + 1) % 2
       if (e.patternStep === 0) {
-        e.attackTimer = 1.85
+        e.attackTimer = e.isRage ? 1.55 : 1.85
         castBossF1RadialBarrage(e, dx, dy, host)
       } else {
-        e.attackTimer = 1.65
+        e.attackTimer = e.isRage ? 1.4 : 1.65
         castBossF1ProcrastinationSeal(host)
       }
     }
@@ -197,8 +207,12 @@ export class Floor1Controller implements FloorController {
     }
   }
 
-  getBossMeta(_boss: EnemyEntity): BossHudMeta {
-    return { name: "태만판관 '만년초안'", invulnerable: false, status: null }
+  getBossMeta(boss: EnemyEntity): BossHudMeta {
+    return {
+      name: boss.isRage ? "태만판관 '만년초안' [마감 임박]" : "태만판관 '만년초안'",
+      invulnerable: false,
+      status: (boss.groggyTimer ?? 0) > 0 ? '⚡ 그로기! 극딜 찬스!' : boss.isRage ? '🔥 마감 임박 — 붓 링 회피!' : null,
+    }
   }
 
   clear(): void {
