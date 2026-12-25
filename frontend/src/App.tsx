@@ -772,6 +772,7 @@ function App() {
     return (
       <Act2EndingCutscene
         repoLabel={profile ? `${profile.owner}/${profile.repo}` : null}
+        hiddenEnding={Boolean(verdict?.hiddenEnding)}
         onComplete={() => setScreen(act2EndingNextScreen)}
       />
     )

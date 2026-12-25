@@ -251,6 +251,11 @@ export function SoulVerdictModal({
                     🔥 업보 각성
                   </span>
                 )}
+                {verdict.hiddenEnding && (
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-[#fde047] text-[#fde047] bg-[#fde047]/15 w-fit shadow-[0_0_12px_rgba(253,224,71,0.3)]">
+                    👑 HIDDEN CLEAR · 신(新) 염라 (PURE ROOT)
+                  </span>
+                )}
                 {verdict.cleared && (verdict.act ?? 1) === 1 && verdict.totalRooms >= ACT1_FINAL_ROOM && (
                   <span className="font-mono text-[11px] font-bold px-2 py-0.5 border border-[#38bdf8] text-[#7dd3fc] bg-[#38bdf8]/12 w-fit">
                     ⚡ 제2막 [7층 휴지통 지옥] 해금됨 · Reflog 보존

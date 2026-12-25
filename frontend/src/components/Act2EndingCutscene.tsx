@@ -4,6 +4,7 @@ import { CutsceneAtmosphere } from './CutsceneAtmosphere'
 
 interface Act2EndingCutsceneProps {
   repoLabel?: string | null
+  hiddenEnding?: boolean
   onComplete: () => void
 }
 
@@ -24,7 +25,7 @@ const GOLD = 'text-[#fde047]'
 const GREEN = 'text-[#4ade80]'
 const RED = 'text-[#ff6b72]'
 
-export function Act2EndingCutscene({ repoLabel, onComplete }: Act2EndingCutsceneProps) {
+export function Act2EndingCutscene({ repoLabel, hiddenEnding = false, onComplete }: Act2EndingCutsceneProps) {
   const completedRef = useRef(false)
   const [activeIdx, setActiveIdx] = useState(0)
   const [prevIdx, setPrevIdx] = useState<number | null>(null)
@@ -117,56 +118,113 @@ export function Act2EndingCutscene({ repoLabel, onComplete }: Act2EndingCutscene
         kenBurns: 'out',
         moodGlow: 'radial-gradient(circle at 50% 42%, rgba(253,224,71,0.18) 0%, rgba(245,158,11,0.09) 38%, transparent 72%)',
       },
-      {
-        tag: '06 / 08 · 200 대천사 각성',
-        image: '/game/story/ending_6.webp',
-        durationMs: 5800,
-        headline: (
-          <>
-            부적 날개가 흩어지고, <span className={GOLD}>200의 대천사</span>가 태어났다.
-          </>
-        ),
-        sub: (
-          <>
-            검은 몸체와 비딱한 미소는 그대로 — 눈부신 황금 <span className={GREEN}>200</span> 광륜과 여섯 날개가 저승의 어둠을 가른다.
-          </>
-        ),
-        isClimax: true,
-        climaxTint: 'gold',
-        kenBurns: 'in',
-        moodGlow: 'radial-gradient(circle at 50% 34%, rgba(253,224,71,0.22) 0%, rgba(245,197,66,0.1) 40%, transparent 72%)',
-      },
-      {
-        tag: '07 / 08 · 염라대왕의 오른팔',
-        image: '/game/story/ending_7.webp',
-        durationMs: 5600,
-        headline: '“삭제는 내가 맡마. 살릴 가치가 있는 코드는 네가 배포해라.”',
-        sub: (
-          <>
-            복원된 염라전 옥좌 오른편 — 저승 유일의 수석 배포관, <span className={GOLD}>대천사 200</span>이 염라의 오른팔로 선다.
-          </>
-        ),
-        kenBurns: 'out',
-        moodGlow: 'radial-gradient(circle at 36% 36%, rgba(253,224,71,0.17) 0%, rgba(245,158,11,0.08) 42%, transparent 74%)',
-      },
-      {
-        tag: '08 / 08 · 나루터의 새벽',
-        image: '/game/story/ending_8.webp',
-        durationMs: 6400,
-        headline: (
-          <>
-            “자, 다음 미완성 코드. <span className={GOLD}>아직 닫지 마</span>.”
-          </>
-        ),
-        sub: '새벽빛이 번지는 나루터의 배 앞, 200 대천사와 작은 불씨가 오늘도 다음 배포를 기다린다.',
-        epilogue: 'ACT II COMPLETE · HTTP 200 OK',
-        isClimax: true,
-        climaxTint: 'gold',
-        kenBurns: 'in',
-        moodGlow: 'radial-gradient(circle at 72% 40%, rgba(253,224,71,0.18) 0%, rgba(74,222,128,0.06) 40%, transparent 74%)',
-      },
+      ...(hiddenEnding
+        ? [
+            {
+              tag: '06 / 08 · HIDDEN · 염라의 퇴위',
+              image: '/game/story/ending_hidden_6.webp',
+              durationMs: 5800,
+              headline: '“내 오른팔이 아니라… 이 옥좌 자체가 네 것이군.”',
+              sub: (
+                <>
+                  1층부터 함께한 영혼의 빛조차 거절하고 순수 실력으로 업경대를 부순 사공사자에게, 염라대왕이 황금{' '}
+                  <span className={GOLD}>ROOT 옥새와 왕좌</span>를 넘긴다.
+                </>
+              ),
+              isClimax: true,
+              climaxTint: 'gold' as const,
+              kenBurns: 'in' as const,
+              moodGlow: 'radial-gradient(circle at 50% 34%, rgba(253,224,71,0.24) 0%, rgba(245,197,66,0.12) 40%, transparent 72%)',
+            },
+            {
+              tag: '07 / 08 · HIDDEN · 신(新) 염라 사공사자',
+              image: '/game/story/ending_hidden_7.webp',
+              durationMs: 5800,
+              headline: (
+                <>
+                  404 부적이 흩어지고, <span className={GOLD}>신(新) 염라 · 대천사 200</span>이 옥좌에 올랐다.
+                </>
+              ),
+              sub: (
+                <>
+                  여섯 황금 날개와 눈부신 <span className={GREEN}>200</span> 광륜 — 삭제의 군주가 떠나간 자리에, 배포의 신이 즉위한다.
+                </>
+              ),
+              isClimax: true,
+              climaxTint: 'emerald' as const,
+              kenBurns: 'out' as const,
+              moodGlow: 'radial-gradient(circle at 46% 32%, rgba(74,222,128,0.2) 0%, rgba(253,224,71,0.14) 38%, transparent 74%)',
+            },
+            {
+              tag: '08 / 08 · HIDDEN · 200 OK 나루터',
+              image: '/game/story/ending_hidden_8.webp',
+              durationMs: 6600,
+              headline: (
+                <>
+                  “이제 저승에 <span className={GOLD}>404</span>는 없다. 전부{' '}
+                  <span className={GREEN}>200 OK</span>로 띄워.”
+                </>
+              ),
+              sub: '황금 등불이 끝없이 켜진 나루터 — 휴가를 떠나는 전임 염라를 배웅하며, 작은 불씨와 함께 다음 미완성 코드를 기다린다.',
+              epilogue: 'HIDDEN ENDING · PURE ROOT',
+              isClimax: true,
+              climaxTint: 'gold' as const,
+              kenBurns: 'in' as const,
+              moodGlow: 'radial-gradient(circle at 72% 40%, rgba(253,224,71,0.22) 0%, rgba(74,222,128,0.1) 42%, transparent 74%)',
+            },
+          ]
+        : [
+            {
+              tag: '06 / 08 · 200 대천사 각성',
+              image: '/game/story/ending_6.webp',
+              durationMs: 5800,
+              headline: (
+                <>
+                  부적 날개가 흩어지고, <span className={GOLD}>200의 대천사</span>가 태어났다.
+                </>
+              ),
+              sub: (
+                <>
+                  검은 몸체와 비딱한 미소는 그대로 — 눈부신 황금 <span className={GREEN}>200</span> 광륜과 여섯 날개가 저승의 어둠을 가른다.
+                </>
+              ),
+              isClimax: true,
+              climaxTint: 'gold' as const,
+              kenBurns: 'in' as const,
+              moodGlow: 'radial-gradient(circle at 50% 34%, rgba(253,224,71,0.22) 0%, rgba(245,197,66,0.1) 40%, transparent 72%)',
+            },
+            {
+              tag: '07 / 08 · 염라대왕의 오른팔',
+              image: '/game/story/ending_7.webp',
+              durationMs: 5600,
+              headline: '“삭제는 내가 맡마. 살릴 가치가 있는 코드는 네가 배포해라.”',
+              sub: (
+                <>
+                  복원된 염라전 옥좌 오른편 — 저승 유일의 수석 배포관, <span className={GOLD}>대천사 200</span>이 염라의 오른팔로 선다.
+                </>
+              ),
+              kenBurns: 'out' as const,
+              moodGlow: 'radial-gradient(circle at 36% 36%, rgba(253,224,71,0.17) 0%, rgba(245,158,11,0.08) 42%, transparent 74%)',
+            },
+            {
+              tag: '08 / 08 · 나루터의 새벽',
+              image: '/game/story/ending_8.webp',
+              durationMs: 6400,
+              headline: (
+                <>
+                  “자, 다음 미완성 코드. <span className={GOLD}>아직 닫지 마</span>.”
+                </>
+              ),
+              sub: '새벽빛이 번지는 나루터의 배 앞, 200 대천사와 작은 불씨가 오늘도 다음 배포를 기다린다.',
+              epilogue: 'ACT II COMPLETE · HTTP 200 OK',
+              isClimax: true,
+              climaxTint: 'gold' as const,
+              kenBurns: 'in' as const,
+              moodGlow: 'radial-gradient(circle at 72% 40%, rgba(253,224,71,0.18) 0%, rgba(74,222,128,0.06) 40%, transparent 74%)',
+            },
+          ]),
     ],
-    [repoLabel],
+    [repoLabel, hiddenEnding],
   )
 
   const goToCut = useCallback((nextIdx: number) => {
@@ -258,7 +316,7 @@ export function Act2EndingCutscene({ repoLabel, onComplete }: Act2EndingCutscene
         aria-label="개발자 감사 인사"
       >
         <img
-          src="/game/story/ending_8.webp"
+          src={hiddenEnding ? '/game/story/ending_hidden_8.webp' : '/game/story/ending_8.webp'}
           alt=""
           aria-hidden="true"
           className="absolute inset-0 w-full h-full object-cover scale-105 opacity-35 blur-[2px]"
@@ -303,10 +361,14 @@ export function Act2EndingCutscene({ repoLabel, onComplete }: Act2EndingCutscene
 
         <div className="relative z-20 max-w-[760px] px-8 py-12 flex flex-col items-center text-center gap-6 animate-sub-in">
           <span
-            className="px-4 py-1 rounded-full border border-[#4ade80]/45 bg-[#4ade80]/10 font-mono text-[11px] font-bold tracking-[0.24em] text-[#4ade80]"
-            style={{ textShadow: '0 0 12px rgba(74,222,128,0.4)' }}
+            className={`px-4 py-1 rounded-full border font-mono text-[11px] font-bold tracking-[0.24em] ${
+              hiddenEnding
+                ? 'border-[#fde047]/60 bg-[#fde047]/15 text-[#fde047]'
+                : 'border-[#4ade80]/45 bg-[#4ade80]/10 text-[#4ade80]'
+            }`}
+            style={{ textShadow: hiddenEnding ? '0 0 14px rgba(253,224,71,0.5)' : '0 0 12px rgba(74,222,128,0.4)' }}
           >
-            HTTP 200 OK · THANK YOU FOR PLAYING
+            {hiddenEnding ? '👑 HIDDEN CLEAR · 신(新) 염라 (PURE ROOT)' : 'HTTP 200 OK · THANK YOU FOR PLAYING'}
           </span>
 
           <h2
@@ -333,6 +395,11 @@ export function Act2EndingCutscene({ repoLabel, onComplete }: Act2EndingCutscene
             style={{ textShadow: '0 2px 12px rgba(0,0,0,0.98)' }}
           >
             <p>끝까지 플레이해 주셔서 진심으로 감사합니다.</p>
+            {hiddenEnding && (
+              <p className="text-[#fde047] font-bold">
+                영혼의 빛조차 거절하고 신(新) 염라가 되신 실력에 경의를 표합니다!
+              </p>
+            )}
             <p className="text-[#e6dfd0]/88">
               새벽 세 시에 덮어 둔 코드도, 끝내 포기하지 못한 미련도 —
             </p>

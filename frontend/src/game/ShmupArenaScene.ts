@@ -475,6 +475,8 @@ export class ShmupArenaScene extends Phaser.Scene {
     hitCd: 0,
   }
   private boss12Phase: 1 | 2 | 3 = 1
+  private boss12Desperation = false
+  private usedFinisher = false
   private formatJudge = { active: false, timer: 9.0, charge: 0, maxCharge: 5.0 }
   private judgeBeams: { phase: 'idle' | 'warn' | 'active'; timer: number; mode: 'inward' | 'outward'; progress: number; hitCd: number } = {
     phase: 'idle',
@@ -814,6 +816,7 @@ export class ShmupArenaScene extends Phaser.Scene {
     }) as Record<string, Phaser.Input.Keyboard.Key>
 
     this.keys.q.on('down', () => {
+      if (this.runEnded || this.awaitingPatchChoice || this.floorIntroPaused || this.guidePaused || this.userPaused) return
       this.autoFire = !this.autoFire
       this.spawnToast(this.heroX, this.heroY - 40, this.autoFire ? '자동사격 ON' : '자동사격 OFF', '#fde047')
     })
@@ -958,6 +961,8 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.gridLock = { phase: 'idle', timer: 4.5, safeA: 1, safeB: 4, hitCd: 0 }
     this.kill9 = { phase: 'idle', timer: 3.8, ang: Math.PI / 2, hitCd: 0 }
     this.boss12Phase = 1
+    this.boss12Desperation = false
+    this.usedFinisher = false
     this.formatJudge = { active: false, timer: 9.0, charge: 0, maxCharge: 6.8 }
     this.judgeBeams = { phase: 'idle', timer: 5.5, mode: 'inward', progress: 0, hitCd: 0 }
     this.karmaBolts = []
@@ -1082,7 +1087,7 @@ export class ShmupArenaScene extends Phaser.Scene {
       .rectangle(W / 2, H - 96, 636, 86, 0x4ade80, 0.18)
       .setBlendMode(Phaser.BlendModes.ADD)
     const title = this.add
-      .text(W / 2, H - 109, '⚡ [ T ] 초필살기 발동 — HTTP 200 OK · 최종 배포포 ⚡', {
+      .text(W / 2, H - 109, '⚡ [ T ] 영혼의 공명 — 미련의 불씨 최대 해방 ⚡', {
         fontFamily: 'Space Grotesk, Noto Sans KR, sans-serif',
         fontSize: '21px',
         fontStyle: 'bold',
@@ -1092,7 +1097,7 @@ export class ShmupArenaScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
     const sub = this.add
-      .text(W / 2, H - 79, '진·염라 체력 10% 이하! 지금 [T] 키로 최후의 일격!', {
+      .text(W / 2, H - 79, '1층부터 함께한 영혼의 빛이 깨어났습니다! [T] 최후의 일격 (거절 시 히든 루트)', {
         fontFamily: 'Noto Sans KR, sans-serif',
         fontSize: '14px',
         fontStyle: 'bold',
@@ -1295,6 +1300,7 @@ export class ShmupArenaScene extends Phaser.Scene {
     }
     this.soulShards = []
     this.formatJudge = { active: false, timer: 9.0, charge: 0, maxCharge: 6.8 }
+    this.boss12Desperation = false
     this.judgeBeams.phase = 'idle'
     this.karmaBolts = []
     this.gridLock.phase = 'idle'
@@ -1594,8 +1600,8 @@ export class ShmupArenaScene extends Phaser.Scene {
       authNode: { tex: 'shmup-f11-node', hp: 3400, scale: 0.36, radius: 34, fire: 1.45, glow: 0xfacc15 },
       voidShard: { tex: 'shmup-f12-mob1', hp: 210, scale: 0.27, radius: 22, fire: 1.25 },
       yeomraGuard: { tex: 'shmup-f12-mid', hp: 2500, scale: 0.48, radius: 50, fire: 1.15, glow: 0xe63946 },
-      boss12: { tex: 'shmup-f12-boss', hp: 44000, scale: 0.88, radius: 130, fire: 1.0, glow: 0xe63946 },
-      karmaScale: { tex: 'shmup-f12-scale', hp: 4800, scale: 0.42, radius: 40, fire: 1.35, glow: 0xfde047 },
+      boss12: { tex: 'shmup-f12-boss', hp: 50000, scale: 0.88, radius: 130, fire: 1.0, glow: 0xe63946 },
+      karmaScale: { tex: 'shmup-f12-scale', hp: 5200, scale: 0.42, radius: 40, fire: 1.35, glow: 0xfde047 },
     }
     const spec = specs[kind]
     const hardMult = this.cfg.karmaHardMode ? 1.3 : 1
@@ -2082,6 +2088,7 @@ export class ShmupArenaScene extends Phaser.Scene {
       this.gridLock.phase = 'idle'
       this.kill9.phase = 'idle'
       this.formatJudge.active = false
+      this.boss12Desperation = false
       this.judgeBeams.phase = 'idle'
       this.karmaBolts = []
       this.laserGfx?.clear()
@@ -2578,7 +2585,7 @@ export class ShmupArenaScene extends Phaser.Scene {
         }
         if (this.fwGate.y > H + 40) {
           this.fwGate.active = false
-          this.fwGate.timer = 9.5
+          this.fwGate.timer = 12.0
         }
       }
       return
@@ -3490,7 +3497,7 @@ export class ShmupArenaScene extends Phaser.Scene {
               },
             })
           }
-          if (this.boss12Phase < 3 && e.hp <= e.maxHp * 0.25) {
+          if (this.boss12Phase < 3 && e.hp <= e.maxHp * 0.4) {
             this.boss12Phase = 3
             e.isRage = true
             e.targetY = 175
@@ -3518,21 +3525,37 @@ export class ShmupArenaScene extends Phaser.Scene {
               },
             })
           }
-          if (!this.finisherReady && !this.finisherActive && e.hp > 0 && e.hp <= e.maxHp * 0.1) {
+          if (!this.finisherReady && !this.finisherActive && !this.boss12Desperation && !this.usedFinisher && e.hp > 0 && e.hp <= e.maxHp * 0.14) {
             this.finisherReady = true
             playSound('clear')
             playSound('gong')
             this.cameras.main.shake(140, 0.005)
             this.spawnRing(this.heroX, this.heroY, 0x4ade80, 190, 420)
-            this.setBanner('✨ soul.json 동기화 100%! [T] 키를 눌러 초필살기 「HTTP 200 OK · 최종 배포포」 발동! ✨', 10.0)
+            this.setBanner('✨ 1층부터 함께한 영혼이 눈부신 빛을 뿜어낸다! [T] 영혼의 일격 발동 가능! ✨', 10.0)
             this.showFinisherPrompt()
           }
 
-          // Phase 2+ Signature Mechanic: FORMAT /FORCE + soul.json Shard Collection
+          if (!this.boss12Desperation && !this.usedFinisher && !this.finisherActive && e.hp > 0 && e.hp <= e.maxHp * 0.08) {
+            this.boss12Desperation = true
+            this.finisherReady = false
+            this.finisherPrompt?.destroy()
+            this.finisherPrompt = undefined
+            e.glow?.setTint(0xff0033).setAlpha(0.75)
+            this.clearEnemyBulletsWithFlash()
+            this.spawnRing(e.x, e.y + 40, 0xff0033, 380, 520)
+            this.spawnRing(e.x, e.y + 40, 0xfde047, 260, 420)
+            this.cameras.main.shake(300, 0.009)
+            playSound('gong')
+            this.setBanner('💀 영혼의 빛을 거절했다! 진·염라 [ABSOLUTE NULL] — 신(新) 염라 히든 루트! 💀', 3.6)
+          }
+
+          // Phase 2+ Signature Mechanic: FORMAT /FORCE + soul.json Shard Collection (mutually exclusive with judgeBeams)
           if (this.boss12Phase >= 2) {
             if (!this.formatJudge.active) {
-              this.formatJudge.timer -= dt
-              if (this.formatJudge.timer <= 0) {
+              if (this.judgeBeams.phase === 'idle') {
+                this.formatJudge.timer -= dt
+              }
+              if (this.formatJudge.timer <= 0 && this.judgeBeams.phase === 'idle') {
                 this.formatJudge = { active: true, timer: 12.0, charge: 0, maxCharge: 6.8 }
                 for (const sh of this.soulShards) {
                   sh.sprite.destroy()
@@ -3652,7 +3675,7 @@ export class ShmupArenaScene extends Phaser.Scene {
               if (this.judgeBeams.timer <= 0) {
                 this.judgeBeams.phase = 'idle'
                 this.judgeBeams.mode = inward ? 'outward' : 'inward'
-                this.judgeBeams.timer = this.boss12Phase === 3 ? 6.5 : 8.5
+                this.judgeBeams.timer = this.boss12Desperation ? 4.2 : this.boss12Phase === 3 ? 5.5 : 7.0
               }
             }
           }
@@ -3661,8 +3684,9 @@ export class ShmupArenaScene extends Phaser.Scene {
           if (this.boss12Phase === 3 && !this.formatJudge.active) {
             this.karmaBoltCd -= dt
             if (this.karmaBoltCd <= 0) {
-              this.karmaBoltCd = 5.2
-              for (let k = 0; k < 3; k++) {
+              this.karmaBoltCd = this.boss12Desperation ? 3.2 : 5.2
+              const boltCount = this.boss12Desperation ? 4 : 3
+              for (let k = 0; k < boltCount; k++) {
                 const bx = Phaser.Math.Clamp(this.heroX + (k === 0 ? 0 : (Math.random() < 0.5 ? -1 : 1) * (95 + Math.random() * 85)), 90, W - 90)
                 const by = Phaser.Math.Clamp(this.heroY + (k === 0 ? 0 : (Math.random() - 0.5) * 110), 290, H - 65)
                 const dur = 1.15 + k * 0.3
@@ -3707,6 +3731,7 @@ export class ShmupArenaScene extends Phaser.Scene {
           // Boss 12 Weapons (Twin brush-cannon bursts + Phase 3 sweeping dual spirals)
           e.fireTimer -= dt
           if (e.fireTimer <= 0 && e.y >= e.targetY - 25) {
+            const despMult = this.boss12Desperation ? 0.72 : 1.0
             e.patternStep += 1
             const pm = e.patternStep % (this.boss12Phase === 3 ? 3 : 2)
             if (pm === 0) {
@@ -3728,7 +3753,7 @@ export class ShmupArenaScene extends Phaser.Scene {
                   })
                 }
               }
-              e.fireTimer = this.boss12Phase === 3 ? 1.35 : 1.65
+              e.fireTimer = (this.boss12Phase === 3 ? 1.35 : 1.65) * despMult
             } else if (pm === 1) {
               const base = Math.atan2(this.heroY - (e.y + 120), this.heroX - e.x)
               for (let i = -2; i <= 2; i++) {
@@ -3743,13 +3768,14 @@ export class ShmupArenaScene extends Phaser.Scene {
                   rotateToVel: true,
                 })
               }
-              e.fireTimer = this.boss12Phase === 3 ? 1.1 : 1.4
+              e.fireTimer = (this.boss12Phase === 3 ? 1.1 : 1.4) * despMult
             } else {
-              // Phase 3 ZERO-DAY dual counter-rotating 8-way crimson-white spiral
+              // Phase 3 ZERO-DAY dual counter-rotating spiral (10-way during 8% desperation)
+              const spiralWays = this.boss12Desperation ? 10 : 8
               const twist = nowSec * 2.2
               for (const dir of [1, -1]) {
-                for (let k = 0; k < 8; k++) {
-                  const ang = (Math.PI * 2 * k) / 8 + twist * dir
+                for (let k = 0; k < spiralWays; k++) {
+                  const ang = (Math.PI * 2 * k) / spiralWays + twist * dir
                   this.spawnBullet(e.x, e.y + 40, Math.cos(ang) * (dir > 0 ? 265 : 225), Math.sin(ang) * (dir > 0 ? 265 : 225), {
                     dmg: 15,
                     fromEnemy: true,
@@ -3761,7 +3787,7 @@ export class ShmupArenaScene extends Phaser.Scene {
                   })
                 }
               }
-              e.fireTimer = 1.05
+              e.fireTimer = 1.05 * despMult
             }
           }
           e.sprite.setPosition(e.x, e.y + e.recoilY)
@@ -3821,8 +3847,8 @@ export class ShmupArenaScene extends Phaser.Scene {
               const hIdx = hr * 3 + hc
               if (hIdx !== this.gridLock.safeA && hIdx !== this.gridLock.safeB) {
                 this.gridLock.hitCd = 0.45
-                this.damageHero(18)
-                this.spawnToast(this.heroX, this.heroY - 32, '⛔ 403 LOCK -18!', '#ff6b6b')
+                this.damageHero(14)
+                this.spawnToast(this.heroX, this.heroY - 32, '⛔ 403 LOCK -14!', '#ff6b6b')
               }
             }
             if (this.gridLock.timer <= 0) {
@@ -3868,11 +3894,11 @@ export class ShmupArenaScene extends Phaser.Scene {
             this.kill9.hitCd = Math.max(0, this.kill9.hitCd - dt)
             if (this.kill9.hitCd <= 0 && distToSegment(this.heroX, this.heroY + 3, e.x, e.y + 24, ex, ey) <= 18) {
               this.kill9.hitCd = 0.4
-              this.damageHero(22)
+              this.damageHero(16)
             }
             if (this.kill9.timer <= 0) {
               this.kill9.phase = 'idle'
-              this.kill9.timer = e.isRage ? 4.4 : 5.8
+              this.kill9.timer = e.isRage ? 5.4 : 6.8
             }
           }
         }
@@ -4195,7 +4221,7 @@ export class ShmupArenaScene extends Phaser.Scene {
         }
         e.fireTimer -= e.kind === 'engine' && this.boss10SlowTimer > 0 ? dt * 0.45 : dt
         if (e.fireTimer <= 0 && mainBoss.y >= mainBoss.targetY - 20) {
-          e.fireTimer = e.kind === 'wing' ? (mainBoss.isRage ? 1.65 : 2.1) : mainBoss.isRage ? 1.35 : 1.75
+          e.fireTimer = e.kind === 'wing' ? (mainBoss.isRage ? 1.65 : 2.1) : e.kind === 'karmaScale' ? 1.35 : mainBoss.isRage ? 1.35 : 1.75
           const bSpd = e.kind === 'wing' ? 255 : 305
           const base = Math.atan2(this.heroY - (e.y + 30), this.heroX - e.x)
           for (const off of [-0.22, 0, 0.22]) {
@@ -4258,6 +4284,7 @@ export class ShmupArenaScene extends Phaser.Scene {
   private finishRun(cleared: boolean): void {
     if (this.runEnded) return
     this.runEnded = true
+    const hiddenEnding = cleared && this.currentFloor === 12 && !this.usedFinisher
     this.bus.emit('runEnd', {
       act: 2,
       cleared,
@@ -4268,14 +4295,21 @@ export class ShmupArenaScene extends Phaser.Scene {
       initialAxes: this.cfg.profile.axes,
       finalAxes: this.cfg.profile.axes,
       driftRate: 0,
-      title: cleared ? 'HTTP 200 OK — DEPLOYED (200 대천사)' : '삭제된 하늘에 추락함',
-      comment: cleared
-        ? '진·염라를 격파하고 soul.json을 배포했습니다! 404 부적을 뗀 200 대천사로서 염라대왕의 오른팔이 되었습니다.'
-        : `${FLOOR_THEME[this.currentFloor].stageLabel}에서 추락했습니다. [F] 포메이션 · [SPACE] 대시 · [R] 폭탄을 활용해 보세요.`,
+      title: hiddenEnding
+        ? '신(新) 염라 · 사공사자 (PURE ROOT)'
+        : cleared
+          ? 'HTTP 200 OK — DEPLOYED (200 대천사)'
+          : '삭제된 하늘에 추락함',
+      comment: hiddenEnding
+        ? '영혼의 힘에 기대지 않고 순수 실력으로 업경대를 완파하여 ROOT 권한과 옥좌를 계승했습니다.'
+        : cleared
+          ? '진·염라를 격파하고 soul.json을 배포했습니다! 404 부적을 뗀 200 대천사로서 염라대왕의 오른팔이 되었습니다.'
+          : `${FLOOR_THEME[this.currentFloor].stageLabel}에서 추락했습니다. [F] 포메이션 · [SPACE] 대시 · [R] 폭탄을 활용해 보세요.`,
       topAxis: this.cfg.mainAxis,
       secondAxis: this.cfg.subAxis,
       isPurebloodConsistent: true,
       karmaHardMode: Boolean(this.cfg.karmaHardMode),
+      hiddenEnding,
     } satisfies RunVerdict)
   }
 
@@ -4572,8 +4606,12 @@ export class ShmupArenaScene extends Phaser.Scene {
     if (this.finisherReady && !this.finisherActive && (Phaser.Input.Keyboard.JustDown(this.keys.t) || consumeVirtualPress('tPressed'))) {
       this.finisherReady = false
       this.finisherActive = true
+      this.usedFinisher = true
       this.finisherTimer = 1.25
       this.iFrame = 99
+      this.judgeBeams.phase = 'idle'
+      this.karmaBolts = []
+      this.formatJudge.active = false
       this.finisherPrompt?.destroy()
       this.finisherPrompt = undefined
       if (this.textures.exists('shmup-fx-finisher-seal')) {
@@ -4597,8 +4635,8 @@ export class ShmupArenaScene extends Phaser.Scene {
       playSound('clear')
       this.cameras.main.shake(900, 0.008)
       this.tweens.add({ targets: this.cameras.main, zoom: 1.02, duration: 220, ease: 'Sine.easeOut' })
-      this.setBanner('✨ HTTP 200 OK — DEPLOYING FINAL BEAM! ✨', 2.4)
-      this.spawnToast(this.heroX, this.heroY - 58, '⚡ HTTP 200 OK · 최종 배포포!', '#4ade80')
+      this.setBanner('✨ 1층부터 함께한 영혼의 빛이 진·염라를 꿰뚫는다! ✨', 2.4)
+      this.spawnToast(this.heroX, this.heroY - 58, '⚡ 영혼의 빛 — HTTP 200 OK!', '#4ade80')
       return
     }
 

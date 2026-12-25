@@ -161,6 +161,7 @@ export interface RunVerdict {
   secondAxis: SoulAxis
   isPurebloodConsistent: boolean
   karmaHardMode?: boolean
+  hiddenEnding?: boolean
   act2Summary?: {
     echoName: string
     coreName: string | null
