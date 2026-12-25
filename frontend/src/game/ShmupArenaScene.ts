@@ -1080,31 +1080,47 @@ export class ShmupArenaScene extends Phaser.Scene {
 
   private showFinisherPrompt(): void {
     this.finisherPrompt?.destroy()
+    const touch = isTouchDevice()
+    const y = touch ? H - 146 : H - 96
     const bg = this.add
-      .rectangle(W / 2, H - 96, 620, 74, 0x051412, 0.9)
+      .rectangle(W / 2, y, 620, 74, 0x051412, 0.9)
       .setStrokeStyle(3, 0x4ade80, 0.98)
     const glowRect = this.add
-      .rectangle(W / 2, H - 96, 636, 86, 0x4ade80, 0.18)
+      .rectangle(W / 2, y, 636, 86, 0x4ade80, 0.18)
       .setBlendMode(Phaser.BlendModes.ADD)
     const title = this.add
-      .text(W / 2, H - 109, '⚡ [ T ] 영혼의 공명 — 미련의 불씨 최대 해방 ⚡', {
-        fontFamily: 'Space Grotesk, Noto Sans KR, sans-serif',
-        fontSize: '21px',
-        fontStyle: 'bold',
-        color: '#fde047',
-        stroke: '#022c22',
-        strokeThickness: 5,
-      })
+      .text(
+        W / 2,
+        y - 13,
+        touch
+          ? '✨ 영혼의 공명 — 미련의 불씨 최대 해방 ✨'
+          : '⚡ [ T ] 영혼의 공명 — 미련의 불씨 최대 해방 ⚡',
+        {
+          fontFamily: 'Space Grotesk, Noto Sans KR, sans-serif',
+          fontSize: '21px',
+          fontStyle: 'bold',
+          color: '#fde047',
+          stroke: '#022c22',
+          strokeThickness: 5,
+        },
+      )
       .setOrigin(0.5)
     const sub = this.add
-      .text(W / 2, H - 79, '1층부터 함께한 영혼의 빛이 깨어났습니다! [T] 최후의 일격 (거절 시 히든 루트)', {
-        fontFamily: 'Noto Sans KR, sans-serif',
-        fontSize: '14px',
-        fontStyle: 'bold',
-        color: '#86efac',
-        stroke: '#05070c',
-        strokeThickness: 3,
-      })
+      .text(
+        W / 2,
+        y + 17,
+        touch
+          ? '1층부터 함께한 영혼의 빛이 깨어났습니다! 하단 [영혼의 일격] 버튼을 터치하세요'
+          : '1층부터 함께한 영혼의 빛이 깨어났습니다! [T] 키로 최후의 일격을 해방하세요',
+        {
+          fontFamily: 'Noto Sans KR, sans-serif',
+          fontSize: '14px',
+          fontStyle: 'bold',
+          color: '#86efac',
+          stroke: '#05070c',
+          strokeThickness: 3,
+        },
+      )
       .setOrigin(0.5)
     const c = this.add.container(0, 0, [glowRect, bg, title, sub]).setDepth(65)
     this.finisherPrompt = c
@@ -3531,7 +3547,12 @@ export class ShmupArenaScene extends Phaser.Scene {
             playSound('gong')
             this.cameras.main.shake(140, 0.005)
             this.spawnRing(this.heroX, this.heroY, 0x4ade80, 190, 420)
-            this.setBanner('✨ 1층부터 함께한 영혼이 눈부신 빛을 뿜어낸다! [T] 영혼의 일격 발동 가능! ✨', 10.0)
+            this.setBanner(
+              isTouchDevice()
+                ? '✨ 1층부터 함께한 영혼이 눈부신 빛을 뿜어낸다! 하단 [영혼의 일격] 버튼 발동 가능! ✨'
+                : '✨ 1층부터 함께한 영혼이 눈부신 빛을 뿜어낸다! [T] 영혼의 일격 발동 가능! ✨',
+              10.0,
+            )
             this.showFinisherPrompt()
           }
 
@@ -3546,7 +3567,7 @@ export class ShmupArenaScene extends Phaser.Scene {
             this.spawnRing(e.x, e.y + 40, 0xfde047, 260, 420)
             this.cameras.main.shake(300, 0.009)
             playSound('gong')
-            this.setBanner('💀 영혼의 빛을 거절했다! 진·염라 [ABSOLUTE NULL] — 신(新) 염라 히든 루트! 💀', 3.6)
+            this.setBanner('💀 영혼의 빛이 사그라들었다! 진·염라 [ABSOLUTE NULL] 최후의 발악! 💀', 3.6)
           }
 
           // Phase 2+ Signature Mechanic: FORMAT /FORCE + soul.json Shard Collection (mutually exclusive with judgeBeams)

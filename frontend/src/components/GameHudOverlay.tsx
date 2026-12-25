@@ -318,7 +318,7 @@ export function GameHudOverlay({
         )}
 
         {/* Top-Right: Controls & Exit */}
-        <div className="pointer-events-auto flex items-center gap-2">
+        <div className="pointer-events-auto flex items-center gap-1 sm:gap-2 flex-wrap justify-end">
           {onJumpRoom && (
             <select
               aria-label="DEV 방 이동"
@@ -327,7 +327,7 @@ export function GameHudOverlay({
                 onJumpRoom(Number(e.target.value))
                 e.currentTarget.blur()
               }}
-              className="bg-surface/85 border border-primary/40 rounded-xs px-2 py-1 font-mono text-[10px] text-primary focus:border-primary focus:outline-none cursor-pointer max-w-[165px]"
+              className="bg-surface/85 border border-primary/40 rounded-xs px-2 py-0.5 sm:py-1 font-mono text-[10px] text-primary focus:border-primary focus:outline-none cursor-pointer max-w-[140px] sm:max-w-[165px]"
               title="개발용 방 즉시 이동"
             >
               {ALL_FLOOR_ROOMS.map((room, idx) => (
@@ -341,7 +341,7 @@ export function GameHudOverlay({
             type="button"
             onClick={onToggleMute}
             aria-pressed={muted}
-            className={`bg-surface/85 border rounded-xs px-2.5 py-1 font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            className={`bg-surface/85 border rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
               muted
                 ? 'border-danger/60 text-danger hover:border-danger'
                 : 'border-hairline text-on-surface-muted hover:border-primary hover:text-primary'
@@ -354,7 +354,7 @@ export function GameHudOverlay({
             onClick={onToggleBgm}
             aria-pressed={bgmEnabled}
             title={muted && bgmEnabled ? '전체 음소거 해제 시 BGM이 재생됩니다' : undefined}
-            className={`bg-surface/85 border rounded-xs px-2.5 py-1 font-mono text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            className={`bg-surface/85 border rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
               !bgmEnabled
                 ? 'border-danger/60 text-danger hover:border-danger'
                 : muted
@@ -368,7 +368,7 @@ export function GameHudOverlay({
             <button
               type="button"
               onClick={onTogglePause}
-              className="bg-surface/85 border border-hairline hover:border-primary hover:text-primary rounded-xs px-2.5 py-1 font-mono text-xs text-on-surface-muted transition-colors cursor-pointer whitespace-nowrap"
+              className="bg-surface/85 border border-hairline hover:border-primary hover:text-primary rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-mono text-on-surface-muted transition-colors cursor-pointer whitespace-nowrap"
               title="일시정지 (ESC)"
             >
               ⏸ 일시정지
@@ -377,7 +377,7 @@ export function GameHudOverlay({
           <button
             type="button"
             onClick={onQuit}
-            className="bg-surface/85 border border-hairline hover:border-danger hover:text-danger rounded-xs px-2.5 py-1 font-body text-xs text-on-surface-muted transition-colors cursor-pointer"
+            className="bg-surface/85 border border-hairline hover:border-danger hover:text-danger rounded-xs px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs font-body text-on-surface-muted transition-colors cursor-pointer whitespace-nowrap"
           >
             나루터로
           </button>
@@ -493,8 +493,8 @@ export function GameHudOverlay({
 
       {/* Room Clear 3-Choice Brand Selection (1-click instant or press 1/2/3) */}
       {brandChoices && brandChoices.length > 0 && (
-        <div className="pointer-events-auto fixed inset-0 z-50 bg-black/75 flex items-center justify-center px-4">
-          <div className="relative overflow-hidden w-full max-w-[820px] bg-card border border-hairline rounded-xs p-6 flex flex-col gap-5">
+        <div className="pointer-events-auto fixed inset-0 z-50 bg-black/75 flex items-center justify-center px-3 sm:px-4">
+          <div className="relative overflow-y-auto max-h-[92dvh] w-full max-w-[820px] bg-card border border-hairline rounded-xs p-4 sm:p-6 flex flex-col gap-3.5 sm:gap-5">
             <div
               className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.14]"
               style={{ backgroundImage: 'url(/game/textures/card-onyx.webp)' }}
@@ -513,7 +513,7 @@ export function GameHudOverlay({
               </div>
             </div>
 
-            <div className="relative z-10 grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
               {brandChoices.map((choice, idx) => {
                 const meta = AXIS_META[choice.axis]
                 const willEvolve = choice.nextLevel > choice.currentLevel
@@ -566,8 +566,8 @@ export function GameHudOverlay({
 
       {/* Act 2 Choice Modal (Mutation Core 4-choice / Forbidden Patch 3-choice) */}
       {act2Choices && act2Choices.choices.length > 0 && onPickAct2 && (
-        <div className="pointer-events-auto fixed inset-0 z-50 bg-black/78 flex items-center justify-center px-4">
-          <div className="relative overflow-hidden w-full max-w-[920px] bg-card border border-[#38bdf8]/45 rounded-xs p-6 flex flex-col gap-5 shadow-[0_24px_72px_rgba(0,0,0,0.9)]">
+        <div className="pointer-events-auto fixed inset-0 z-50 bg-black/78 flex items-center justify-center px-3 sm:px-4">
+          <div className="relative overflow-y-auto max-h-[92dvh] w-full max-w-[920px] bg-card border border-[#38bdf8]/45 rounded-xs p-4 sm:p-6 flex flex-col gap-3.5 sm:gap-5 shadow-[0_24px_72px_rgba(0,0,0,0.9)]">
             <div
               className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.12]"
               style={{ backgroundImage: 'url(/game/textures/card-onyx.webp)' }}
@@ -586,8 +586,8 @@ export function GameHudOverlay({
             </div>
 
             <div
-              className={`relative z-10 grid grid-cols-1 gap-3 ${
-                act2Choices.choices.length >= 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'
+              className={`relative z-10 grid grid-cols-1 gap-2.5 sm:gap-3 ${
+                act2Choices.choices.length >= 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
               }`}
             >
               {act2Choices.choices.map((card, idx) => (
@@ -636,7 +636,7 @@ export function GameHudOverlay({
           aria-modal="true"
           aria-label="일시정지"
         >
-          <div className="relative overflow-hidden w-full max-w-[360px] bg-surface/95 border border-primary/50 rounded-xs p-6 shadow-[0_24px_64px_rgba(0,0,0,0.88)] flex flex-col gap-3">
+          <div className="relative overflow-y-auto max-h-[92dvh] w-full max-w-[360px] bg-surface/95 border border-primary/50 rounded-xs p-5 sm:p-6 shadow-[0_24px_64px_rgba(0,0,0,0.88)] flex flex-col gap-3">
             <div
               className="pointer-events-none absolute inset-0 bg-repeat opacity-[0.07] mix-blend-overlay"
               style={{ backgroundImage: 'url(/game/textures/surface-grit.webp)', backgroundSize: '320px 320px' }}

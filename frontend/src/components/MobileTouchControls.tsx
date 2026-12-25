@@ -48,6 +48,10 @@ export function MobileTouchControls({ hud, hidden }: MobileTouchControlsProps) {
 
   const isAct2 = hud.act === 2
   const ultReady = hud.awakeningPct >= 100
+  const soulReady = hud.soulCdPct >= 1
+  const dashReady = hud.dashCdPct >= 1
+  const bombReady = hud.shield > 0
+  const parryWindow = Boolean(hud.raidParry?.inWindow)
 
   const handleStickDown = (ev: ReactPointerEvent<HTMLDivElement>) => {
     if (stickPointerIdRef.current !== null) return
@@ -148,15 +152,21 @@ export function MobileTouchControls({ hud, hidden }: MobileTouchControlsProps) {
             }}
           >
             <div
-              className={`absolute left-1/2 top-1/2 rounded-full border border-white/60 ${
-                virtualInput.focus ? 'bg-[#38bdf8]/70' : 'bg-[#f5c542]/70'
+              className={`absolute left-1/2 top-1/2 rounded-full border border-white/60 flex items-center justify-center ${
+                virtualInput.focus ? 'bg-[#38bdf8]/75' : 'bg-[#f5c542]/70'
               }`}
               style={{
                 width: 34,
                 height: 34,
                 transform: `translate(calc(-50% + ${stickState.kx}px), calc(-50% + ${stickState.ky}px))`,
               }}
-            />
+            >
+              {virtualInput.focus && (
+                <span className="font-mono text-[9px] font-bold text-[#051018] leading-none">
+                  저속
+                </span>
+              )}
+            </div>
           </div>
         ) : (
           <div className="pointer-events-none absolute left-8 bottom-8 w-[84px] h-[84px] rounded-full border border-white/20 bg-black/15 flex items-center justify-center">
@@ -202,16 +212,19 @@ export function MobileTouchControls({ hud, hidden }: MobileTouchControlsProps) {
         <button
           type="button"
           {...bindPress('tPressed')}
-          className="pointer-events-auto absolute left-1/2 -translate-x-1/2 bottom-5 px-6 py-3 rounded-full border-2 border-[#4ade80] bg-[#051412]/90 text-[#fde047] font-headline text-sm font-bold shadow-[0_0_24px_rgba(74,222,128,0.65)] animate-pulse active:scale-95 touch-none"
+          className="pointer-events-auto absolute left-1/2 -translate-x-1/2 bottom-4 z-40 min-w-[176px] px-6 py-3 rounded-full border-2 border-[#4ade80] bg-[#051412]/95 text-[#fde047] font-headline text-sm font-bold shadow-[0_0_28px_rgba(74,222,128,0.75)] animate-pulse active:scale-95 touch-none flex flex-col items-center leading-tight"
           style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
         >
-          ⚡ [T] 최종 배포포
+          <span>✨ 영혼의 일격</span>
+          <span className="font-mono text-[10px] font-semibold text-[#86efac] tracking-wide">
+            터치하여 해방
+          </span>
         </button>
       )}
 
       {/* Right bottom action cluster */}
       <div
-        className="pointer-events-none absolute right-4 bottom-4 flex flex-col items-end gap-2.5 touch-none"
+        className="pointer-events-none absolute right-3 bottom-3 sm:right-4 sm:bottom-4 flex flex-col items-end gap-2 sm:gap-2.5 touch-none"
         style={{
           paddingRight: 'env(safe-area-inset-right)',
           paddingBottom: 'env(safe-area-inset-bottom)',
@@ -219,35 +232,47 @@ export function MobileTouchControls({ hud, hidden }: MobileTouchControlsProps) {
       >
         {isAct2 ? (
           <>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 sm:gap-2.5">
               <button
                 type="button"
                 {...bindPress('fPressed', 'fHeld')}
-                className="pointer-events-auto w-14 h-14 rounded-full border border-[#fde047]/65 bg-black/45 active:bg-[#fde047]/70 text-[#fde047] active:text-black font-mono text-[11px] font-bold backdrop-blur-[2px]"
+                className="pointer-events-auto w-12 h-12 sm:w-14 sm:h-14 rounded-full border border-[#fde047]/65 bg-black/45 active:bg-[#fde047]/70 text-[#fde047] active:text-black font-mono text-[10px] sm:text-[11px] font-bold backdrop-blur-[2px]"
               >
                 진형
               </button>
               <button
                 type="button"
                 {...bindPress('rPressed')}
-                className="pointer-events-auto w-14 h-14 rounded-full border border-[#f43f5e]/75 bg-black/45 active:bg-[#f43f5e]/80 text-[#fda4af] active:text-white font-mono text-[11px] font-bold backdrop-blur-[2px]"
+                className={`pointer-events-auto w-12 h-12 sm:w-14 sm:h-14 rounded-full border font-mono text-[10px] sm:text-[11px] font-bold backdrop-blur-[2px] transition-opacity ${
+                  bombReady
+                    ? 'border-[#f43f5e]/80 bg-black/45 active:bg-[#f43f5e]/80 text-[#fda4af] active:text-white shadow-[0_0_12px_rgba(244,63,94,0.3)]'
+                    : 'border-white/25 bg-black/40 text-white/50 opacity-55'
+                }`}
               >
                 폭탄
                 <span className="block text-[9px] text-white/80">x{hud.shield}</span>
               </button>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 sm:gap-2.5">
               <button
                 type="button"
                 {...bindPress('ePressed')}
-                className="pointer-events-auto w-16 h-16 rounded-full border border-[#38bdf8]/75 bg-black/45 active:bg-[#38bdf8]/75 text-[#7dd3fc] active:text-black font-mono text-[11px] font-bold backdrop-blur-[2px]"
+                className={`pointer-events-auto w-14 h-14 sm:w-16 sm:h-16 rounded-full border font-mono text-[10px] sm:text-[11px] font-bold backdrop-blur-[2px] transition-opacity ${
+                  soulReady
+                    ? 'border-[#38bdf8] bg-[#38bdf8]/20 active:bg-[#38bdf8]/80 text-[#7dd3fc] active:text-black shadow-[0_0_16px_rgba(56,189,248,0.45)]'
+                    : 'border-[#38bdf8]/40 bg-black/45 text-[#7dd3fc]/60 opacity-55'
+                }`}
               >
                 PUSH
               </button>
               <button
                 type="button"
                 {...bindPress('spacePressed')}
-                className="pointer-events-auto w-16 h-16 rounded-full border-2 border-[#f5c542]/80 bg-black/45 active:bg-[#f5c542]/80 text-[#fde047] active:text-black font-mono text-xs font-bold backdrop-blur-[2px]"
+                className={`pointer-events-auto w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 font-mono text-[11px] sm:text-xs font-bold backdrop-blur-[2px] transition-opacity ${
+                  dashReady
+                    ? 'border-[#f5c542]/85 bg-black/45 active:bg-[#f5c542]/80 text-[#fde047] active:text-black'
+                    : 'border-[#f5c542]/35 bg-black/40 text-[#fde047]/55 opacity-55'
+                }`}
               >
                 대시
               </button>
@@ -255,45 +280,57 @@ export function MobileTouchControls({ hud, hidden }: MobileTouchControlsProps) {
           </>
         ) : (
           <>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 sm:gap-2.5">
               <button
                 type="button"
                 {...bindPress('fPressed', 'fHeld')}
-                className="pointer-events-auto w-13 h-13 rounded-full border border-[#fde047]/65 bg-black/45 active:bg-[#fde047]/75 text-[#fde047] active:text-black font-mono text-[11px] font-bold backdrop-blur-[2px]"
+                className={`pointer-events-auto w-12 h-12 sm:w-14 sm:h-14 rounded-full border font-mono text-[10px] sm:text-[11px] font-bold backdrop-blur-[2px] ${
+                  parryWindow
+                    ? 'border-[#fde047] bg-[#fde047]/35 text-[#fef08a] shadow-[0_0_18px_rgba(253,224,71,0.75)] animate-pulse'
+                    : 'border-[#fde047]/65 bg-black/45 active:bg-[#fde047]/75 text-[#fde047] active:text-black'
+                }`}
               >
                 패링
               </button>
               <button
                 type="button"
                 {...bindPress('rPressed')}
-                className={`pointer-events-auto w-13 h-13 rounded-full border font-mono text-[11px] font-bold backdrop-blur-[2px] ${
+                className={`pointer-events-auto w-12 h-12 sm:w-14 sm:h-14 rounded-full border font-mono text-[10px] sm:text-[11px] font-bold backdrop-blur-[2px] ${
                   ultReady
                     ? 'border-[#f5c542] bg-[#f5c542]/30 text-[#fde047] shadow-[0_0_16px_rgba(245,197,66,0.55)] animate-pulse'
-                    : 'border-white/30 bg-black/45 text-white/65'
+                    : 'border-white/30 bg-black/45 text-white/65 opacity-60'
                 }`}
               >
                 필살
               </button>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 sm:gap-2.5">
               <button
                 type="button"
                 {...bindPress('ePressed')}
-                className="pointer-events-auto w-14 h-14 rounded-full border border-[#38bdf8]/75 bg-black/45 active:bg-[#38bdf8]/75 text-[#7dd3fc] active:text-black font-mono text-[11px] font-bold backdrop-blur-[2px]"
+                className={`pointer-events-auto w-12 h-12 sm:w-14 sm:h-14 rounded-full border font-mono text-[10px] sm:text-[11px] font-bold backdrop-blur-[2px] transition-opacity ${
+                  soulReady
+                    ? 'border-[#38bdf8] bg-[#38bdf8]/20 active:bg-[#38bdf8]/75 text-[#7dd3fc] active:text-black shadow-[0_0_14px_rgba(56,189,248,0.4)]'
+                    : 'border-[#38bdf8]/40 bg-black/45 text-[#7dd3fc]/60 opacity-55'
+                }`}
               >
                 스킬
               </button>
               <button
                 type="button"
                 {...bindPress('spacePressed')}
-                className="pointer-events-auto w-14 h-14 rounded-full border border-[#f5c542]/75 bg-black/45 active:bg-[#f5c542]/80 text-[#fde047] active:text-black font-mono text-[11px] font-bold backdrop-blur-[2px]"
+                className={`pointer-events-auto w-12 h-12 sm:w-14 sm:h-14 rounded-full border font-mono text-[10px] sm:text-[11px] font-bold backdrop-blur-[2px] transition-opacity ${
+                  dashReady
+                    ? 'border-[#f5c542]/80 bg-black/45 active:bg-[#f5c542]/80 text-[#fde047] active:text-black'
+                    : 'border-[#f5c542]/35 bg-black/40 text-[#fde047]/55 opacity-55'
+                }`}
               >
                 대시
               </button>
               <button
                 type="button"
                 {...bindHold('attackHeld')}
-                className="pointer-events-auto w-[74px] h-[74px] rounded-full border-2 border-[#f43f5e]/85 bg-[#f43f5e]/20 active:bg-[#f43f5e]/70 text-white font-headline text-sm font-bold backdrop-blur-[2px]"
+                className="pointer-events-auto w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-full border-2 border-[#f43f5e]/85 bg-[#f43f5e]/20 active:bg-[#f43f5e]/70 text-white font-headline text-xs sm:text-sm font-bold backdrop-blur-[2px]"
               >
                 공격
               </button>

@@ -28,6 +28,7 @@ interface TitleScreenProps {
   onWatchIntro: () => void
   onWatchAct2Cutscene: () => void
   onWatchAct2Ending?: () => void
+  onWatchAct2HiddenEnding?: () => void
   startRoom: number
   onChangeStartRoom: (roomNum: number) => void
   showDevTools: boolean
@@ -82,6 +83,7 @@ export function TitleScreen({
   onWatchIntro,
   onWatchAct2Cutscene,
   onWatchAct2Ending,
+  onWatchAct2HiddenEnding,
   startRoom,
   onChangeStartRoom,
   showDevTools,
@@ -672,6 +674,15 @@ export function TitleScreen({
                         className="px-2 py-0.5 rounded-xs border border-[#fde047]/50 bg-[#fde047]/12 font-mono text-[10px] font-bold text-[#fde047] hover:bg-[#fde047]/22 transition-colors cursor-pointer"
                       >
                         2막 엔딩 컷신
+                      </button>
+                    )}
+                    {onWatchAct2HiddenEnding && (
+                      <button
+                        type="button"
+                        onClick={onWatchAct2HiddenEnding}
+                        className="px-2 py-0.5 rounded-xs border border-[#4ade80]/55 bg-[#4ade80]/12 font-mono text-[10px] font-bold text-[#86efac] hover:bg-[#4ade80]/22 transition-colors cursor-pointer"
+                      >
+                        👑 히든 엔딩
                       </button>
                     )}
                   </div>

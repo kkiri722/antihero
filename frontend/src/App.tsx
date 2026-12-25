@@ -111,6 +111,7 @@ function App() {
   const [crashFloor, setCrashFloor] = useState<FloorNumber | null>(null)
   const [controlsGuideAct, setControlsGuideAct] = useState<ControlsGuideAct | null>(null)
   const [paused, setPaused] = useState(false)
+  const [devPreviewHiddenEnding, setDevPreviewHiddenEnding] = useState(false)
   const [chapter, setChapter] = useState<1 | 2>(1)
   const [startRoom, setStartRoom] = useState<number>(1)
   const [verdict, setVerdict] = useState<RunVerdict | null>(null)
@@ -721,8 +722,8 @@ function App() {
               setScreen('title')
             }}
           />
-          <MobileTouchControls hud={hud} hidden={touchUiHidden} />
         </div>
+        <MobileTouchControls hud={hud} hidden={touchUiHidden} />
         {crashFloor !== null && (
           <BuildCrashOverlay
             floor={crashFloor}
@@ -772,8 +773,11 @@ function App() {
     return (
       <Act2EndingCutscene
         repoLabel={profile ? `${profile.owner}/${profile.repo}` : null}
-        hiddenEnding={Boolean(verdict?.hiddenEnding)}
-        onComplete={() => setScreen(act2EndingNextScreen)}
+        hiddenEnding={devPreviewHiddenEnding || Boolean(verdict?.hiddenEnding)}
+        onComplete={() => {
+          setDevPreviewHiddenEnding(false)
+          setScreen(act2EndingNextScreen)
+        }}
       />
     )
   }
@@ -850,6 +854,13 @@ function App() {
         }}
         onWatchAct2Ending={() => {
           unlockAudio()
+          setDevPreviewHiddenEnding(false)
+          setAct2EndingNextScreen('title')
+          setScreen('act2ending')
+        }}
+        onWatchAct2HiddenEnding={() => {
+          unlockAudio()
+          setDevPreviewHiddenEnding(true)
           setAct2EndingNextScreen('title')
           setScreen('act2ending')
         }}
