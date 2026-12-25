@@ -184,6 +184,61 @@ const FLOOR_THEME: Record<
   },
 }
 
+const FLOOR_ASSETS: Record<ShmupFloor, readonly (readonly [string, string])[]> = {
+  7: [
+    ['shmup-f7-mob1', '/game/shmup/shmup-f7-mob1.webp'],
+    ['shmup-f7-mob2', '/game/shmup/shmup-f7-mob2.webp'],
+    ['shmup-f7-mid', '/game/shmup/shmup-f7-mid.webp'],
+    ['shmup-f7-boss', '/game/shmup/shmup-f7-boss.webp'],
+    ['shmup-f7-wing', '/game/shmup/shmup-f7-wing.webp'],
+    ['shmup-bg-f7', '/game/shmup/shmup-bg-f7.webp'],
+  ],
+  8: [
+    ['shmup-f8-mob1', '/game/shmup/shmup-f8-mob1.webp'],
+    ['shmup-f8-mob2', '/game/shmup/shmup-f8-mob2.webp'],
+    ['shmup-f8-mid', '/game/shmup/shmup-f8-mid.webp'],
+    ['shmup-f8-boss', '/game/shmup/shmup-f8-boss.webp'],
+    ['shmup-f8-anchor', '/game/shmup/shmup-f8-anchor.webp'],
+    ['shmup-bg-f8', '/game/shmup/shmup-bg-f8.webp'],
+  ],
+  9: [
+    ['shmup-f9-mob1', '/game/shmup/shmup-f9-mob1.webp'],
+    ['shmup-f9-mob2', '/game/shmup/shmup-f9-mob2.webp'],
+    ['shmup-f9-mid', '/game/shmup/shmup-f9-mid.webp'],
+    ['shmup-f9-boss', '/game/shmup/shmup-f9-boss.webp'],
+    ['shmup-f9-node', '/game/shmup/shmup-f9-node.webp'],
+    ['shmup-bg-f9', '/game/shmup/shmup-bg-f9.webp'],
+  ],
+  10: [
+    ['shmup-f10-mob1', '/game/shmup/shmup-f10-mob1.webp'],
+    ['shmup-f10-mob2', '/game/shmup/shmup-f10-mob2.webp'],
+    ['shmup-f10-mid', '/game/shmup/shmup-f10-mid.webp'],
+    ['shmup-f10-boss', '/game/shmup/shmup-f10-boss.webp'],
+    ['shmup-f10-boss-rage', '/game/shmup/shmup-f10-boss-rage.webp'],
+    ['shmup-f10-engine', '/game/shmup/shmup-f10-engine.webp'],
+    ['shmup-bg-f10', '/game/shmup/shmup-bg-f10.webp'],
+  ],
+  11: [
+    ['shmup-f11-mob1', '/game/shmup/shmup-f11-mob1.webp'],
+    ['shmup-f11-mob2', '/game/shmup/shmup-f11-mob2.webp'],
+    ['shmup-f11-mid', '/game/shmup/shmup-f11-mid.webp'],
+    ['shmup-f11-boss', '/game/shmup/shmup-f11-boss.webp'],
+    ['shmup-f11-boss-rage', '/game/shmup/shmup-f11-boss-rage.webp'],
+    ['shmup-f11-node', '/game/shmup/shmup-f11-node.webp'],
+    ['shmup-bg-f11', '/game/shmup/shmup-bg-f11.webp'],
+  ],
+  12: [
+    ['shmup-f12-mob1', '/game/shmup/shmup-f12-mob1.webp'],
+    ['shmup-f12-mid', '/game/shmup/shmup-f12-mid.webp'],
+    ['shmup-f12-boss', '/game/shmup/shmup-f12-boss.webp'],
+    ['shmup-f12-boss-rage', '/game/shmup/shmup-f12-boss-rage.webp'],
+    ['shmup-f12-scale', '/game/shmup/shmup-f12-scale.webp'],
+    ['shmup-bg-f12', '/game/shmup/shmup-bg-f12.webp'],
+    ['shmup-fx-finisher-seal', '/game/shmup/shmup-fx-finisher-seal.webp'],
+    ['shmup-fx-finisher-beam', '/game/shmup/shmup-fx-finisher-beam.webp'],
+  ],
+}
+
 function roomToFloor(roomNum: number): { floor: ShmupFloor; atBoss: boolean } {
   if (roomNum >= 33) return { floor: 12, atBoss: roomNum >= 34 }
   if (roomNum >= 31) return { floor: 11, atBoss: roomNum >= 32 }
@@ -449,6 +504,8 @@ export class ShmupArenaScene extends Phaser.Scene {
   private floorIntroPaused = false
   private guidePaused = false
   private userPaused = false
+  private assetsLoading = false
+  private floorLoadToken = 0
   private hudTimer = 0
   private patchDmgBonus = 0
   private patchRateBonus = 0
@@ -459,6 +516,8 @@ export class ShmupArenaScene extends Phaser.Scene {
   private patchPierceBonus = 0
   private patchPickedCount = 0
   private awaitingPatchChoice = false
+  private pendingDevPatchPicks = 0
+  private totalDevPatchPicks = 0
   private finisherReady = false
   private finisherActive = false
   private finisherTimer = 0
@@ -479,44 +538,10 @@ export class ShmupArenaScene extends Phaser.Scene {
     })
     this.load.image('shmup-hero-bank', '/game/shmup/shmup-hero-bank.webp')
     this.load.image('shmup-wingman', '/game/shmup/shmup-wingman.webp')
-    this.load.image('shmup-f7-mob1', '/game/shmup/shmup-f7-mob1.webp')
-    this.load.image('shmup-f7-mob2', '/game/shmup/shmup-f7-mob2.webp')
-    this.load.image('shmup-f7-mid', '/game/shmup/shmup-f7-mid.webp')
-    this.load.image('shmup-f7-boss', '/game/shmup/shmup-f7-boss.webp')
-    this.load.image('shmup-f7-wing', '/game/shmup/shmup-f7-wing.webp')
-    this.load.image('shmup-bg-f7', '/game/shmup/shmup-bg-f7.webp')
-    this.load.image('shmup-f8-mob1', '/game/shmup/shmup-f8-mob1.webp')
-    this.load.image('shmup-f8-mob2', '/game/shmup/shmup-f8-mob2.webp')
-    this.load.image('shmup-f8-mid', '/game/shmup/shmup-f8-mid.webp')
-    this.load.image('shmup-f8-boss', '/game/shmup/shmup-f8-boss.webp')
-    this.load.image('shmup-f8-anchor', '/game/shmup/shmup-f8-anchor.webp')
-    this.load.image('shmup-bg-f8', '/game/shmup/shmup-bg-f8.webp')
-    this.load.image('shmup-f9-mob1', '/game/shmup/shmup-f9-mob1.webp')
-    this.load.image('shmup-f9-mob2', '/game/shmup/shmup-f9-mob2.webp')
-    this.load.image('shmup-f9-mid', '/game/shmup/shmup-f9-mid.webp')
-    this.load.image('shmup-f9-boss', '/game/shmup/shmup-f9-boss.webp')
-    this.load.image('shmup-f9-node', '/game/shmup/shmup-f9-node.webp')
-    this.load.image('shmup-bg-f9', '/game/shmup/shmup-bg-f9.webp')
-    this.load.image('shmup-f10-mob1', '/game/shmup/shmup-f10-mob1.webp')
-    this.load.image('shmup-f10-mob2', '/game/shmup/shmup-f10-mob2.webp')
-    this.load.image('shmup-f10-mid', '/game/shmup/shmup-f10-mid.webp')
-    this.load.image('shmup-f10-boss', '/game/shmup/shmup-f10-boss.webp')
-    this.load.image('shmup-f10-boss-rage', '/game/shmup/shmup-f10-boss-rage.webp')
-    this.load.image('shmup-f10-engine', '/game/shmup/shmup-f10-engine.webp')
-    this.load.image('shmup-bg-f10', '/game/shmup/shmup-bg-f10.webp')
-    this.load.image('shmup-f11-mob1', '/game/shmup/shmup-f11-mob1.webp')
-    this.load.image('shmup-f11-mob2', '/game/shmup/shmup-f11-mob2.webp')
-    this.load.image('shmup-f11-mid', '/game/shmup/shmup-f11-mid.webp')
-    this.load.image('shmup-f11-boss', '/game/shmup/shmup-f11-boss.webp')
-    this.load.image('shmup-f11-boss-rage', '/game/shmup/shmup-f11-boss-rage.webp')
-    this.load.image('shmup-f11-node', '/game/shmup/shmup-f11-node.webp')
-    this.load.image('shmup-bg-f11', '/game/shmup/shmup-bg-f11.webp')
-    this.load.image('shmup-f12-mob1', '/game/shmup/shmup-f12-mob1.webp')
-    this.load.image('shmup-f12-mid', '/game/shmup/shmup-f12-mid.webp')
-    this.load.image('shmup-f12-boss', '/game/shmup/shmup-f12-boss.webp')
-    this.load.image('shmup-f12-boss-rage', '/game/shmup/shmup-f12-boss-rage.webp')
-    this.load.image('shmup-f12-scale', '/game/shmup/shmup-f12-scale.webp')
-    this.load.image('shmup-bg-f12', '/game/shmup/shmup-bg-f12.webp')
+    const initial = roomToFloor(this.cfg.startRoom ?? ACT2_FIRST_ROOM)
+    for (const [key, url] of FLOOR_ASSETS[initial.floor]) {
+      this.load.image(key, url)
+    }
     this.load.image('shmup-shot-main', '/game/shmup/shmup-shot-main.webp')
     this.load.image('shmup-shot-missile', '/game/shmup/shmup-shot-missile.webp')
     this.load.image('shmup-shot-enemy', '/game/shmup/shmup-shot-enemy.webp')
@@ -531,8 +556,6 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.load.image('fx-fog-f3', '/game/fx/fx-fog-f3.webp')
     this.load.image('shmup-fx-bomb-seal', '/game/shmup/shmup-fx-bomb-seal.webp')
     this.load.image('shmup-fx-skill-beam', '/game/shmup/shmup-fx-skill-beam.webp')
-    this.load.image('shmup-fx-finisher-seal', '/game/shmup/shmup-fx-finisher-seal.webp')
-    this.load.image('shmup-fx-finisher-beam', '/game/shmup/shmup-fx-finisher-beam.webp')
     this.load.image('shmup-fx-rift', '/game/shmup/shmup-fx-rift.webp')
     this.load.image('shmup-fx-loopgate', '/game/shmup/shmup-fx-loopgate.webp')
     this.load.spritesheet('shmup-fx-explosion', '/game/shmup/shmup-fx-explosion.webp', {
@@ -626,7 +649,7 @@ export class ShmupArenaScene extends Phaser.Scene {
   create(): void {
     this.ensureProceduralFxTextures()
     const initial = roomToFloor(this.cfg.startRoom ?? ACT2_FIRST_ROOM)
-    this.patchDmgBonus = initial.floor >= 10 ? 0.09 : 0
+    this.patchDmgBonus = 0
     this.patchRateBonus = 0
     this.patchSubCdBonus = 0
     this.patchMissileBonus = 0
@@ -635,13 +658,15 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.patchPierceBonus = 0
     this.patchPickedCount = 0
     this.awaitingPatchChoice = false
+    this.pendingDevPatchPicks = 0
+    this.totalDevPatchPicks = 0
     this.finisherReady = false
     this.finisherActive = false
     this.finisherTimer = 0
-    this.heroMaxHp = Math.max(100, this.cfg.profile.max_hp) + (initial.floor >= 10 ? 20 : 0)
+    this.heroMaxHp = Math.max(100, this.cfg.profile.max_hp)
     this.heroHp = this.heroMaxHp
     this.bombs = 2
-    this.powerLevel = initial.atBoss ? 3 : initial.floor >= 8 ? 2 : 1
+    this.powerLevel = initial.floor >= 10 || initial.atBoss ? 4 : initial.floor >= 8 ? 2 : 1
     this.powerXp = 0
     this.wingmanCount = initial.atBoss || initial.floor >= 9 ? 2 : 1
     this.runEnded = false
@@ -658,7 +683,7 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.bombCd = 0
     this.iFrame = 0
 
-    this.bgTile = this.add.tileSprite(W / 2, H / 2, W, H, 'shmup-bg-f7').setDepth(0)
+    this.bgTile = this.add.tileSprite(W / 2, H / 2, W, H, FLOOR_THEME[initial.floor].bgKey).setDepth(0)
     this.mistTile = this.add.tileSprite(W / 2, H / 2, W, H, 'tex-fog-wisps').setDepth(2).setAlpha(0.14)
     this.gimmickGfx = this.add.graphics().setDepth(9)
     this.cloudTile = this.add.tileSprite(W / 2, H / 2, W, H, 'tex-fog-wisps').setDepth(12).setAlpha(0.08).setTint(0xcbd5e1)
@@ -786,7 +811,12 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.events.once('shutdown', () => this.clearAllEntities())
     this.events.once('destroy', () => this.clearAllEntities())
 
-    this.startFloor(initial.floor, initial.atBoss, !initial.atBoss)
+    if (initial.floor >= 8) {
+      this.startFloor(initial.floor, initial.atBoss, false)
+      this.beginDevPatchPicks(initial.floor)
+    } else {
+      this.startFloor(initial.floor, initial.atBoss, !initial.atBoss)
+    }
   }
 
   private applyFloorTheme(floor: ShmupFloor): void {
@@ -834,6 +864,37 @@ export class ShmupArenaScene extends Phaser.Scene {
     })
   }
 
+  private ensureFloorAssets(floor: ShmupFloor, onReady: () => void): void {
+    const missing = FLOOR_ASSETS[floor].filter(([key]) => !this.textures.exists(key))
+    if (missing.length === 0) {
+      onReady()
+      return
+    }
+    const token = ++this.floorLoadToken
+    this.assetsLoading = true
+    for (const [key, url] of missing) {
+      this.load.image(key, url)
+    }
+    const finish = () => {
+      if (token !== this.floorLoadToken || !this.scene.isActive()) return
+      this.assetsLoading = false
+      onReady()
+    }
+    this.load.once(Phaser.Loader.Events.COMPLETE, finish)
+    this.load.start()
+  }
+
+  private prefetchNextFloorAssets(floor: ShmupFloor): void {
+    if (floor >= 12) return
+    const nextFloor = (floor + 1) as ShmupFloor
+    const missing = FLOOR_ASSETS[nextFloor].filter(([key]) => !this.textures.exists(key))
+    if (missing.length === 0 || this.load.isLoading()) return
+    for (const [key, url] of missing) {
+      this.load.image(key, url)
+    }
+    this.load.start()
+  }
+
   private startFloor(floor: ShmupFloor, atBoss: boolean, showOverlay: boolean): void {
     this.clearAllEntities()
     this.currentFloor = floor
@@ -865,34 +926,37 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.gridLock = { phase: 'idle', timer: 4.5, safeA: 1, safeB: 4, hitCd: 0 }
     this.kill9 = { phase: 'idle', timer: 3.8, ang: Math.PI / 2, hitCd: 0 }
     this.boss12Phase = 1
-    this.formatJudge = { active: false, timer: 9.0, charge: 0, maxCharge: 5.0 }
+    this.formatJudge = { active: false, timer: 9.0, charge: 0, maxCharge: 6.8 }
     this.cameras.main.setZoom(1).setScroll(0, 0)
     this.heroHistory = []
     this.heroHistoryTimer = 0
-    this.applyFloorTheme(floor)
     this.updateWingmanVisibility()
 
-    if (atBoss) {
-      this.floorIntroPaused = false
-      setBgmTrack(floor === 12 ? 'boss_true_yeomra' : 'boss_act2')
-      this.spawnBossForFloor(floor)
-    } else {
-      setBgmTrack(FLOOR_THEME[floor].waveBgm)
-      if (showOverlay) {
-        this.floorIntroPaused = true
-        this.bus.emit('floorTransition', { floor })
-      } else {
+    this.ensureFloorAssets(floor, () => {
+      this.applyFloorTheme(floor)
+      this.prefetchNextFloorAssets(floor)
+      if (atBoss) {
         this.floorIntroPaused = false
-        this.setBanner(
-          floor === 9
-            ? '9층 무한 루프 천궁 — 보라 코어 파괴 이득 · 빨강 코어 파괴 금지!'
-            : `${FLOOR_THEME[floor].stageLabel} 돌파 개시!`,
-          floor === 9 ? 3.4 : 2.4
-        )
-        if (floor === 9) this.showFloor9Guide()
+        setBgmTrack(floor === 12 ? 'boss_true_yeomra' : 'boss_act2')
+        this.spawnBossForFloor(floor)
+      } else {
+        setBgmTrack(FLOOR_THEME[floor].waveBgm)
+        if (showOverlay) {
+          this.floorIntroPaused = true
+          this.bus.emit('floorTransition', { floor })
+        } else {
+          this.floorIntroPaused = false
+          this.setBanner(
+            floor === 9
+              ? '9층 무한 루프 천궁 — 보라 코어 파괴 이득 · 빨강 코어 파괴 금지!'
+              : `${FLOOR_THEME[floor].stageLabel} 돌파 개시!`,
+            floor === 9 ? 3.4 : 2.4
+          )
+          if (floor === 9) this.showFloor9Guide()
+        }
       }
-    }
-    this.emitHud()
+      this.emitHud()
+    })
   }
 
   applyBrandChoice(_choice: BrandChoice): void {}
@@ -924,13 +988,43 @@ export class ShmupArenaScene extends Phaser.Scene {
         break
     }
     this.patchPickedCount += 1
-    this.awaitingPatchChoice = false
     playSound('clear')
+    if (this.pendingDevPatchPicks > 0) {
+      this.pendingDevPatchPicks -= 1
+      this.heroHp = this.heroMaxHp
+      this.emitHud()
+      if (this.pendingDevPatchPicks > 0) {
+        this.emitDevPatchModal()
+      } else {
+        this.awaitingPatchChoice = false
+        this.iFrame = 1.5
+      }
+      return
+    }
+    this.awaitingPatchChoice = false
     this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 30)
     this.iFrame = 1.5
     if (this.currentFloor < 12) {
       this.startFloor((this.currentFloor + 1) as ShmupFloor, false, true)
     }
+  }
+
+  private beginDevPatchPicks(floor: ShmupFloor): void {
+    const total = floor - 7
+    if (total <= 0) return
+    this.totalDevPatchPicks = total
+    this.pendingDevPatchPicks = total
+    this.awaitingPatchChoice = true
+    this.emitDevPatchModal()
+  }
+
+  private emitDevPatchModal(): void {
+    const picked = this.totalDevPatchPicks - this.pendingDevPatchPicks
+    this.bus.emit('act2Choices', {
+      title: `[DEV] ${this.currentFloor}층 진입 패치 선택 (${picked + 1}/${this.totalDevPatchPicks})`,
+      subtitle: '원하는 soul.json 패치를 고른 뒤 전투를 시작합니다. (숫자 1~6 또는 클릭)',
+      choices: [...SHMUP_PATCH_POOL],
+    })
   }
 
   private getEffectiveSubCdMax(): number {
@@ -1114,8 +1208,10 @@ export class ShmupArenaScene extends Phaser.Scene {
     const dest = roomToFloor(roomNum)
     this.guidePaused = false
     this.awaitingPatchChoice = false
+    this.pendingDevPatchPicks = 0
+    this.totalDevPatchPicks = 0
     this.runEnded = false
-    this.patchDmgBonus = dest.floor >= 10 ? 0.09 : 0
+    this.patchDmgBonus = 0
     this.patchRateBonus = 0
     this.patchSubCdBonus = 0
     this.patchMissileBonus = 0
@@ -1127,16 +1223,19 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.finisherActive = false
     this.finisherTimer = 0
     this.destroyFinisherFx()
-    this.heroMaxHp = Math.max(100, this.cfg.profile.max_hp) + (dest.floor >= 10 ? 20 : 0)
+    this.heroMaxHp = Math.max(100, this.cfg.profile.max_hp)
     this.heroHp = this.heroMaxHp
     this.bombs = 2
-    this.powerLevel = dest.atBoss ? 3 : dest.floor >= 8 ? 2 : 1
+    this.powerLevel = dest.floor >= 10 || dest.atBoss ? 4 : dest.floor >= 8 ? 2 : 1
     this.powerXp = 0
     this.wingmanCount = dest.atBoss || dest.floor >= 9 ? 2 : 1
     this.formation = 'wide'
     this.formationCd = 0
     if (dest.floor === 9) this.shownFloor9Guide = false
     this.startFloor(dest.floor, dest.atBoss, false)
+    if (dest.floor >= 8) {
+      this.beginDevPatchPicks(dest.floor)
+    }
   }
 
   private clearAllEntities(): void {
@@ -1147,6 +1246,15 @@ export class ShmupArenaScene extends Phaser.Scene {
       e.label?.destroy()
     }
     this.enemies = []
+    for (const sh of this.soulShards) {
+      sh.sprite.destroy()
+      sh.glow.destroy()
+    }
+    this.soulShards = []
+    this.formatJudge = { active: false, timer: 9.0, charge: 0, maxCharge: 6.8 }
+    this.gridLock.phase = 'idle'
+    this.kill9.phase = 'idle'
+    this.cameras?.main?.setZoom(1).setScroll(0, 0)
     this.floor9GuideCleanup?.()
     this.floor9GuideContainer?.destroy()
     this.floor9GuideContainer = undefined
@@ -1926,6 +2034,11 @@ export class ShmupArenaScene extends Phaser.Scene {
       this.furnace.phase = 'idle'
       this.hideFurnaceFx()
       this.dive.phase = 'idle'
+      this.gridLock.phase = 'idle'
+      this.kill9.phase = 'idle'
+      this.formatJudge.active = false
+      this.laserGfx?.clear()
+      this.gimmickGfx?.clear()
       this.setBanner(
         e.kind === 'boss12'
           ? '✨ HTTP 200 OK — DEPLOYED! 진·염라 격파! ✨'
@@ -2370,7 +2483,11 @@ export class ShmupArenaScene extends Phaser.Scene {
           }
         }
       }
-      // 403 Firewall Gate Sweep (pass through green 200 OK gap for ROOT OVERRIDE!)
+      // 403 Firewall Gate Sweep (waves only — paused during Boss 11 to prevent triple overlap)
+      if (this.bossActive) {
+        this.fwGate.active = false
+        return
+      }
       this.fwGate.hitCd = Math.max(0, this.fwGate.hitCd - dt)
       if (!this.fwGate.active) {
         this.fwGate.timer -= dt
@@ -3308,7 +3425,7 @@ export class ShmupArenaScene extends Phaser.Scene {
           if (this.boss12Phase === 1 && (!subsAlive || e.hp <= e.maxHp * 0.65)) {
             this.boss12Phase = 2
             e.targetY = 122
-            this.formatJudge = { active: false, timer: 4.5, charge: 0, maxCharge: 5.0 }
+            this.formatJudge = { active: false, timer: 4.5, charge: 0, maxCharge: 6.8 }
             playSound('gong')
             this.cameras.main.shake(320, 0.013)
             this.setBanner('👁 제2페이즈 — 업경대 개방! [FORMAT /FORCE] 시 soul.json 조각 3개를 회수하라!', 3.2)
@@ -3369,16 +3486,16 @@ export class ShmupArenaScene extends Phaser.Scene {
             if (!this.formatJudge.active) {
               this.formatJudge.timer -= dt
               if (this.formatJudge.timer <= 0) {
-                this.formatJudge = { active: true, timer: 12.0, charge: 0, maxCharge: 5.0 }
+                this.formatJudge = { active: true, timer: 12.0, charge: 0, maxCharge: 6.8 }
                 for (const sh of this.soulShards) {
                   sh.sprite.destroy()
                   sh.glow.destroy()
                 }
                 this.soulShards = []
-                const xs = [260, W / 2, W - 260]
+                const xs = [360, W / 2, W - 360]
                 for (let k = 0; k < 3; k++) {
-                  const sx = xs[k] + (Math.random() - 0.5) * 140
-                  const sy = 390 + Math.random() * 190
+                  const sx = xs[k] + (Math.random() - 0.5) * 90
+                  const sy = 420 + Math.random() * 140
                   const glow = this.add.image(sx, sy, 'fx-glow').setDepth(24).setBlendMode(Phaser.BlendModes.ADD).setTint(0xfde047).setScale(1.1).setAlpha(0.7)
                   const sprite = this.add.image(sx, sy, 'shmup-drop-p').setDepth(25).setScale(0.55).setTint(0xfef08a)
                   this.soulShards.push({ sprite, glow, x: sx, y: sy, collected: false })
@@ -3410,17 +3527,18 @@ export class ShmupArenaScene extends Phaser.Scene {
                 }
               }
               if (collectedCnt >= 3) {
-                this.formatJudge = { active: false, timer: 12.0, charge: 0, maxCharge: 5.0 }
+                this.formatJudge = { active: false, timer: 12.0, charge: 0, maxCharge: 6.8 }
                 this.soulShards = []
                 this.clearEnemyBulletsWithFlash()
+                this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 15)
                 e.groggyTimer = 2.6
                 this.spawnFlash(e.x, e.y, 0xfde047, 4.8, 460)
                 this.spawnRing(e.x, e.y, 0xfde047, 300, 480)
                 playSound('clear')
                 this.damageEnemy(e, 1500, e.x, e.y)
-                this.setBanner('✨ soul.json 공명! FORMAT /FORCE 반격 (-1500) + 그로기!', 2.8)
+                this.setBanner('✨ soul.json 공명! FORMAT /FORCE 반격 (-1500) + 그로기 · +15 HP!', 2.8)
               } else if (this.formatJudge.charge >= this.formatJudge.maxCharge) {
-                this.formatJudge = { active: false, timer: 12.0, charge: 0, maxCharge: 5.0 }
+                this.formatJudge = { active: false, timer: 12.0, charge: 0, maxCharge: 6.8 }
                 for (const sh of this.soulShards) {
                   if (!sh.collected) {
                     sh.sprite.destroy()
@@ -3428,10 +3546,10 @@ export class ShmupArenaScene extends Phaser.Scene {
                   }
                 }
                 this.soulShards = []
-                this.damageHero(28)
+                this.damageHero(20)
                 this.cameras.main.shake(420, 0.018)
                 this.spawnRing(e.x, e.y + 20, 0xe63946, 520, 520)
-                this.setBanner('💥 FORMAT /FORCE 발동! -28 HP!', 2.4)
+                this.setBanner('💥 FORMAT /FORCE 발동! -20 HP!', 2.4)
               }
             }
           }
@@ -3445,7 +3563,7 @@ export class ShmupArenaScene extends Phaser.Scene {
               for (const ox of [-165, 165]) {
                 const bx = e.x + ox
                 const by = e.y + 175
-                const count = this.boss12Phase === 1 ? 7 : 11
+                const count = this.boss12Phase === 1 ? 6 : 8
                 const mid = (count - 1) / 2
                 for (let k = 0; k < count; k++) {
                   const ang = Math.PI / 2 + (k - mid) * 0.16
@@ -3460,7 +3578,7 @@ export class ShmupArenaScene extends Phaser.Scene {
                   })
                 }
               }
-              e.fireTimer = this.boss12Phase === 3 ? 1.15 : 1.45
+              e.fireTimer = this.boss12Phase === 3 ? 1.35 : 1.65
             } else if (pm === 1) {
               const base = Math.atan2(this.heroY - (e.y + 120), this.heroX - e.x)
               for (let i = -2; i <= 2; i++) {
@@ -3475,13 +3593,13 @@ export class ShmupArenaScene extends Phaser.Scene {
                   rotateToVel: true,
                 })
               }
-              e.fireTimer = this.boss12Phase === 3 ? 0.9 : 1.2
+              e.fireTimer = this.boss12Phase === 3 ? 1.1 : 1.4
             } else {
-              // Phase 3 ZERO-DAY dual counter-rotating 10-way crimson-white spiral
+              // Phase 3 ZERO-DAY dual counter-rotating 8-way crimson-white spiral
               const twist = nowSec * 2.2
               for (const dir of [1, -1]) {
-                for (let k = 0; k < 10; k++) {
-                  const ang = (Math.PI * 2 * k) / 10 + twist * dir
+                for (let k = 0; k < 8; k++) {
+                  const ang = (Math.PI * 2 * k) / 8 + twist * dir
                   this.spawnBullet(e.x, e.y + 40, Math.cos(ang) * (dir > 0 ? 265 : 225), Math.sin(ang) * (dir > 0 ? 265 : 225), {
                     dmg: 15,
                     fromEnemy: true,
@@ -3493,7 +3611,7 @@ export class ShmupArenaScene extends Phaser.Scene {
                   })
                 }
               }
-              e.fireTimer = 0.85
+              e.fireTimer = 1.05
             }
           }
           e.sprite.setPosition(e.x, e.y + e.recoilY)
@@ -3517,11 +3635,11 @@ export class ShmupArenaScene extends Phaser.Scene {
           const cellW = W / 3
           const gridTop = 250
           const cellH = (H - gridTop) / 2
-          if (this.gridLock.phase === 'idle' && this.gridLock.timer <= 0) {
+          if (this.gridLock.phase === 'idle' && this.kill9.phase === 'idle' && this.gridLock.timer <= 0) {
             const safeA = Math.floor(Math.random() * 6)
             let safeB = (safeA + 1 + Math.floor(Math.random() * 5)) % 6
             if (safeB === safeA) safeB = (safeA + 1) % 6
-            this.gridLock = { phase: 'warn', timer: 1.45, safeA, safeB, hitCd: 0 }
+            this.gridLock = { phase: 'warn', timer: 1.75, safeA, safeB, hitCd: 0 }
             this.setBanner('⚠ 403 GRID LOCK! 초록 [200 OK] 안전 칸으로 이동!', 1.8)
             playSound('gong')
           } else if (this.gridLock.phase === 'warn' || this.gridLock.phase === 'active') {
@@ -3571,7 +3689,7 @@ export class ShmupArenaScene extends Phaser.Scene {
 
           // KILL -9 tracking execution beam
           this.kill9.timer -= dt
-          if (this.kill9.phase === 'idle' && this.kill9.timer <= 0) {
+          if (this.kill9.phase === 'idle' && this.gridLock.phase === 'idle' && this.kill9.timer <= 0) {
             this.kill9 = { phase: 'track', timer: 0.95, ang: Math.atan2(this.heroY - (e.y + 24), this.heroX - e.x), hitCd: 0 }
             this.setBanner('⚠ KILL -9 조준! 고정 직전 회피!', 1.3)
           } else if (this.kill9.phase === 'track') {
@@ -3580,7 +3698,7 @@ export class ShmupArenaScene extends Phaser.Scene {
             this.laserGfx.lineBetween(e.x, e.y + 24, e.x + Math.cos(this.kill9.ang) * 980, e.y + 24 + Math.sin(this.kill9.ang) * 980)
             if (this.kill9.timer <= 0) {
               this.kill9.phase = 'lock'
-              this.kill9.timer = 0.35
+              this.kill9.timer = 0.5
             }
           } else if (this.kill9.phase === 'lock') {
             this.laserGfx.lineStyle(6, 0xfde047, 0.78 + Math.sin(nowSec * 40) * 0.2)
@@ -4164,7 +4282,7 @@ export class ShmupArenaScene extends Phaser.Scene {
       m.obj.setPosition(m.x + Math.sin(nowSec * 3 + m.phase) * 8, m.y)
     }
 
-    if (this.floorIntroPaused || this.guidePaused || this.awaitingPatchChoice || this.runEnded) return
+    if (this.assetsLoading || this.floorIntroPaused || this.guidePaused || this.awaitingPatchChoice || this.runEnded) return
 
     if (this.finisherActive) {
       this.finisherTimer -= dt
