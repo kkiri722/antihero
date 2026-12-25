@@ -42,4 +42,4 @@ class RepoSoulProfile(BaseModel):
 
 
 class SummonRequest(BaseModel):
-    github_url: Optional[str] = None
+    github_url: Optional[str] = Field(default=None, max_length=256)

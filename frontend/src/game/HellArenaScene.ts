@@ -278,6 +278,7 @@ export class HellArenaScene extends Phaser.Scene {
   private feDashHasteTimer = 0
   private turretLinkTick = 0
   private sysShieldRegenTimer = 0
+  private sysEShieldCd = 0
   private roomAdvanceTimer: Phaser.Time.TimerEvent | null = null
   private feUltTimers: Phaser.Time.TimerEvent[] = []
   private sysOrbitTimer = 0
@@ -616,6 +617,12 @@ export class HellArenaScene extends Phaser.Scene {
       shakeCamera: (duration, intensity) => self.cameras.main.shake(duration, intensity),
       grantIFrame: (minSec) => { self.iFrameTimer = Math.max(self.iFrameTimer, minSec) },
       addShield: (amt, cap) => { self.heroShield = Math.min(cap, self.heroShield + amt) },
+      tryGrantSysEShield: () => {
+        if (self.sysEShieldCd > 0 || self.heroShield >= 2) return false
+        self.sysEShieldCd = 10.0
+        self.heroShield = Math.min(2, self.heroShield + 1)
+        return true
+      },
       setSysOrbit: (timerSec, sprites) => {
         self.sysOrbitTimer = timerSec
         self.sysOrbitTick = 0
@@ -1561,6 +1568,7 @@ export class HellArenaScene extends Phaser.Scene {
     for (const tm of this.feUltTimers) tm.remove(false)
     this.feUltTimers = []
     this.sysOrbitTimer = 0
+    this.sysEShieldCd = 0
     for (const sp of this.sysOrbitSprites) sp.destroy()
     this.sysOrbitSprites = []
     this.sysUltTimer = 0
@@ -2678,6 +2686,7 @@ export class HellArenaScene extends Phaser.Scene {
     }
 
     // Primary fire
+    this.sysEShieldCd = Math.max(0, this.sysEShieldCd - dt)
     const hasteBonus = (this.dustHasteTimer > 0 ? 1.35 : 1.0) * (this.feDashHasteTimer > 0 ? 1.25 : 1.0)
     if (inp.firing && this.fireCd <= 0) {
       this.fireCd = this.isAct2
@@ -2728,17 +2737,17 @@ export class HellArenaScene extends Phaser.Scene {
       }
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const p = this.projectiles[i]
-        if (p.fromEnemy && Math.hypot(p.x - this.heroX, p.y - (this.heroY - 28)) <= 102) {
+        if (p.fromEnemy && Math.hypot(p.x - this.heroX, p.y - (this.heroY - 28)) <= 82) {
           const ox = p.x
           const oy = p.y
           const ovx = p.vx
           const ovy = p.vy
           const odmg = p.dmg
           this.removeProjAt(i)
-          const target = this.findNearestEnemy(ox, oy, 560)
+          const target = this.findNearestEnemy(ox, oy, 520)
           const ang = target ? Math.atan2(target.y - 24 - oy, target.x - ox) : Math.atan2(-ovy, -ovx)
           this.spawnPlayerProj(ox, oy, Math.cos(ang) * 760, Math.sin(ang) * 760, {
-            dmg: Math.max(Math.round(30 * this.dmgMult), odmg * 2),
+            dmg: Math.max(Math.round(22 * this.dmgMult), Math.round(odmg * 1.3)),
             pierceLeft: 1,
             homing: true,
             strongHoming: true,
@@ -4116,9 +4125,10 @@ export class HellArenaScene extends Phaser.Scene {
     const startScale = Math.max(0.14, (radius * 0.28) / 110)
     const endScale = Math.max(0.32, (radius * 1.06) / 110)
     let ring = this.ringPool.find((r) => !r.visible)
+    const ringDepth = this.activeFloor.floor === 5 ? 43 : 33
     if (!ring) {
       if (this.ringPool.length < 40) {
-        ring = this.add.image(x, y, 'fx-ring-brush').setDepth(33).setBlendMode(Phaser.BlendModes.ADD)
+        ring = this.add.image(x, y, 'fx-ring-brush').setDepth(ringDepth).setBlendMode(Phaser.BlendModes.ADD)
         this.ringPool.push(ring)
       } else {
         ring = this.ringPool[this.ringCursor % this.ringPool.length]
@@ -4128,6 +4138,7 @@ export class HellArenaScene extends Phaser.Scene {
     this.tweens.killTweensOf(ring)
     const rot = Math.random() * Math.PI * 2
     ring
+      .setDepth(ringDepth)
       .setPosition(x, y)
       .setTint(tint)
       .setScale(startScale, startScale * 0.74)
@@ -4243,13 +4254,13 @@ export class HellArenaScene extends Phaser.Scene {
     if (this.activeQte || this.activeParry) return
     const ringImg = this.add
       .image(this.heroX, this.heroY - 22, 'fx-ring-brush')
-      .setDepth(35)
+      .setDepth(43)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setTint(0x38bdf8)
       .setAlpha(0.75)
     const bossRingImg = this.add
       .image(opts.boss.x, opts.boss.y - 54, 'fx-ring-brush')
-      .setDepth(35)
+      .setDepth(43)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setTint(0x22d3ee)
       .setAlpha(0.75)

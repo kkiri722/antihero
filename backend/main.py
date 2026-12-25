@@ -12,7 +12,31 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from backend.models import SummonRequest
 from backend.soul_parser import RateLimitError, summon_repo_soul
 
-app = FastAPI(title="Anti-Hero Game API", version="3.0.0")
+_DISABLE_DOCS = bool((os.getenv("PLAYTEST_CODE") or "").strip()) or os.getenv("ENV", "").lower() == "production"
+app = FastAPI(
+    title="Anti-Hero Game API",
+    version="3.0.0",
+    docs_url=None if _DISABLE_DOCS else "/docs",
+    redoc_url=None if _DISABLE_DOCS else "/redoc",
+    openapi_url=None if _DISABLE_DOCS else "/openapi.json",
+)
+
+_MAX_API_BODY_BYTES = 16 * 1024
+_CSP_POLICY = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data: blob:",
+        "media-src 'self' data: blob:",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'none'",
+        "form-action 'self'",
+    ]
+)
 
 
 class _IpRateLimiter:
@@ -55,18 +79,55 @@ def _client_ip(request: Request) -> str:
         return xff.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
+_DEFAULT_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
+_EXTRA_ORIGINS = [o.strip() for o in (os.getenv("ALLOWED_ORIGINS") or "").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-    ],
+    allow_origins=[*_DEFAULT_ORIGINS, *_EXTRA_ORIGINS],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "HEAD", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    if request.url.path.startswith("/api/"):
+        cl_raw = request.headers.get("content-length")
+        if cl_raw:
+            try:
+                if int(cl_raw) > _MAX_API_BODY_BYTES:
+                    return JSONResponse({"detail": "요청 크기가 너무 큽니다."}, status_code=413)
+            except ValueError:
+                return JSONResponse({"detail": "잘못된 요청 헤더입니다."}, status_code=400)
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    )
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Content-Security-Policy", _CSP_POLICY)
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "").lower()
+    if proto == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_request: Request, _exc: Exception):
+    return JSONResponse({"detail": "서버 오류가 발생했습니다."}, status_code=500)
 
 
 @app.middleware("http")
@@ -127,6 +188,8 @@ _DIST_DIR = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 if _DIST_DIR.is_dir():
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
+        if any(part.startswith(".") for part in Path(full_path).parts):
+            return PlainTextResponse("Not Found", status_code=404)
         candidate = (_DIST_DIR / full_path).resolve()
         if full_path and candidate.is_file() and candidate.is_relative_to(_DIST_DIR.resolve()):
             return FileResponse(candidate)

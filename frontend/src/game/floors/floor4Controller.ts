@@ -118,6 +118,28 @@ export class Floor4Controller implements FloorController {
   private prismGfx?: Phaser.GameObjects.Graphics
   private midbossAuraRing?: Phaser.GameObjects.Image
   private midbossAuraGlow?: Phaser.GameObjects.Image
+  private midbossMirror: {
+    cloneIds: number[]
+    angle: number
+    radius: number
+    swapTimer: number
+    swapAnim: {
+      t: number
+      dur: number
+      from: Map<number, { x: number; y: number }>
+      to: Map<number, { x: number; y: number }>
+    } | null
+    beam: { phase: 'idle' | 'telegraph' | 'active'; timer: number; hitCd: number }
+    cloneRings: Map<number, Phaser.GameObjects.Image>
+  } = {
+    cloneIds: [],
+    angle: -Math.PI / 2,
+    radius: 265,
+    swapTimer: 4.2,
+    swapAnim: null,
+    beam: { phase: 'idle', timer: 2.0, hitCd: 0 },
+    cloneRings: new Map(),
+  }
   private cloneTestTriggered = false
   private volleyTimers: Phaser.Time.TimerEvent[] = []
   private cloneTest: {
@@ -605,6 +627,8 @@ export class Floor4Controller implements FloorController {
   }
 
   private updatePrismBeam(dt: number, nowSec: number, host: ArenaHost): void {
+    // Pause room corner beam while midboss kaleidoscope triangle beams are active
+    if (this.midbossMirror.cloneIds.length > 0) return
     // Room 11 (octagon) signature environmental prism beam between mirror pillars
     if (this.currentShape !== 'octagon' || host.pillars.length < 4) return
     const g = this.prismGfx
@@ -875,8 +899,8 @@ export class Floor4Controller implements FloorController {
     }
 
     if (e.kind === 'doppelganger') {
-      // Freeze all doppelgangers completely during the 3-round cup-shuffle (zero stray bullets!)
-      if (this.cloneTest.active) {
+      // Skip generic doppelganger AI during boss-f4 cup-shuffle OR midboss-f4 kaleidoscope formation!
+      if (this.cloneTest.active || this.midbossMirror.cloneIds.includes(e.id)) {
         return
       }
       const angToHero = Math.atan2(dy, dx)
@@ -892,18 +916,16 @@ export class Floor4Controller implements FloorController {
       return
     }
 
-    // Mid-boss: 만화경 호법 (painterly crimson seal aura + 2 mirror illusion clones at 75% & 40% HP!)
+    // Mid-boss: 만화경 호법 — 삼각 거울진 (synchronized volleys, rotating prism lasers, position swap, resonance backlash!)
     if (e.kind === 'midboss-f4') {
-      e.x += (dx / dist) * e.speed * 0.68 * moveMult * dt + e.vx * dt
-      e.y += (dy / dist) * e.speed * 0.68 * moveMult * dt + e.vy * dt
       if (!this.midbossAuraGlow) {
         this.midbossAuraGlow = host.scene.add
           .image(e.x, e.y - 8, 'fx-glow')
           .setDepth(10)
           .setBlendMode(Phaser.BlendModes.ADD)
           .setTint(0xf43f5e)
-          .setScale(1.25, 0.72)
-          .setAlpha(0.24)
+          .setScale(1.3, 0.76)
+          .setAlpha(0.28)
       }
       if (!this.midbossAuraRing) {
         this.midbossAuraRing = host.scene.add
@@ -911,77 +933,226 @@ export class Floor4Controller implements FloorController {
           .setDepth(11)
           .setBlendMode(Phaser.BlendModes.ADD)
           .setTint(0xf43f5e)
-          .setScale(0.68, 0.42)
-          .setAlpha(0.62)
+          .setScale(0.72, 0.44)
+          .setAlpha(0.72)
       }
-      const auraPulse = 0.56 + Math.sin(host.nowMs * 0.008) * 0.14
-      this.midbossAuraGlow
-        .setVisible(true)
-        .setPosition(e.x, e.y - 8)
-        .setAlpha(0.2 + Math.sin(host.nowMs * 0.008) * 0.06)
-      this.midbossAuraRing
-        .setVisible(true)
-        .setPosition(e.x, e.y - 8)
-        .setAlpha(auraPulse)
-        .setRotation(this.midbossAuraRing.rotation + dt * 1.4)
 
       e.phaseStage = e.phaseStage ?? 0
       if ((e.phaseStage === 0 && e.hp <= e.maxHp * 0.75) || (e.phaseStage === 1 && e.hp <= e.maxHp * 0.4)) {
         e.phaseStage += 1
-        const slots = [
-          { x: Phaser.Math.Clamp(e.x - 240, 420, 1628), y: Phaser.Math.Clamp(e.y, 320, 880) },
-          { x: Phaser.Math.Clamp(e.x, 420, 1628), y: Phaser.Math.Clamp(e.y, 320, 880) },
-          { x: Phaser.Math.Clamp(e.x + 240, 420, 1628), y: Phaser.Math.Clamp(e.y, 320, 880) },
-        ]
-        for (let i = slots.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1))
-          const tmp = slots[i]
-          slots[i] = slots[j]
-          slots[j] = tmp
-        }
-        e.x = slots[0].x
-        e.y = slots[0].y
-        host.spawnRing(e.x, e.y - 40, 0xf43f5e, 120)
-        for (let cIdx = 1; cIdx <= 2; cIdx++) {
-          const pos = slots[cIdx]
-          const beforeLen = host.enemies.length
-          host.spawnEnemy('doppelganger', pos.x, pos.y, false)
-          const clone = host.enemies.length > beforeLen ? host.enemies[host.enemies.length - 1] : null
-          if (clone && clone.kind === 'doppelganger') {
-            clone.sprite.setTexture('midboss-f4').setOrigin(0.5, 0.94).setScale(0.44).setTint(0x67e8f9).setAlpha(0.72)
-            clone.hp = 750
-            clone.maxHp = 750
-            clone.radius = 44
-          }
-          host.spawnRing(pos.x, pos.y - 40, 0x22d3ee, 110)
-        }
-        host.setBossBanner('만화경 호법 — 환영 분신 전개! 진홍 인장이 진짜다!', 2.4)
-        playSound('gong')
+        this.spawnMidbossMirrors(e, e.phaseStage, host)
       }
-      e.attackTimer -= dt
-      if (e.attackTimer <= 0) {
-        e.patternStep = (e.patternStep + 1) % 2
-        if (e.patternStep === 0) {
-          e.attackTimer = 2.0
-          castBossF4ReflectVolley(e, dx, dy, host, () => e.hp <= 0)
-        } else {
-          e.attackTimer = 2.2
-          const baseAng = Math.atan2(dy, dx)
-          for (let k = 0; k < 8; k++) {
-            const ang = baseAng + (Math.PI * 2 * k) / 8
-            if (host.spawnSpecialEnemyProj) {
-              host.spawnSpecialEnemyProj(e.x, e.y - 44, Math.cos(ang) * 320, Math.sin(ang) * 320, {
-                texture: 'proj-mirror-chakram-f4',
-                dmg: 15,
-                scale: 0.26,
-                radius: 16,
-                life: 4.2,
-                spinRate: 10,
-              })
-            } else {
-              host.spawnEnemyOrb(e.x, e.y - 44, Math.cos(ang) * 320, Math.sin(ang) * 320, 15, 0.84, 1)
+
+      // Prune dead clone references cleanly
+      this.midbossMirror.cloneIds = this.midbossMirror.cloneIds.filter((id) =>
+        host.enemies.some((o) => o.id === id && o.hp > 0)
+      )
+      const aliveClones = this.midbossMirror.cloneIds
+        .map((id) => host.enemies.find((o) => o.id === id && o.hp > 0))
+        .filter((o): o is EnemyEntity => Boolean(o))
+
+      if (aliveClones.length > 0) {
+        const mm = this.midbossMirror
+        const formation = [e, ...aliveClones]
+        const rotSpeed = (e.phaseStage ?? 0) >= 2 ? 0.56 : 0.4
+        mm.angle += rotSpeed * dt
+        mm.swapTimer -= dt
+
+        // Update rotating cyan mirror halos behind each clone
+        for (const cl of aliveClones) {
+          let ring = mm.cloneRings.get(cl.id)
+          if (!ring) {
+            ring = host.scene.add
+              .image(cl.x, cl.y - 8, 'fx-ring-brush')
+              .setDepth(11)
+              .setBlendMode(Phaser.BlendModes.ADD)
+              .setTint(0x22d3ee)
+              .setScale(0.62, 0.38)
+              .setAlpha(0.68)
+            mm.cloneRings.set(cl.id, ring)
+          }
+          const pulseA = 0.7 + Math.sin(host.nowMs * 0.009 + cl.id) * 0.14
+          cl.sprite.setAlpha(pulseA)
+          ring.setPosition(cl.x, cl.y - 8).setRotation(ring.rotation - dt * 2.1).setAlpha(0.62 + Math.sin(host.nowMs * 0.008) * 0.15)
+        }
+
+        // Dash-swap formation every 4.2s so players track the crimson seal!
+        if (mm.swapAnim) {
+          mm.swapAnim.t += dt
+          const rawT = Math.min(1, mm.swapAnim.t / mm.swapAnim.dur)
+          const ease = 0.5 - Math.cos(rawT * Math.PI) * 0.5
+          for (const ent of formation) {
+            const from = mm.swapAnim.from.get(ent.id)
+            const to = mm.swapAnim.to.get(ent.id)
+            if (from && to) {
+              ent.x = from.x + (to.x - from.x) * ease
+              ent.y = from.y + (to.y - from.y) * ease
+              if (this.bossOverlayGfx) {
+                this.bossOverlayGfx.lineStyle(3, ent.id === e.id ? 0xf43f5e : 0x22d3ee, (1 - rawT) * 0.65)
+                this.bossOverlayGfx.lineBetween(from.x, from.y - 36, ent.x, ent.y - 36)
+                this.bossOverlayDrawn = true
+              }
             }
           }
+          if (rawT >= 1) mm.swapAnim = null
+        } else {
+          // Orbit gently around arena center in symmetric formation
+          const count = formation.length
+          for (let i = 0; i < count; i++) {
+            const ang = mm.angle + (Math.PI * 2 * i) / count
+            const tx = FLOOR4_CENTER.x + Math.cos(ang) * mm.radius
+            const ty = FLOOR4_CENTER.y + Math.sin(ang) * (mm.radius * 0.72)
+            formation[i].x += (tx - formation[i].x) * Math.min(1, dt * 4.2)
+            formation[i].y += (ty - formation[i].y) * Math.min(1, dt * 4.2)
+          }
+
+          if (mm.swapTimer <= 0) {
+            mm.swapTimer = (e.phaseStage ?? 0) >= 2 ? 3.5 : 4.2
+            mm.angle += (Math.PI * 2) / Math.max(2, formation.length)
+            const from = new Map<number, { x: number; y: number }>()
+            const to = new Map<number, { x: number; y: number }>()
+            const shuffled = [...formation]
+            // Guarantee real boss visibly shifts slot
+            const first = shuffled.shift()!
+            shuffled.push(first)
+            const count = shuffled.length
+            for (let i = 0; i < count; i++) {
+              const ent = shuffled[i]
+              const ang = mm.angle + (Math.PI * 2 * i) / count
+              from.set(ent.id, { x: ent.x, y: ent.y })
+              to.set(ent.id, {
+                x: FLOOR4_CENTER.x + Math.cos(ang) * mm.radius,
+                y: FLOOR4_CENTER.y + Math.sin(ang) * (mm.radius * 0.72),
+              })
+            }
+            mm.swapAnim = { t: 0, dur: 0.42, from, to }
+            host.spawnRing(e.x, e.y - 36, 0xf43f5e, 95)
+            playSound('moktak')
+          }
+        }
+
+        // Rotating Kaleidoscope Prism Lasers linking real boss <-> each alive mirror clone!
+        mm.beam.hitCd = Math.max(0, mm.beam.hitCd - dt)
+        mm.beam.timer -= dt
+        if (mm.beam.phase === 'idle') {
+          if (this.bossOverlayGfx) {
+            this.bossOverlayGfx.lineStyle(1.5, 0x22d3ee, 0.2)
+            for (const cl of aliveClones) {
+              this.bossOverlayGfx.lineBetween(e.x, e.y - 42, cl.x, cl.y - 42)
+            }
+            this.bossOverlayDrawn = true
+          }
+          if (mm.beam.timer <= 0) {
+            mm.beam.phase = 'telegraph'
+            mm.beam.timer = 1.05
+            for (const cl of aliveClones) host.spawnRing(cl.x, cl.y - 42, 0x22d3ee, 54)
+            host.spawnRing(e.x, e.y - 42, 0xf43f5e, 64)
+          }
+        } else if (mm.beam.phase === 'telegraph') {
+          const pulse = 0.35 + Math.sin(host.nowMs * 0.025) * 0.28
+          if (this.bossOverlayGfx) {
+            this.bossOverlayGfx.lineStyle(3.5, 0x67e8f9, pulse)
+            for (const cl of aliveClones) {
+              this.bossOverlayGfx.lineBetween(e.x, e.y - 42, cl.x, cl.y - 42)
+            }
+            this.bossOverlayDrawn = true
+          }
+          if (mm.beam.timer <= 0) {
+            mm.beam.phase = 'active'
+            mm.beam.timer = 1.15
+            host.shakeCamera(85, 0.004)
+            playSound('throw')
+          }
+        } else {
+          if (this.bossOverlayGfx) {
+            for (const cl of aliveClones) {
+              this.bossOverlayGfx.lineStyle(14, 0x22d3ee, 0.24)
+              this.bossOverlayGfx.lineBetween(e.x, e.y - 42, cl.x, cl.y - 42)
+              this.bossOverlayGfx.lineStyle(4, 0xe0f2fe, 0.94)
+              this.bossOverlayGfx.lineBetween(e.x, e.y - 42, cl.x, cl.y - 42)
+            }
+            this.bossOverlayDrawn = true
+          }
+          if (host.dashTimer <= 0 && mm.beam.hitCd <= 0) {
+            for (const cl of aliveClones) {
+              const vx = cl.x - e.x
+              const vy = cl.y - e.y
+              const lenSq = vx * vx + vy * vy || 1
+              const t = Math.max(0, Math.min(1, ((host.heroX - e.x) * vx + (host.heroY - 18 - (e.y - 42)) * vy) / lenSq))
+              const d = Math.hypot(host.heroX - (e.x + t * vx), host.heroY - 18 - (e.y - 42 + t * vy))
+              if (d <= 20) {
+                mm.beam.hitCd = 0.65
+                host.damageHero(14)
+                break
+              }
+            }
+          }
+          if (mm.beam.timer <= 0) {
+            mm.beam.phase = 'idle'
+            mm.beam.timer = (e.phaseStage ?? 0) >= 2 ? 1.85 : 2.35
+          }
+        }
+      } else {
+        // Solo chase when no clones remain
+        e.x += (dx / dist) * e.speed * 0.78 * moveMult * dt + e.vx * dt
+        e.y += (dy / dist) * e.speed * 0.78 * moveMult * dt + e.vy * dt
+      }
+
+      const auraPulse = 0.62 + Math.sin(host.nowMs * 0.008) * 0.14
+      this.midbossAuraGlow
+        .setVisible(true)
+        .setPosition(e.x, e.y - 8)
+        .setAlpha(0.24 + Math.sin(host.nowMs * 0.008) * 0.06)
+      this.midbossAuraRing
+        .setVisible(true)
+        .setPosition(e.x, e.y - 8)
+        .setAlpha(auraPulse)
+        .setRotation(this.midbossAuraRing.rotation + dt * 1.6)
+
+      e.attackTimer -= dt
+      if (e.attackTimer <= 0) {
+        const shooters = [e, ...aliveClones]
+        const cdScale = aliveClones.length > 0 ? 1.0 : 0.92
+        e.patternStep = (e.patternStep + 1) % 3
+        if (e.patternStep === 0) {
+          // Synchronized Kaleidoscope Chakram Fan from EVERY alive mirror!
+          e.attackTimer = ((e.phaseStage ?? 0) >= 2 ? 1.55 : 1.85) * cdScale
+          for (const sh of shooters) {
+            const angToHero = Math.atan2(host.heroY - sh.y, host.heroX - sh.x)
+            const half = aliveClones.length > 0 ? 1 : 2
+            for (let k = -half; k <= half; k++) {
+              const a = angToHero + k * 0.24
+              if (host.spawnSpecialEnemyProj) {
+                host.spawnSpecialEnemyProj(sh.x, sh.y - 44, Math.cos(a) * 335, Math.sin(a) * 335, {
+                  texture: 'proj-mirror-chakram-f4',
+                  dmg: 14,
+                  scale: 0.25,
+                  radius: 15,
+                  life: 3.8,
+                  spinRate: 11,
+                })
+              } else {
+                host.spawnEnemyOrb(sh.x, sh.y - 44, Math.cos(a) * 335, Math.sin(a) * 335, 14, 0.82, 1)
+              }
+            }
+            host.spawnRing(sh.x, sh.y - 44, sh.id === e.id ? 0xf43f5e : 0x22d3ee, 64)
+          }
+          playSound('throw')
+        } else if (e.patternStep === 1) {
+          // Synchronized Reflecting Star Burst!
+          e.attackTimer = ((e.phaseStage ?? 0) >= 2 ? 1.65 : 1.95) * cdScale
+          const n = aliveClones.length > 0 ? 5 : 8
+          for (const sh of shooters) {
+            const baseA = Math.atan2(host.heroY - sh.y, host.heroX - sh.x)
+            for (let k = 0; k < n; k++) {
+              const a = baseA + (Math.PI * 2 * k) / n
+              host.spawnEnemyOrb(sh.x, sh.y - 44, Math.cos(a) * 305, Math.sin(a) * 305, 14, 0.8, 1)
+            }
+          }
+          playSound('throw')
+        } else {
+          e.attackTimer = 1.9 * cdScale
+          castBossF4ReflectVolley(e, dx, dy, host, () => e.hp <= 0)
         }
       }
       return
@@ -1174,6 +1345,32 @@ export class Floor4Controller implements FloorController {
       this.cloneTest.cloneIds = this.cloneTest.cloneIds.filter((id) => id !== e.id)
       return
     }
+    if (e.kind === 'doppelganger' && this.midbossMirror.cloneIds.includes(e.id)) {
+      this.midbossMirror.cloneIds = this.midbossMirror.cloneIds.filter((id) => id !== e.id)
+      const ring = this.midbossMirror.cloneRings.get(e.id)
+      ring?.destroy()
+      this.midbossMirror.cloneRings.delete(e.id)
+      // Shatter burst + Mirror Resonance backlash to real midboss-f4!
+      host.spawnRing(e.x, e.y - 40, 0x22d3ee, 145)
+      for (let k = 0; k < 8; k++) {
+        const a = (Math.PI * 2 * k) / 8
+        host.spawnEnemyOrb(e.x, e.y - 40, Math.cos(a) * 255, Math.sin(a) * 255, 12, 0.72, 0)
+      }
+      const midboss = host.enemies.find((o) => o.kind === 'midboss-f4' && o.hp > 0)
+      if (midboss) {
+        const backlash = Math.round(midboss.maxHp * 0.06)
+        midboss.hp = Math.max(1, midboss.hp - backlash)
+        host.spawnRing(midboss.x, midboss.y - 44, 0xfde047, 130)
+        host.spawnFloatingText(midboss.x, midboss.y - 98, `거울 공명 -${backlash}!`, '#fde047', 950)
+        host.shakeCamera(110, 0.006)
+      }
+      playSound('clear')
+      return
+    }
+    if (e.kind === 'midboss-f4') {
+      this.clearMidbossMirrors(host, true)
+      return
+    }
     if (e.kind !== 'boss-f4') return
     this.clearCloneTest(host)
     if (this.bossOverlayDrawn) {
@@ -1196,7 +1393,15 @@ export class Floor4Controller implements FloorController {
 
   getBossMeta(boss: EnemyEntity): BossHudMeta | null {
     if (boss.kind === 'midboss-f4') {
-      return { name: "쌍둥이 상 '만화경 호법' [중간보스]", invulnerable: false, status: '진홍 인장 오라가 진짜!' }
+      const alive = this.midbossMirror.cloneIds.length
+      return {
+        name: "쌍둥이 상 '만화경 호법' [중간보스]",
+        invulnerable: false,
+        status:
+          alive > 0
+            ? `만화경 거울진 (${alive}기) · 분신 파쇄 시 거울 공명 피해!`
+            : '진홍 인장 오라가 진짜 · 레이저 교차 주의!',
+      }
     }
     if (boss.kind !== 'boss-f4') return null
     const name = boss.isRage ? "투영판관 '천면거울' [파쇄]" : "투영판관 '천면거울'"
@@ -1270,6 +1475,79 @@ export class Floor4Controller implements FloorController {
     this.midbossAuraRing = undefined
     this.midbossAuraGlow?.destroy()
     this.midbossAuraGlow = undefined
+    for (const ring of this.midbossMirror.cloneRings.values()) ring.destroy()
+    this.midbossMirror.cloneRings.clear()
+    this.midbossMirror.cloneIds = []
+    this.midbossMirror.swapAnim = null
+    this.midbossMirror.swapTimer = 4.2
+    this.midbossMirror.beam = { phase: 'idle', timer: 2.0, hitCd: 0 }
+  }
+
+  private spawnMidbossMirrors(e: EnemyEntity, phase: number, host: ArenaHost): void {
+    this.clearMidbossMirrors(host, false)
+    const mm = this.midbossMirror
+    mm.angle = -Math.PI / 2
+    mm.swapTimer = phase >= 2 ? 3.5 : 4.2
+    mm.swapAnim = null
+    mm.beam = { phase: 'idle', timer: 1.5, hitCd: 0 }
+
+    const slots: { x: number; y: number }[] = []
+    for (let i = 0; i < 3; i++) {
+      const ang = mm.angle + (Math.PI * 2 * i) / 3
+      slots.push({
+        x: FLOOR4_CENTER.x + Math.cos(ang) * mm.radius,
+        y: FLOOR4_CENTER.y + Math.sin(ang) * (mm.radius * 0.72),
+      })
+    }
+    const realIdx = Math.floor(Math.random() * 3)
+    e.x = slots[realIdx].x
+    e.y = slots[realIdx].y
+    host.spawnRing(e.x, e.y - 40, 0xf43f5e, 130)
+
+    const cloneHp = phase >= 2 ? 1350 : 1150
+    for (let i = 0; i < 3; i++) {
+      if (i === realIdx) continue
+      const pos = slots[i]
+      const beforeIds = new Set(host.enemies.map((o) => o.id))
+      host.spawnEnemy('doppelganger', pos.x, pos.y, false)
+      const clone = host.enemies.find((o) => !beforeIds.has(o.id) && o.kind === 'doppelganger')
+      if (clone) {
+        clone.sprite
+          .setTexture('midboss-f4')
+          .setOrigin(0.5, 0.94)
+          .setScale(0.45)
+          .setTint(0x67e8f9)
+          .setAlpha(0.76)
+        clone.hp = cloneHp
+        clone.maxHp = cloneHp
+        clone.radius = 44
+        clone.attackTimer = 99
+        mm.cloneIds.push(clone.id)
+      }
+      host.spawnRing(pos.x, pos.y - 40, 0x22d3ee, 115)
+    }
+    host.setBossBanner('🪞 만화경 삼각 거울진! 동기화 탄막 · 레이저 주의!', 2.5)
+    playSound('gong')
+  }
+
+  private clearMidbossMirrors(host: ArenaHost, burst: boolean): void {
+    const mm = this.midbossMirror
+    for (const id of mm.cloneIds) {
+      const idx = host.enemies.findIndex((o) => o.id === id)
+      if (idx !== -1) {
+        const clone = host.enemies[idx]
+        if (burst) host.spawnRing(clone.x, clone.y - 40, 0x22d3ee, 120)
+        clone.sprite.destroy()
+        clone.shadow.destroy()
+        clone.eyeGlow.destroy()
+        host.enemies.splice(idx, 1)
+      }
+    }
+    for (const ring of mm.cloneRings.values()) ring.destroy()
+    mm.cloneRings.clear()
+    mm.cloneIds = []
+    mm.swapAnim = null
+    mm.beam = { phase: 'idle', timer: 2.0, hitCd: 0 }
   }
 
   destroy(): void {

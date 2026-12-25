@@ -42,6 +42,7 @@ export interface PlayerCombatHost {
   shakeCamera(duration: number, intensity: number): void
   grantIFrame(minSec: number): void
   addShield(amount: number, cap: number): void
+  tryGrantSysEShield(): boolean
   setSysOrbit(timerSec: number, sprites: Phaser.GameObjects.Image[]): void
   activateSysUlt(durationSec: number): void
   triggerCommitBubble(): void
@@ -216,7 +217,7 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
         subAxis: 'system',
         scale: isLv3 ? 0.64 : mainLv >= 2 ? 0.54 : 0.48,
         tint: 0xf87171,
-        clearsEnemyOrbs: isLv3,
+        clearsEnemyOrbs: isLv3 && h.shotCount % 2 === 0,
         pullRadius,
         isPrimary: true,
       })
@@ -364,7 +365,7 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
     } else {
       // System Main: 방화벽 파쇄파 — active directional piercing siege wave(s) + close-range defense burst
       const baseAng = Math.atan2(aimY, aimX)
-      const clearRadius = mainLv >= 3 ? 190 : mainLv >= 2 ? 165 : 150
+      const clearRadius = mainLv >= 3 ? 125 : mainLv >= 2 ? 110 : 95
       h.shakeCamera(95, 0.005)
       h.spawnRing(h.heroX, h.heroY - 28, color, clearRadius * 0.95)
       h.spawnLightFlash(h.heroX + aimX * 26, h.heroY - 28 + aimY * 26, color, 1.9, 170)
@@ -388,15 +389,17 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
             scale: waveScale,
             tint: 0xf87171,
             clearsEnemyOrbs: true,
-            reflectsEnemyOrbs: mainLv >= 2,
+            reflectsEnemyOrbs: false,
             isFirewallWave: true,
-            radius: 44,
-            life: 0.72,
+            radius: 40,
+            life: 0.68,
           }
         )
       }
 
       let cleared = 0
+      let reflectedCount = 0
+      const maxReflects = 4
       for (let i = h.projectiles.length - 1; i >= 0; i--) {
         const p = h.projectiles[i]
         if (p.fromEnemy && Math.hypot(p.x - h.heroX, p.y - (h.heroY - 28)) <= clearRadius) {
@@ -407,13 +410,14 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
           const orbDmg = p.dmg
           h.removeProjAt(i)
           cleared += 1
-          if (mainLv >= 2) {
+          if (mainLv >= 2 && reflectedCount < maxReflects) {
+            reflectedCount += 1
             const target = h.findNearestEnemy(orbX, orbY, 600)
             const refAng = target
               ? Math.atan2(target.y - 24 - orbY, target.x - orbX)
               : Math.atan2(-orbVy, -orbVx)
             h.spawnPlayerProj(orbX, orbY, Math.cos(refAng) * 800, Math.sin(refAng) * 800, {
-              dmg: Math.max(Math.round(38 * h.dmgMult), Math.round(orbDmg * 2.2)),
+              dmg: Math.max(Math.round(30 * h.dmgMult), Math.round(orbDmg * 1.6)),
               pierceLeft: 1,
               homing: true,
               strongHoming: true,
@@ -426,10 +430,8 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
           }
         }
       }
-      let hitCount = 0
       for (const e of [...h.enemies]) {
         if (Math.hypot(e.x - h.heroX, e.y - h.heroY) <= clearRadius) {
-          hitCount += 1
           const dist = Math.hypot(e.x - h.heroX, e.y - h.heroY) || 1
           h.damageEnemy(
             e,
@@ -440,7 +442,8 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
         }
       }
       if (mainLv >= 3) {
-        if (hitCount > 0 || cleared > 0 || h.enemies.length > 0) h.addShield(1, 3)
+        // Shield only on actual bullet parry (2+ cleared) with 10s internal cooldown, capped at 2
+        if (cleared >= 2) h.tryGrantSysEShield()
         for (const sp of h.sysOrbitSprites) sp.destroy()
         const nextSprites: Phaser.GameObjects.Image[] = []
         for (let i = 0; i < 4; i++) {
@@ -448,9 +451,8 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
             h.scene.add.image(h.heroX, h.heroY - 28, 'proj-talisman').setScale(0.46).setTint(0xf87171).setDepth(33)
           )
         }
-        h.setSysOrbit(3.0, nextSprites)
+        h.setSysOrbit(1.6, nextSprites)
       }
-      h.grantIFrame(0.28)
     }
   }
 

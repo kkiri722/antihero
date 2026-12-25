@@ -112,3 +112,33 @@ def test_sqlite_cache_hit_and_rate_limiter(tmp_path, monkeypatch):
     )
     assert solo.status_code == 200
     reset_rate_limiter()
+
+
+def test_security_headers_and_input_limits():
+    client = TestClient(app)
+
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert "content-security-policy" in r.headers
+    assert "permissions-policy" in r.headers
+    assert "strict-transport-security" not in r.headers
+
+    r_https = client.get("/health", headers={"X-Forwarded-Proto": "https"})
+    assert "max-age=31536000" in r_https.headers["strict-transport-security"]
+
+    solo = client.post("/api/soul/summon", json={"github_url": ""})
+    assert solo.status_code == 200
+    assert solo.headers["cache-control"] == "no-store"
+
+    too_long = client.post("/api/soul/summon", json={"github_url": "https://github.com/a/" + "x" * 300})
+    assert too_long.status_code == 422
+
+    too_big = client.post(
+        "/api/soul/summon",
+        content=b" " * (17 * 1024),
+        headers={"Content-Type": "application/json"},
+    )
+    assert too_big.status_code == 413
