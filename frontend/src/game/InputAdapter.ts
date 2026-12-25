@@ -24,6 +24,10 @@ export class DesktopInputAdapter {
   private lastPointerX: number | null = null
   private lastPointerY: number | null = null
   private readonly onContextMenu = (ev: MouseEvent) => ev.preventDefault()
+  private readonly onWindowBlur = () => this.reset()
+  private readonly onVisibilityChange = () => {
+    if (document.hidden) this.reset()
+  }
   private readonly onPointerDown = (p: Phaser.Input.Pointer) => {
     this.aimMode = 'mouse'
     if (p.rightButtonDown()) this.rightQueued = true
@@ -56,6 +60,8 @@ export class DesktopInputAdapter {
       r: kb.addKey(Phaser.Input.Keyboard.KeyCodes.R),
     }
     scene.game.canvas.addEventListener('contextmenu', this.onContextMenu)
+    window.addEventListener('blur', this.onWindowBlur)
+    document.addEventListener('visibilitychange', this.onVisibilityChange)
     scene.input.on('pointerdown', this.onPointerDown)
     scene.input.on('pointermove', this.onPointerMove)
   }
@@ -64,6 +70,7 @@ export class DesktopInputAdapter {
     for (const key of Object.values(this.keys)) {
       key.reset()
     }
+    this.scene.input?.keyboard?.resetKeys()
     resetVirtualInput()
     this.rightQueued = false
     this.suppressMouseUntilRelease = this.scene.input.activePointer.isDown
@@ -127,6 +134,8 @@ export class DesktopInputAdapter {
 
   destroy(): void {
     this.scene.game?.canvas?.removeEventListener('contextmenu', this.onContextMenu)
+    window.removeEventListener('blur', this.onWindowBlur)
+    document.removeEventListener('visibilitychange', this.onVisibilityChange)
     this.scene.input?.off('pointerdown', this.onPointerDown)
     this.scene.input?.off('pointermove', this.onPointerMove)
   }

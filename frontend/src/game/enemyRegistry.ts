@@ -99,7 +99,7 @@ export interface EnemySpawnSpec {
 const FLOOR9_ROOMS = [
   {
     id: 28,
-    label: '9층 무한 루프 천궁 · 1/2 데드락 항로',
+    label: '9층 무한 루프 천궁 · 공역 돌파',
     arenaTex: 'arena-f8-r1',
     pillars: [],
     slowZones: [],
@@ -108,7 +108,7 @@ const FLOOR9_ROOMS = [
   },
   {
     id: 29,
-    label: '9층 무한 루프 천궁 · 2/2 데드락 오버로드 전함',
+    label: '9층 무한 루프 천궁 · 보스전',
     arenaTex: 'arena-f8-r1',
     pillars: [],
     slowZones: [],
@@ -120,7 +120,7 @@ const FLOOR9_ROOMS = [
 const FLOOR10_ROOMS = [
   {
     id: 30,
-    label: '10층 롤백 시간협곡 · 1/2 역행 항로',
+    label: '10층 롤백 시간협곡 · 공역 돌파',
     arenaTex: 'arena-f8-r1',
     pillars: [],
     slowZones: [],
@@ -129,7 +129,7 @@ const FLOOR10_ROOMS = [
   },
   {
     id: 31,
-    label: '10층 롤백 시간협곡 · 2/2 리버트 크로노스 모함',
+    label: '10층 롤백 시간협곡 · 보스전',
     arenaTex: 'arena-f8-r1',
     pillars: [],
     slowZones: [],
@@ -141,7 +141,7 @@ const FLOOR10_ROOMS = [
 const FLOOR11_ROOMS = [
   {
     id: 32,
-    label: '11층 루트 권한 성역 · 1/2 보안 회랑',
+    label: '11층 루트 권한 성역 · 공역 돌파',
     arenaTex: 'arena-f8-r1',
     pillars: [],
     slowZones: [],
@@ -150,7 +150,7 @@ const FLOOR11_ROOMS = [
   },
   {
     id: 33,
-    label: '11층 루트 권한 성역 · 2/2 커널 아키텍트 요새',
+    label: '11층 루트 권한 성역 · 보스전',
     arenaTex: 'arena-f8-r1',
     pillars: [],
     slowZones: [],
@@ -162,7 +162,7 @@ const FLOOR11_ROOMS = [
 const FLOOR12_ROOMS = [
   {
     id: 34,
-    label: '12층 진·염라전 · 1/2 /dev/null 최심부',
+    label: '12층 진·염라전 · /dev/null 돌입',
     arenaTex: 'arena-f8-r1',
     pillars: [],
     slowZones: [],
@@ -171,7 +171,7 @@ const FLOOR12_ROOMS = [
   },
   {
     id: 35,
-    label: '12층 진·염라전 · 2/2 진·염라대왕',
+    label: '12층 진·염라전 · 최종 보스전',
     arenaTex: 'arena-f8-r1',
     pillars: [],
     slowZones: [],

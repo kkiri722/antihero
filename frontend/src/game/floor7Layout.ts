@@ -36,7 +36,7 @@ export const FLOOR7_DRAIN_RADIUS = 108
 export const FLOOR7_ROOMS: readonly Floor7RoomSpec[] = [
   {
     id: 24,
-    label: '7층 휴지통 지옥 · 1/2 경사 투입구',
+    label: '7층 휴지통 폭포 · 공역 돌파',
     arenaTex: 'arena-f7-r1',
     pillars: [],
     slowZones: [],
@@ -88,7 +88,7 @@ export const FLOOR7_ROOMS: readonly Floor7RoomSpec[] = [
   },
   {
     id: 25,
-    label: '7층 배수구 소용돌이 · 2/2 가비지 집행관',
+    label: '7층 휴지통 폭포 · 보스전',
     arenaTex: 'arena-f7-r2',
     pillars: [],
     slowZones: [],

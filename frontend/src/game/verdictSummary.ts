@@ -8,8 +8,12 @@ const FLOOR_DISPLAY_NAMES: Record<number, string> = {
   4: '4층 거울지옥',
   5: '5층 독방지옥',
   6: '6층 염라전',
-  7: '7층 휴지통 지옥',
-  8: '8층 고아 메모리 지옥',
+  7: '7층 휴지통 폭포',
+  8: '8층 고아 메모리 성층권',
+  9: '9층 무한 루프 천궁',
+  10: '10층 롤백 시간협곡',
+  11: '11층 루트 권한 성역',
+  12: '12층 진·염라전',
 }
 
 export interface SavedRepoRecord {
@@ -47,11 +51,17 @@ export function formatRoomReached(verdict: RunVerdict): string {
     const floor = getFloorNumberForRoom(verdict.reachedRoom)
     const range = FLOOR_ROOM_RANGES.find((r) => r.floor === floor)
     const name = FLOOR_DISPLAY_NAMES[floor] ?? `${floor}층`
+    const localIdx = getRoomIndexInFloor(verdict.reachedRoom) + 1
+    const floorCount = range ? range.end - range.start + 1 : 1
+    if (floor >= 7) {
+      if (verdict.cleared) {
+        return floor === 12 ? `${name} 완주` : `${name} 돌파`
+      }
+      return localIdx >= floorCount ? `${name} 보스전` : `${name} 공역 돌파`
+    }
     if (verdict.cleared) {
       return `${name} 돌파 (${verdict.reachedRoom}/${verdict.totalRooms}방)`
     }
-    const localIdx = getRoomIndexInFloor(verdict.reachedRoom) + 1
-    const floorCount = range ? range.end - range.start + 1 : 1
     return `${name} ${localIdx}/${floorCount}방`
   }
   if (verdict.totalRooms <= 3) {

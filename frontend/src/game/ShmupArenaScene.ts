@@ -4,7 +4,7 @@ import { ACT2_FIRST_ROOM, TOTAL_ROOMS } from './enemyRegistry'
 import type { GameEventBus } from './EventBus'
 import { playSound, setBgmTrack } from './sound'
 import type { BrandChoice, RunConfig, RunVerdict } from './types'
-import { consumeVirtualPress, isTouchDevice, virtualInput } from './virtualInput'
+import { consumeVirtualPress, isTouchDevice, resetVirtualInput, virtualInput } from './virtualInput'
 
 const W = 1280
 const H = 720
@@ -818,8 +818,19 @@ export class ShmupArenaScene extends Phaser.Scene {
       this.spawnToast(this.heroX, this.heroY - 40, this.autoFire ? '자동사격 ON' : '자동사격 OFF', '#fde047')
     })
 
-    this.events.once('shutdown', () => this.clearAllEntities())
-    this.events.once('destroy', () => this.clearAllEntities())
+    const onBlur = () => this.resetAllKeys()
+    const onVis = () => {
+      if (document.hidden) this.resetAllKeys()
+    }
+    window.addEventListener('blur', onBlur)
+    document.addEventListener('visibilitychange', onVis)
+    const cleanup = () => {
+      window.removeEventListener('blur', onBlur)
+      document.removeEventListener('visibilitychange', onVis)
+      this.clearAllEntities()
+    }
+    this.events.once('shutdown', cleanup)
+    this.events.once('destroy', cleanup)
 
     if (initial.floor >= 8) {
       this.startFloor(initial.floor, initial.atBoss, false)
@@ -905,7 +916,18 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.load.start()
   }
 
+  private resetAllKeys(): void {
+    if (this.keys) {
+      for (const key of Object.values(this.keys)) {
+        key?.reset()
+      }
+    }
+    this.input?.keyboard?.resetKeys()
+    resetVirtualInput()
+  }
+
   private startFloor(floor: ShmupFloor, atBoss: boolean, showOverlay: boolean): void {
+    this.resetAllKeys()
     this.clearAllEntities()
     this.currentFloor = floor
     this.stageElapsed = 0
@@ -1011,10 +1033,12 @@ export class ShmupArenaScene extends Phaser.Scene {
       } else {
         this.awaitingPatchChoice = false
         this.iFrame = 1.5
+        this.resetAllKeys()
       }
       return
     }
     this.awaitingPatchChoice = false
+    this.resetAllKeys()
     this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 20)
     this.iFrame = 1.5
     if (this.currentFloor < 12) {
@@ -1025,6 +1049,7 @@ export class ShmupArenaScene extends Phaser.Scene {
   private beginDevPatchPicks(floor: ShmupFloor): void {
     const total = floor - 7
     if (total <= 0) return
+    this.resetAllKeys()
     this.totalDevPatchPicks = total
     this.pendingDevPatchPicks = total
     this.awaitingPatchChoice = true
@@ -1101,6 +1126,7 @@ export class ShmupArenaScene extends Phaser.Scene {
     if (this.shownFloor9Guide) return
     this.shownFloor9Guide = true
     this.guidePaused = true
+    this.resetAllKeys()
     this.floor9GuideCleanup?.()
     this.floor9GuideContainer?.destroy()
 
@@ -1196,6 +1222,7 @@ export class ShmupArenaScene extends Phaser.Scene {
 
   resumeFromFloorTransition(): void {
     this.floorIntroPaused = false
+    this.resetAllKeys()
     this.setBanner(
       this.currentFloor === 9
         ? '9층 무한 루프 천궁 — 보라 코어 파괴 이득 · 빨강 코어 파괴 금지!'
@@ -1208,11 +1235,13 @@ export class ShmupArenaScene extends Phaser.Scene {
 
   resumeFromControlsGuide(): void {
     this.guidePaused = false
+    this.resetAllKeys()
   }
 
   setUserPaused(paused: boolean): void {
     if (this.userPaused === paused) return
     this.userPaused = paused
+    this.resetAllKeys()
     if (paused) this.scene.pause()
     else this.scene.resume()
   }
@@ -1221,6 +1250,7 @@ export class ShmupArenaScene extends Phaser.Scene {
     const dest = roomToFloor(roomNum)
     this.guidePaused = false
     this.awaitingPatchChoice = false
+    this.resetAllKeys()
     this.pendingDevPatchPicks = 0
     this.totalDevPatchPicks = 0
     this.runEnded = false
@@ -4291,7 +4321,9 @@ export class ShmupArenaScene extends Phaser.Scene {
       shield: this.bombs,
       room: this.getCurrentRoomNumber(),
       totalRooms: TOTAL_ROOMS,
-      roomLabel: this.bossActive ? `${t.stageLabel} · 2/2 ${t.bossName}` : `${t.stageLabel} · 1/2 (W${Math.min(4, Math.max(1, this.waveIndex))}/4)`,
+      roomLabel: this.bossActive
+        ? `${t.stageLabel} · ${this.currentFloor === 12 ? '최종 보스전' : '보스전'}`
+        : `${t.stageLabel} · 공역 돌파 (${Math.min(this.currentFloor === 12 ? 3 : 4, Math.max(1, this.waveIndex))}/${this.currentFloor === 12 ? 3 : 4})`,
       enemiesLeft: this.enemies.filter((e) => !e.dead).length,
       bossName: boss ? (boss.isRage ? t.bossRageName : t.bossName) : null,
       bossBanner: this.bossBanner,
@@ -4465,6 +4497,7 @@ export class ShmupArenaScene extends Phaser.Scene {
       if (this.bossDefeatTimer <= 0) {
         if (this.currentFloor < 12) {
           this.awaitingPatchChoice = true
+          this.resetAllKeys()
           const shuffled = [...SHMUP_PATCH_POOL].sort(() => Math.random() - 0.5)
           const choices = shuffled.slice(0, 3)
           this.bus.emit('act2Choices', {

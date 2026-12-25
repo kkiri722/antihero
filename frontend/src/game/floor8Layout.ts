@@ -41,7 +41,7 @@ export const FLOOR8_ANCHORS: readonly { readonly x: number; readonly y: number }
 export const FLOOR8_ROOMS: readonly Floor8RoomSpec[] = [
   {
     id: 26,
-    label: '8층 고아 메모리 · 1/2 끊어진 힙 섬',
+    label: '8층 고아 메모리 성층권 · 공역 돌파',
     arenaTex: 'arena-f8-r1',
     pillars: [],
     slowZones: [],
@@ -88,7 +88,7 @@ export const FLOOR8_ROOMS: readonly Floor8RoomSpec[] = [
   },
   {
     id: 27,
-    label: '8층 포인터 사슬 링 · 2/2 댕글링 포인터',
+    label: '8층 고아 메모리 성층권 · 보스전',
     arenaTex: 'arena-f8-r2',
     pillars: [],
     slowZones: [],
