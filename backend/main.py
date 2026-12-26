@@ -200,11 +200,12 @@ if _DIST_DIR.is_dir():
             return PlainTextResponse("Not Found", status_code=404)
         candidate = (_DIST_DIR / full_path).resolve()
         if full_path and candidate.is_file() and candidate.is_relative_to(_DIST_DIR.resolve()):
-            headers = (
-                {"Cache-Control": "public, max-age=31536000, immutable"}
-                if full_path.startswith("assets/")
-                else None
-            )
+            if full_path.startswith("assets/"):
+                headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+            elif full_path.startswith("game/"):
+                headers = {"Cache-Control": "public, max-age=604800"}
+            else:
+                headers = None
             return FileResponse(candidate, headers=headers)
         index_file = _DIST_DIR / "index.html"
         if index_file.is_file():

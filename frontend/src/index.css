@@ -259,10 +259,64 @@ body {
   .animate-lobby-mist-slow,
   .animate-lobby-mist-reverse,
   .animate-low-hp-vignette,
+  .animate-title-breathe,
+  .animate-mascot-float,
+  .animate-ember-rise,
   .ah-seal-spin,
   .ah-parry-ring {
     animation: none !important;
   }
+}
+
+/* Living cinematic title screen animations */
+@keyframes ah-title-breathe {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+@keyframes ah-mascot-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-9px);
+  }
+}
+
+@keyframes ah-ember-rise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.8);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.78;
+  }
+  80% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(var(--ember-drift, 16px), -92vh, 0) scale(0.2);
+    opacity: 0;
+  }
+}
+
+.animate-title-breathe {
+  animation: ah-title-breathe 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-mascot-float {
+  animation: ah-mascot-float 4.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-ember-rise {
+  animation: ah-ember-rise linear infinite;
+  will-change: transform, opacity;
 }
 
 /* Mobile touch controls styling (component only mounts on touch devices) */
@@ -353,30 +407,30 @@ body {
     flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: 14px;
+    gap: 22px;
     width: 100%;
   }
 
   .ah-ml-mascot-glow {
-    width: 140px;
-    height: 140px;
+    width: 190px;
+    height: 190px;
   }
 
   .ah-ml-mascot-shadow {
-    width: 84px;
-    height: 12px;
+    width: 112px;
+    height: 16px;
   }
 
   .ah-ml-mascot-img {
-    width: 90px;
-    height: 90px;
+    width: 138px;
+    height: 138px;
   }
 
   .ah-ml-hero-copy {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 5px;
+    gap: 8px;
   }
 
   .ah-ml-title {
@@ -387,12 +441,12 @@ body {
   }
 
   .ah-ml-title-l1 {
-    font-size: 30px;
+    font-size: 38px;
     line-height: 0.94;
   }
 
   .ah-ml-title-l2 {
-    font-size: 38px;
+    font-size: 48px;
     line-height: 0.92;
     margin-top: -2px;
   }
@@ -411,9 +465,26 @@ body {
   }
 
   .ah-ml-chapter-btn {
-    min-height: 26px;
-    padding: 2px 10px;
+    min-height: 28px;
+    padding: 2px 11px;
     font-size: 10.5px;
+  }
+
+  .ah-ml-cta-dock {
+    align-items: flex-start;
+    gap: 6px;
+    padding-top: 2px;
+  }
+
+  .ah-ml-cta-primary,
+  .ah-ml-cta-secondary {
+    min-height: 40px;
+    padding: 6px 18px;
+    font-size: 13.5px;
+  }
+
+  .ah-ml-hide {
+    display: none;
   }
 
   .ah-ml-resume-pill {
