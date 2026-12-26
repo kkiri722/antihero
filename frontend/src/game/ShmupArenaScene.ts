@@ -98,6 +98,7 @@ type EnemyKind =
   | 'authNode'
   | 'voidShard'
   | 'yeomraGuard'
+  | 'tribunalMidboss'
   | 'boss12'
   | 'karmaScale'
 
@@ -231,6 +232,7 @@ const FLOOR_ASSETS: Record<ShmupFloor, readonly (readonly [string, string])[]> =
   12: [
     ['shmup-f12-mob1', '/game/shmup/shmup-f12-mob1.webp'],
     ['shmup-f12-mid', '/game/shmup/shmup-f12-mid.webp'],
+    ['shmup-f12-midboss', '/game/shmup/shmup-f12-midboss.webp'],
     ['shmup-f12-boss', '/game/shmup/shmup-f12-boss.webp'],
     ['shmup-f12-boss-rage', '/game/shmup/shmup-f12-boss-rage.webp'],
     ['shmup-f12-scale', '/game/shmup/shmup-f12-scale.webp'],
@@ -420,8 +422,8 @@ export class ShmupArenaScene extends Phaser.Scene {
   private heroMaxHp = 100
   private bombs = 2
   private maxBombs = 5
+  private readonly maxPowerLevel = 12
   private powerLevel = 1
-  private powerXp = 0
   private wingmanCount = 1
   private autoFire = true
 
@@ -478,6 +480,13 @@ export class ShmupArenaScene extends Phaser.Scene {
   private boss12Desperation = false
   private usedFinisher = false
   private formatJudge = { active: false, timer: 9.0, charge: 0, maxCharge: 5.0 }
+  private midbossBeam: { phase: 'idle' | 'warn' | 'fire'; timer: number; leftX: number; rightX: number; hitCd: number } = {
+    phase: 'idle',
+    timer: 0,
+    leftX: 0,
+    rightX: 0,
+    hitCd: 0,
+  }
   private judgeBeams: { phase: 'idle' | 'warn' | 'active'; timer: number; mode: 'inward' | 'outward'; progress: number; hitCd: number } = {
     phase: 'idle',
     timer: 5.5,
@@ -678,8 +687,7 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.heroMaxHp = Math.max(100, this.cfg.profile.max_hp)
     this.heroHp = this.heroMaxHp
     this.bombs = 2
-    this.powerLevel = initial.floor >= 10 || initial.atBoss ? 4 : initial.floor >= 8 ? 2 : 1
-    this.powerXp = 0
+    this.powerLevel = this.resolveInitialPowerLevel(initial.floor, initial.atBoss)
     this.wingmanCount = initial.atBoss || initial.floor >= 9 ? 2 : 1
     this.runEnded = false
     this.runElapsed = 0
@@ -964,6 +972,7 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.boss12Desperation = false
     this.usedFinisher = false
     this.formatJudge = { active: false, timer: 9.0, charge: 0, maxCharge: 6.8 }
+    this.midbossBeam = { phase: 'idle', timer: 0, leftX: 0, rightX: 0, hitCd: 0 }
     this.judgeBeams = { phase: 'idle', timer: 5.5, mode: 'inward', progress: 0, hitCd: 0 }
     this.karmaBolts = []
     this.karmaBoltCd = 4.0
@@ -1076,6 +1085,40 @@ export class ShmupArenaScene extends Phaser.Scene {
 
   private getEffectiveHyperDur(): number {
     return 4.0 + this.patchHyperDurBonus
+  }
+
+  private resolveInitialPowerLevel(floor: ShmupFloor, atBoss: boolean): number {
+    if (floor >= 10 || atBoss) return this.maxPowerLevel
+    if (floor === 9) return 8
+    if (floor === 8) return 4
+    return 1
+  }
+
+  private addHyperGaugeOrExtend(gaugeGain: number, extendSec: number): 'extended' | 'activated' | 'charged' {
+    if (this.hyperTimer > 0) {
+      this.hyperTimer = Math.min(this.getEffectiveHyperDur() + 2.5, this.hyperTimer + extendSec)
+      return 'extended'
+    }
+    this.hyperGauge = Math.min(100, this.hyperGauge + gaugeGain * (1 + this.patchHyperGainBonus))
+    if (this.hyperGauge >= 100) {
+      this.hyperGauge = 0
+      const hDur = this.getEffectiveHyperDur()
+      this.hyperTimer = hDur
+      playSound('clear')
+      this.cameras.main.shake(150, 0.008)
+      this.spawnRing(this.heroX, this.heroY, 0xfde047, 200, 340)
+      this.spawnToast(this.heroX, this.heroY - 48, `⚡ HYPER OVERDRIVE! (${hDur.toFixed(0)}s)`, '#fde047')
+      for (const ob of this.bullets) {
+        if (!ob.dead && ob.fromEnemy && Math.hypot(ob.x - this.heroX, ob.y - this.heroY) <= 190) {
+          ob.dead = true
+          this.spawnFlash(ob.x, ob.y, 0xfde047, 0.45, 120)
+          ob.sprite.destroy()
+          ob.glow?.destroy()
+        }
+      }
+      return 'activated'
+    }
+    return 'charged'
   }
 
   private showFinisherPrompt(): void {
@@ -1290,8 +1333,7 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.heroMaxHp = Math.max(100, this.cfg.profile.max_hp)
     this.heroHp = this.heroMaxHp
     this.bombs = 2
-    this.powerLevel = dest.floor >= 10 || dest.atBoss ? 4 : dest.floor >= 8 ? 2 : 1
-    this.powerXp = 0
+    this.powerLevel = this.resolveInitialPowerLevel(dest.floor, dest.atBoss)
     this.wingmanCount = dest.atBoss || dest.floor >= 9 ? 2 : 1
     this.formation = 'wide'
     this.formationCd = 0
@@ -1321,6 +1363,7 @@ export class ShmupArenaScene extends Phaser.Scene {
     this.karmaBolts = []
     this.gridLock.phase = 'idle'
     this.kill9.phase = 'idle'
+    this.midbossBeam = { phase: 'idle', timer: 0, leftX: 0, rightX: 0, hitCd: 0 }
     this.cameras?.main?.setZoom(1).setScroll(0, 0)
     this.floor9GuideCleanup?.()
     this.floor9GuideContainer?.destroy()
@@ -1614,15 +1657,16 @@ export class ShmupArenaScene extends Phaser.Scene {
       daemon: { tex: 'shmup-f11-mid', hp: 2100, scale: 0.42, radius: 46, fire: 1.25, glow: 0xfacc15 },
       boss11: { tex: 'shmup-f11-boss', hp: 24500, scale: 0.74, radius: 98, fire: 1.15, glow: 0xfacc15 },
       authNode: { tex: 'shmup-f11-node', hp: 3400, scale: 0.36, radius: 34, fire: 1.45, glow: 0xfacc15 },
-      voidShard: { tex: 'shmup-f12-mob1', hp: 210, scale: 0.27, radius: 22, fire: 1.25 },
+      voidShard: { tex: 'shmup-f12-mob1', hp: 210, scale: 0.27, radius: 22, fire: 1.65 },
       yeomraGuard: { tex: 'shmup-f12-mid', hp: 2500, scale: 0.48, radius: 50, fire: 1.15, glow: 0xe63946 },
+      tribunalMidboss: { tex: 'shmup-f12-midboss', hp: 9200, scale: 0.44, radius: 66, fire: 1.35, glow: 0xe63946 },
       boss12: { tex: 'shmup-f12-boss', hp: 50000, scale: 0.88, radius: 130, fire: 1.0, glow: 0xe63946 },
       karmaScale: { tex: 'shmup-f12-scale', hp: 5200, scale: 0.42, radius: 40, fire: 1.35, glow: 0xfde047 },
     }
     const spec = specs[kind]
     const hardMult = this.cfg.karmaHardMode ? 1.3 : 1
     const maxHp = Math.round(spec.hp * hardMult)
-    const sprite = this.add.image(x, y, spec.tex).setScale(spec.scale).setDepth(kind === 'boss' || kind === 'boss8' || kind === 'boss9' || kind === 'boss10' || kind === 'boss11' || kind === 'boss12' ? 16 : 18)
+    const sprite = this.add.image(x, y, spec.tex).setScale(spec.scale).setDepth(kind === 'boss' || kind === 'boss8' || kind === 'boss9' || kind === 'boss10' || kind === 'boss11' || kind === 'boss12' ? 16 : kind === 'tribunalMidboss' ? 17 : 18)
     if (spec.tint !== undefined) sprite.setTint(spec.tint)
     if (kind === 'wing' && opts?.wingSide === 1) sprite.setFlipX(true)
     const shadow =
@@ -1637,7 +1681,7 @@ export class ShmupArenaScene extends Phaser.Scene {
             .setDepth(15)
             .setBlendMode(Phaser.BlendModes.ADD)
             .setTint(spec.glow)
-            .setScale(kind.startsWith('boss') ? 2.5 : kind === 'mine' ? 0.82 : 1.15)
+            .setScale(kind.startsWith('boss') ? 2.5 : kind === 'tribunalMidboss' ? 1.75 : kind === 'mine' ? 0.82 : 1.15)
             .setAlpha(0.24)
         : undefined
     const enemy: ShmupEnemy = {
@@ -1840,7 +1884,18 @@ export class ShmupArenaScene extends Phaser.Scene {
     const isFocus = this.formation === 'focus'
     const dmgMult = (isFocus ? 1.25 : 1.0) * (this.hyperTimer > 0 ? 1.25 : 1.0) * (1 + this.patchDmgBonus)
     const rateMult = (this.hyperTimer > 0 ? 1.35 : 1.0) * (1 + this.patchRateBonus)
-    const baseCd = this.powerLevel >= 3 ? 0.115 : 0.135
+    const lvl = this.powerLevel
+    const baseCd =
+      lvl >= 12 ? 0.110 :
+      lvl >= 11 ? 0.112 :
+      lvl >= 9 ? 0.115 :
+      lvl >= 8 ? 0.118 :
+      lvl >= 7 ? 0.120 :
+      lvl >= 6 ? 0.122 :
+      lvl >= 5 ? 0.124 :
+      lvl >= 4 ? 0.128 :
+      lvl >= 2 ? 0.130 :
+      0.135
     this.fireCd = baseCd / rateMult
     const y = this.heroY - 22
     const spreadOx = isFocus ? 0.65 : 1.0
@@ -1848,38 +1903,53 @@ export class ShmupArenaScene extends Phaser.Scene {
     const mainVy = isFocus ? -1120 : -980
     const mainTint = isFocus ? 0xfde047 : 0xf5c542
     const bonusPierce = this.patchPierceBonus
-    if (this.powerLevel === 1) {
+    if (lvl <= 1) {
       this.spawnBullet(this.heroX - 11 * spreadOx, y, 0, mainVy, { dmg: Math.round(20 * dmgMult), fromEnemy: false, texture: 'shmup-shot-main', tint: mainTint, scale: 0.34, radius: 9, pierce: bonusPierce, rotateToVel: true })
       this.spawnBullet(this.heroX + 11 * spreadOx, y, 0, mainVy, { dmg: Math.round(20 * dmgMult), fromEnemy: false, texture: 'shmup-shot-main', tint: mainTint, scale: 0.34, radius: 9, pierce: bonusPierce, rotateToVel: true })
-    } else if (this.powerLevel === 2) {
+    } else if (lvl === 2) {
+      this.spawnBullet(this.heroX - 12 * spreadOx, y, 0, mainVy, { dmg: Math.round(23 * dmgMult), fromEnemy: false, texture: 'shmup-shot-main', tint: mainTint, scale: 0.36, radius: 9, pierce: bonusPierce, rotateToVel: true })
+      this.spawnBullet(this.heroX + 12 * spreadOx, y, 0, mainVy, { dmg: Math.round(23 * dmgMult), fromEnemy: false, texture: 'shmup-shot-main', tint: mainTint, scale: 0.36, radius: 9, pierce: bonusPierce, rotateToVel: true })
+    } else if (lvl === 3) {
+      for (const ox of [-15, 0, 15]) {
+        this.spawnBullet(this.heroX + ox * spreadOx, y, 0, mainVy - 15, { dmg: Math.round(19 * dmgMult), fromEnemy: false, texture: 'shmup-shot-main', tint: mainTint, scale: 0.36, radius: 9, pierce: bonusPierce, rotateToVel: true })
+      }
+    } else if (lvl <= 5) {
+      const mDmg = lvl === 4 ? 20 : 22
+      const sDmg = lvl === 4 ? 17 : 19
       for (const ox of [-13, 13]) {
-        this.spawnBullet(this.heroX + ox * spreadOx, y, 0, mainVy, { dmg: Math.round(19 * dmgMult), fromEnemy: false, texture: 'shmup-shot-main', tint: mainTint, scale: 0.36, radius: 9, pierce: bonusPierce, rotateToVel: true })
+        this.spawnBullet(this.heroX + ox * spreadOx, y, 0, mainVy - 20, { dmg: Math.round(mDmg * dmgMult), fromEnemy: false, texture: 'shmup-shot-main', tint: mainTint, scale: 0.37, radius: 9, pierce: bonusPierce, rotateToVel: true })
       }
-      this.spawnBullet(this.heroX - 24 * spreadOx, y + 6, -150 * spreadVx, mainVy + 60, { dmg: Math.round(16 * dmgMult), fromEnemy: false, texture: 'shmup-shot-missile', tint: 0xffffff, scale: 0.34, radius: 9, pierce: bonusPierce, rotateToVel: true })
-      this.spawnBullet(this.heroX + 24 * spreadOx, y + 6, 150 * spreadVx, mainVy + 60, { dmg: Math.round(16 * dmgMult), fromEnemy: false, texture: 'shmup-shot-missile', tint: 0xffffff, scale: 0.34, radius: 9, pierce: bonusPierce, rotateToVel: true })
-    } else if (this.powerLevel === 3) {
-      for (const ox of [-16, 0, 16]) {
-        this.spawnBullet(this.heroX + ox * spreadOx, y, 0, mainVy - 30, { dmg: Math.round(20 * dmgMult), fromEnemy: false, texture: 'shmup-shot-main', tint: 0xfde047, scale: 0.38, radius: 10, pierce: bonusPierce, rotateToVel: true })
-      }
-      this.spawnBullet(this.heroX - 28 * spreadOx, y + 6, -190 * spreadVx, mainVy + 50, { dmg: Math.round(17 * dmgMult), fromEnemy: false, texture: 'shmup-shot-missile', tint: 0xffffff, scale: 0.36, radius: 9, pierce: bonusPierce, rotateToVel: true })
-      this.spawnBullet(this.heroX + 28 * spreadOx, y + 6, 190 * spreadVx, mainVy + 50, { dmg: Math.round(17 * dmgMult), fromEnemy: false, texture: 'shmup-shot-missile', tint: 0xffffff, scale: 0.36, radius: 9, pierce: bonusPierce, rotateToVel: true })
+      this.spawnBullet(this.heroX - 24 * spreadOx, y + 6, -150 * spreadVx, mainVy + 55, { dmg: Math.round(sDmg * dmgMult), fromEnemy: false, texture: 'shmup-shot-missile', tint: 0xffffff, scale: 0.35, radius: 9, pierce: bonusPierce, rotateToVel: true })
+      this.spawnBullet(this.heroX + 24 * spreadOx, y + 6, 150 * spreadVx, mainVy + 55, { dmg: Math.round(sDmg * dmgMult), fromEnemy: false, texture: 'shmup-shot-missile', tint: 0xffffff, scale: 0.35, radius: 9, pierce: bonusPierce, rotateToVel: true })
     } else {
+      const table: Record<number, [number, number, number]> = {
+        6: [17, 17, 15],
+        7: [19, 19, 16],
+        8: [20, 20, 17],
+        9: [21, 21, 18],
+        10: [21, 20, 19],
+        11: [22, 21, 20],
+        12: [24, 22, 22],
+      }
+      const [cDmg, iDmg, oDmg] = table[Math.min(12, lvl)]
+      const pVal = (lvl >= 10 ? 1 : 0) + bonusPierce
+      const isMax = lvl >= 12
       const specs = [
-        { ox: -30, vx: -220, tex: 'shmup-shot-missile', tint: 0xffffff, sc: 0.38 },
-        { ox: -15, vx: -65, tex: 'shmup-shot-main', tint: 0xfde047, sc: 0.39 },
-        { ox: 0, vx: 0, tex: 'shmup-shot-main', tint: 0xfde047, sc: 0.42 },
-        { ox: 15, vx: 65, tex: 'shmup-shot-main', tint: 0xfde047, sc: 0.39 },
-        { ox: 30, vx: 220, tex: 'shmup-shot-missile', tint: 0xffffff, sc: 0.38 },
+        { ox: -30, vx: -220, tex: 'shmup-shot-missile', tint: 0xffffff, sc: isMax ? 0.39 : 0.37, dmg: oDmg },
+        { ox: -15, vx: -65, tex: 'shmup-shot-main', tint: 0xfde047, sc: isMax ? 0.40 : 0.38, dmg: iDmg },
+        { ox: 0, vx: 0, tex: 'shmup-shot-main', tint: 0xfde047, sc: isMax ? 0.44 : 0.41, dmg: cDmg },
+        { ox: 15, vx: 65, tex: 'shmup-shot-main', tint: 0xfde047, sc: isMax ? 0.40 : 0.38, dmg: iDmg },
+        { ox: 30, vx: 220, tex: 'shmup-shot-missile', tint: 0xffffff, sc: isMax ? 0.39 : 0.37, dmg: oDmg },
       ]
       for (const sp of specs) {
         this.spawnBullet(this.heroX + sp.ox * spreadOx, y, sp.vx * spreadVx, mainVy - 50, {
-          dmg: Math.round(21 * dmgMult),
+          dmg: Math.round(sp.dmg * dmgMult),
           fromEnemy: false,
           texture: sp.tex,
           tint: sp.tint,
           scale: sp.sc,
           radius: 10,
-          pierce: 1 + bonusPierce,
+          pierce: pVal,
           rotateToVel: true,
         })
       }
@@ -1938,7 +2008,7 @@ export class ShmupArenaScene extends Phaser.Scene {
 
     e.hp = Math.max(0, e.hp - dmg)
     e.hitFlash = 0.065
-    e.recoilY = this.isMainBoss(e) ? -3.5 : this.isSubPart(e) || e.kind === 'mid' || e.kind === 'cruiser' || e.kind === 'frigate' ? -5 : -6.5
+    e.recoilY = this.isMainBoss(e) ? -3.5 : e.kind === 'tribunalMidboss' ? -2.8 : this.isSubPart(e) || e.kind === 'mid' || e.kind === 'cruiser' || e.kind === 'frigate' ? -5 : -6.5
     e.sprite.setScale(e.baseScale * 1.07, e.baseScale * 0.93)
     e.sprite.setTintFill(0xffffff)
 
@@ -1950,7 +2020,7 @@ export class ShmupArenaScene extends Phaser.Scene {
       playSound('hit')
     }
     this.dmgTextTick += 1
-    if (dmg >= 55 || ((this.isMainBoss(e) || this.isSubPart(e) || e.kind === 'mid' || e.kind === 'cruiser' || e.kind === 'frigate') && this.dmgTextTick % 4 === 0)) {
+    if (dmg >= 55 || ((this.isMainBoss(e) || e.kind === 'tribunalMidboss' || this.isSubPart(e) || e.kind === 'mid' || e.kind === 'cruiser' || e.kind === 'frigate') && this.dmgTextTick % 4 === 0)) {
       this.spawnToast(sx + (Math.random() - 0.5) * 20, sy - 16, `${dmg}`, dmg >= 55 ? '#fde047' : '#ffffff')
     }
 
@@ -2005,9 +2075,9 @@ export class ShmupArenaScene extends Phaser.Scene {
         this.spawnFlash(e.x, e.y, 0xfde047, 3.6, 360)
         playSound('gong')
         this.clearEnemyBulletsWithFlash()
-        this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 10)
-        this.spawnToast(this.heroX, this.heroY - 38, 'HP +10', '#4ade80')
-        this.spawnDrop(e.x, e.y, this.powerLevel < 4 ? 'P' : 'H')
+        this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 8)
+        this.spawnToast(this.heroX, this.heroY - 38, 'HP +8', '#4ade80')
+        this.spawnDrop(e.x, e.y, 'P')
         if (this.hyperTimer <= 0) {
           this.hyperGauge = Math.min(100, this.hyperGauge + 40 * (1 + this.patchHyperGainBonus))
           if (this.hyperGauge >= 100) {
@@ -2023,9 +2093,9 @@ export class ShmupArenaScene extends Phaser.Scene {
         if (bossTgt) {
           this.spawnFlash(bossTgt.x, bossTgt.y, 0xfde047, 3.2, 300)
           this.damageEnemy(bossTgt, 550, bossTgt.x, bossTgt.y)
-          this.setBanner('💥 보라 코어 폭파! 탄막 소거 · HP+10 · 보스 -550!', 2.4)
+          this.setBanner('💥 보라 코어 폭파! 탄막 소거 · HP+8 · 보스 -550!', 2.4)
         } else {
-          this.setBanner('💥 보라 코어 폭파! 탄막 소거 · HP+10 · HYPER +40%!', 2.2)
+          this.setBanner('💥 보라 코어 폭파! 탄막 소거 · HP+8 · HYPER +40%!', 2.2)
         }
       }
     } else if (e.kind === 'mid' || e.kind === 'cruiser' || e.kind === 'frigate' || e.kind === 'chronos' || e.kind === 'daemon' || e.kind === 'yeomraGuard') {
@@ -2037,7 +2107,29 @@ export class ShmupArenaScene extends Phaser.Scene {
       this.spawnRing(e.x, e.y, 0xfde047, 130)
       playSound('clear')
       this.spawnDrop(e.x - 26, e.y, 'P')
-      this.spawnDrop(e.x + 26, e.y, this.wingmanCount < 2 ? 'S' : e.kind === 'frigate' || e.kind === 'daemon' || e.kind === 'yeomraGuard' ? 'H' : 'B')
+      this.spawnDrop(
+        e.x + 26,
+        e.y,
+        this.wingmanCount < 2
+          ? 'S'
+          : (e.kind === 'frigate' || e.kind === 'daemon' || e.kind === 'yeomraGuard') && this.heroHp < this.heroMaxHp * 0.7
+            ? 'H'
+            : 'B'
+      )
+    } else if (e.kind === 'tribunalMidboss') {
+      this.midbossBeam = { phase: 'idle', timer: 0, leftX: 0, rightX: 0, hitCd: 0 }
+      this.laserGfx?.clear()
+      this.hitstop = 0.14
+      this.cameras.main.shake(340, 0.015)
+      this.spawnExplosion(e.x, e.y, 1.25)
+      this.spawnSparks(e.x, e.y, 26, 0xfde047, 480, 5.0)
+      this.spawnFlash(e.x, e.y, 0xfde047, 4.6, 480)
+      this.spawnRing(e.x, e.y, 0xe63946, 280, 480)
+      this.clearEnemyBulletsWithFlash()
+      playSound('clear')
+      this.spawnDrop(e.x - 32, e.y, 'B')
+      this.spawnDrop(e.x + 32, e.y, this.heroHp < this.heroMaxHp * 0.85 ? 'H' : 'P')
+      this.setBanner('💥 업경 판관선 격침! 심판의 문이 열립니다 — 진·염라 강림!', 3.0)
     } else if (this.isSubPart(e)) {
       this.hitstop = 0.12
       this.cameras.main.shake(300, 0.015)
@@ -2046,7 +2138,7 @@ export class ShmupArenaScene extends Phaser.Scene {
       this.spawnFlash(e.x, e.y, 0xfde047, 3.8, 420)
       this.spawnRing(e.x, e.y, 0xfde047, 190)
       this.clearEnemyBulletsWithFlash()
-      this.spawnDrop(e.x, e.y, this.powerLevel < 4 ? 'P' : 'B')
+      this.spawnDrop(e.x, e.y, 'B')
       const left = this.enemies.filter((o) => this.isSubPart(o) && !o.dead).length
       if (e.kind === 'engine') {
         const boss10 = this.enemies.find((o) => o.kind === 'boss10' && !o.dead)
@@ -2103,6 +2195,7 @@ export class ShmupArenaScene extends Phaser.Scene {
       this.dive.phase = 'idle'
       this.gridLock.phase = 'idle'
       this.kill9.phase = 'idle'
+    this.midbossBeam = { phase: 'idle', timer: 0, leftX: 0, rightX: 0, hitCd: 0 }
       this.formatJudge.active = false
       this.boss12Desperation = false
       this.judgeBeams.phase = 'idle'
@@ -2479,7 +2572,7 @@ export class ShmupArenaScene extends Phaser.Scene {
         if (!hasPortal) {
           this.portalSpawnTimer -= dt
           if (this.portalSpawnTimer <= 0) {
-            this.portalSpawnTimer = 10.0
+            this.portalSpawnTimer = 13.5
             const px = Math.random() < 0.5 ? 240 : W - 240
             const py = 230 + Math.random() * 100
             this.spawnEnemy('portal', px, py, { targetY: py })
@@ -2545,7 +2638,7 @@ export class ShmupArenaScene extends Phaser.Scene {
         if (!hasPortal) {
           this.portalSpawnTimer -= dt
           if (this.portalSpawnTimer <= 0) {
-            this.portalSpawnTimer = 10.0
+            this.portalSpawnTimer = 13.5
             const px = Math.random() < 0.5 ? 240 : W - 240
             const py = 240 + Math.random() * 100
             this.spawnEnemy('portal', px, py, { targetY: py })
@@ -2614,7 +2707,7 @@ export class ShmupArenaScene extends Phaser.Scene {
         if (!hasPortal) {
           this.portalSpawnTimer -= dt
           if (this.portalSpawnTimer <= 0) {
-            this.portalSpawnTimer = 10.5
+            this.portalSpawnTimer = 13.5
             const px = Math.random() < 0.5 ? 200 : W - 200
             const py = 280 + Math.random() * 110
             this.spawnEnemy('portal', px, py, { targetY: py })
@@ -2631,7 +2724,7 @@ export class ShmupArenaScene extends Phaser.Scene {
       if (!hasPortal) {
         this.portalSpawnTimer -= dt
         if (this.portalSpawnTimer <= 0) {
-          this.portalSpawnTimer = 10.5
+          this.portalSpawnTimer = 13.5
           const px = Math.random() < 0.5 ? 230 : W - 230
           const py = 220 + Math.random() * 110
           this.spawnEnemy('portal', px, py, { targetY: py })
@@ -2954,9 +3047,11 @@ export class ShmupArenaScene extends Phaser.Scene {
       for (let i = 0; i < 4; i++) this.spawnEnemy('voidShard', 240 + i * 260, -190, { vy: 205 })
     } else if (this.waveIndex === 2 && (this.stageElapsed >= 19.0 || alive === 0)) {
       this.waveIndex = 3
-      this.setBanner('FINAL WAVE — 심판의 문 개방!', 2.2)
-      this.spawnEnemy('yeomraGuard', 640, -120, { targetY: 155 })
-      for (let i = 0; i < 5; i++) this.spawnEnemy('voidShard', 210 + i * 215, -180, { vy: 220 })
+      this.showBossWarningBanner('업경 판관선 · 0xFF 수문장')
+      this.setBanner('⚠ MID-BOSS — 「업경 판관선 · 0xFF 수문장」 출현!', 2.8)
+      playSound('gong')
+      this.cameras.main.shake(260, 0.01)
+      this.spawnEnemy('tribunalMidboss', W / 2, -160, { targetY: 165 })
     } else if (this.waveIndex === 3 && alive === 0) {
       this.waveIndex = 4
       setBgmTrack('boss_true_yeomra')
@@ -2994,10 +3089,10 @@ export class ShmupArenaScene extends Phaser.Scene {
         e.y += e.vy * dt
         e.fireTimer -= dt
         if (e.fireTimer <= 0 && e.y > 40 && e.y < 520) {
-          e.fireTimer = 1.4
+          e.fireTimer = 1.85
           const base = Math.atan2(this.heroY - e.y, this.heroX - e.x)
-          for (const off of [-0.18, 0, 0.18]) {
-            this.spawnBullet(e.x, e.y + 18, Math.cos(base + off) * 285, Math.sin(base + off) * 285, {
+          for (const off of [-0.14, 0.14]) {
+            this.spawnBullet(e.x, e.y + 18, Math.cos(base + off) * 245, Math.sin(base + off) * 245, {
               dmg: 14,
               fromEnemy: true,
               texture: 'proj-enemy-ember',
@@ -3266,10 +3361,10 @@ export class ShmupArenaScene extends Phaser.Scene {
         else e.x = e.baseX + Math.sin(e.age * 0.9) * 140
         e.fireTimer -= dt
         if (e.fireTimer <= 0) {
-          e.fireTimer = e.kind === 'mid' ? 1.45 : e.kind === 'yeomraGuard' ? 1.05 : 1.15
+          e.fireTimer = e.kind === 'mid' ? 1.45 : e.kind === 'yeomraGuard' ? 1.35 : 1.15
           e.patternStep += 1
-          const count = e.kind === 'mid' ? 5 : e.kind === 'yeomraGuard' ? 9 : 7
-          const bSpd = e.kind === 'mid' ? 245 : e.kind === 'daemon' ? 280 : e.kind === 'yeomraGuard' ? 305 : 290
+          const count = e.kind === 'mid' ? 5 : 7
+          const bSpd = e.kind === 'mid' ? 245 : e.kind === 'daemon' ? 280 : e.kind === 'yeomraGuard' ? 275 : 290
           const mid = (count - 1) / 2
           for (let i = 0; i < count; i++) {
             const ang = Math.PI / 2 + (i - mid) * 0.2 + (e.patternStep % 2 === 0 ? 0.08 : -0.08)
@@ -3283,6 +3378,130 @@ export class ShmupArenaScene extends Phaser.Scene {
               spin: i % 2 === 0 ? 4 : 0,
             })
           }
+        }
+      } else if (e.kind === 'tribunalMidboss') {
+        if (e.y < e.targetY) e.y += 105 * dt
+        else e.x = W / 2 + Math.sin(e.age * 0.72) * 260
+
+        if (!e.isRage && e.hp <= e.maxHp * 0.45) {
+          e.isRage = true
+          e.sprite.setTint(0xffa494)
+          e.glow?.setTint(0xff2a3c).setAlpha(0.42)
+          this.spawnRing(e.x, e.y, 0xff2a3c, 220, 420)
+          this.cameras.main.shake(260, 0.012)
+          playSound('gong')
+          this.setBanner('🔥 업경 판관선 과열! 삼룡포·교차 사슬 빔 강화!', 2.4)
+        }
+
+        // Stateful twin blade chain beam
+        if (this.midbossBeam.phase !== 'idle') {
+          this.midbossBeam.timer -= dt
+          this.midbossBeam.hitCd = Math.max(0, this.midbossBeam.hitCd - dt)
+          const lx1 = e.x - 68
+          const rx1 = e.x + 68
+          const by1 = e.y + 18
+          if (this.midbossBeam.phase === 'warn') {
+            const pulse = 0.5 + Math.sin(nowSec * 28) * 0.3
+            this.laserGfx.lineStyle(5, 0xe63946, pulse * 0.55).lineBetween(lx1, by1, this.midbossBeam.leftX, H)
+            this.laserGfx.lineStyle(2, 0xfde047, pulse * 0.9).lineBetween(lx1, by1, this.midbossBeam.leftX, H)
+            this.laserGfx.lineStyle(5, 0xe63946, pulse * 0.55).lineBetween(rx1, by1, this.midbossBeam.rightX, H)
+            this.laserGfx.lineStyle(2, 0xfde047, pulse * 0.9).lineBetween(rx1, by1, this.midbossBeam.rightX, H)
+            if (this.midbossBeam.timer <= 0) {
+              this.midbossBeam.phase = 'fire'
+              this.midbossBeam.timer = 0.65
+              this.cameras.main.shake(180, 0.009)
+              playSound('gong')
+            }
+          } else {
+            this.laserGfx.lineStyle(26, 0xe63946, 0.36).lineBetween(lx1, by1, this.midbossBeam.leftX, H)
+            this.laserGfx.lineStyle(12, 0xff2a3c, 0.85).lineBetween(lx1, by1, this.midbossBeam.leftX, H)
+            this.laserGfx.lineStyle(4, 0xfef08a, 0.96).lineBetween(lx1, by1, this.midbossBeam.leftX, H)
+            this.laserGfx.lineStyle(26, 0xe63946, 0.36).lineBetween(rx1, by1, this.midbossBeam.rightX, H)
+            this.laserGfx.lineStyle(12, 0xff2a3c, 0.85).lineBetween(rx1, by1, this.midbossBeam.rightX, H)
+            this.laserGfx.lineStyle(4, 0xfef08a, 0.96).lineBetween(rx1, by1, this.midbossBeam.rightX, H)
+            if (this.midbossBeam.hitCd <= 0) {
+              const dL = distToSegment(this.heroX, this.heroY, lx1, by1, this.midbossBeam.leftX, H)
+              const dR = distToSegment(this.heroX, this.heroY, rx1, by1, this.midbossBeam.rightX, H)
+              if (dL <= 22 || dR <= 22) {
+                this.midbossBeam.hitCd = 0.35
+                this.damageHero(16)
+              }
+            }
+            if (this.midbossBeam.timer <= 0) {
+              this.midbossBeam.phase = 'idle'
+            }
+          }
+        }
+
+        e.fireTimer -= dt
+        if (e.fireTimer <= 0 && e.y >= e.targetY - 15) {
+          const p = e.patternStep % 3
+          e.patternStep += 1
+          if (p === 0) {
+            // 삼룡포 일제사 + 부채꼴
+            for (const ox of [-32, 0, 32]) {
+              this.spawnBullet(e.x + ox, e.y + 52, 0, 310, {
+                dmg: 16,
+                fromEnemy: true,
+                texture: 'proj-enemy-ember',
+                tint: 0xff2a3c,
+                scale: 0.31,
+                radius: 9,
+                spin: 5,
+              })
+            }
+            for (let i = 0; i < 6; i++) {
+              const ang = Math.PI / 2 + (i - 2.5) * 0.22
+              this.spawnBullet(e.x, e.y + 38, Math.cos(ang) * 255, Math.sin(ang) * 255, {
+                dmg: 14,
+                fromEnemy: true,
+                texture: 'shmup-shot-enemy',
+                tint: 0xfde047,
+                scale: 0.25,
+                radius: 7,
+              })
+            }
+          } else if (p === 1) {
+            // 팔괘 화로 심판 링 (플레이어 방향 ±0.25 rad 안전 틈새)
+            const heroAng = Math.atan2(this.heroY - (e.y + 24), this.heroX - e.x)
+            for (let k = 0; k < 14; k++) {
+              const ang = (Math.PI * 2 * k) / 14
+              if (Math.abs(Phaser.Math.Angle.Wrap(ang - heroAng)) < 0.25) continue
+              this.spawnBullet(e.x, e.y + 24, Math.cos(ang) * 235, Math.sin(ang) * 235, {
+                dmg: 14,
+                fromEnemy: true,
+                texture: k % 2 === 0 ? 'proj-enemy-ember' : 'shmup-shot-enemy',
+                tint: k % 2 === 0 ? 0xfde047 : 0xe63946,
+                scale: k % 2 === 0 ? 0.28 : 0.25,
+                radius: 8,
+                spin: k % 2 === 0 ? 4 : 0,
+              })
+            }
+            if (e.isRage) {
+              for (let k = 0; k < 8; k++) {
+                const ang = (Math.PI * 2 * k) / 8 + 0.2
+                this.spawnBullet(e.x, e.y + 24, Math.cos(ang) * 185, Math.sin(ang) * 185, {
+                  dmg: 14,
+                  fromEnemy: true,
+                  texture: 'shmup-shot-enemy',
+                  tint: 0xff2a3c,
+                  scale: 0.24,
+                  radius: 7,
+                })
+              }
+            }
+          } else {
+            // 쌍날개 교차 사슬 빔
+            this.midbossBeam = {
+              phase: 'warn',
+              timer: 0.85,
+              leftX: Phaser.Math.Clamp(this.heroX - 105, 110, W - 260),
+              rightX: Phaser.Math.Clamp(this.heroX + 105, 260, W - 110),
+              hitCd: 0,
+            }
+            playSound('moktak')
+          }
+          e.fireTimer = p === 2 ? 2.1 : e.isRage ? 1.25 : 1.55
         }
       } else if (this.isMainBoss(e)) {
         if (e.groggyTimer > 0) {
@@ -4336,6 +4555,7 @@ export class ShmupArenaScene extends Phaser.Scene {
 
   private emitHud(): void {
     const boss = this.enemies.find((e) => this.isMainBoss(e) && !e.dead)
+    const midBoss = !boss ? this.enemies.find((e) => e.kind === 'tribunalMidboss' && !e.dead) : null
     const subsAlive = this.enemies.filter((e) => this.isSubPart(e) && !e.dead).length
     const t = FLOOR_THEME[this.currentFloor]
     const subLabel =
@@ -4365,11 +4585,15 @@ export class ShmupArenaScene extends Phaser.Scene {
                 : boss.isRage
                   ? '🔥 코어 과열! [F] FOCUS 집중 폭딜!'
                   : '🔓 코어 노출! 집중 폭딜!'
-      : null
+      : midBoss
+        ? midBoss.isRage
+          ? '🔥 과열! 삼룡포 · 쌍날개 사슬 빔 강화!'
+          : '⚔ 심판의 문 수문장 — 격파 시 진·염라 강림!'
+        : null
     this.bus.emit('hud', {
       act: 2,
       floor: this.currentFloor,
-      bossRage: Boolean(boss?.isRage),
+      bossRage: Boolean(boss?.isRage || midBoss?.isRage),
       roomCleared: this.bossDefeated,
       hp: Math.round(this.heroHp),
       maxHp: this.heroMaxHp,
@@ -4378,12 +4602,14 @@ export class ShmupArenaScene extends Phaser.Scene {
       totalRooms: TOTAL_ROOMS,
       roomLabel: this.bossActive
         ? `${t.stageLabel} · ${this.currentFloor === 12 ? '최종 보스전' : '보스전'}`
-        : `${t.stageLabel} · 공역 돌파 (${Math.min(this.currentFloor === 12 ? 3 : 4, Math.max(1, this.waveIndex))}/${this.currentFloor === 12 ? 3 : 4})`,
+        : midBoss
+          ? `${t.stageLabel} · 중간보스`
+          : `${t.stageLabel} · 공역 돌파 (${Math.min(this.currentFloor === 12 ? 3 : 4, Math.max(1, this.waveIndex))}/${this.currentFloor === 12 ? 3 : 4})`,
       enemiesLeft: this.enemies.filter((e) => !e.dead).length,
-      bossName: boss ? (boss.isRage ? t.bossRageName : t.bossName) : null,
+      bossName: boss ? (boss.isRage ? t.bossRageName : t.bossName) : midBoss ? (midBoss.isRage ? '업경 판관선 [OVERHEAT]' : '업경 판관선 · 0xFF 수문장') : null,
       bossBanner: this.bossBanner,
-      bossHp: boss ? Math.round(boss.hp) : 0,
-      bossMaxHp: boss ? boss.maxHp : 0,
+      bossHp: boss ? Math.round(boss.hp) : midBoss ? Math.round(midBoss.hp) : 0,
+      bossMaxHp: boss ? boss.maxHp : midBoss ? midBoss.maxHp : 0,
       bossGroggySec: boss && boss.groggyTimer > 0 ? Number(boss.groggyTimer.toFixed(1)) : 0,
       bossInvulnerable: Boolean(boss && subsAlive > 0),
       finisherReady: this.finisherReady,
@@ -4401,7 +4627,7 @@ export class ShmupArenaScene extends Phaser.Scene {
       shieldFileBubble: null,
       evolvedNotice: null,
       act2: {
-        echoName: this.powerLevel >= 4 ? 'PWR MAX' : `PWR Lv.${this.powerLevel} (${this.powerXp}/2)`,
+        echoName: this.powerLevel >= this.maxPowerLevel ? 'PWR MAX' : `PWR Lv.${this.powerLevel}/${this.maxPowerLevel}`,
         echoHex: '#F5C542',
         coreName: 'FORCE PUSH',
         coreLevel: this.wingmanCount,
@@ -4876,28 +5102,58 @@ export class ShmupArenaScene extends Phaser.Scene {
       if (dist <= 28) {
         playSound('clear')
         if (d.kind === 'P') {
-          if (this.powerLevel >= 4) {
-            this.spawnToast(this.heroX, this.heroY - 42, '파워 MAX!', '#f5c542')
+          if (this.powerLevel < this.maxPowerLevel) {
+            this.powerLevel += 1
+            const msg =
+              this.powerLevel >= this.maxPowerLevel
+                ? '⚡ 파워 MAX! (Lv.12)'
+                : this.powerLevel === 3
+                  ? '파워 UP! Lv.3 (3발 해금)'
+                  : this.powerLevel === 6
+                    ? '파워 UP! Lv.6 (5발 해금)'
+                    : this.powerLevel === 10
+                      ? '파워 UP! Lv.10 (관통 해금)'
+                      : `파워 UP! Lv.${this.powerLevel}/${this.maxPowerLevel}`
+            this.spawnToast(this.heroX, this.heroY - 42, msg, '#f5c542')
           } else {
-            this.powerXp += 1
-            if (this.powerXp >= 2) {
-              this.powerXp = 0
-              this.powerLevel += 1
-              this.spawnToast(this.heroX, this.heroY - 42, `파워 UP! Lv.${this.powerLevel}`, '#f5c542')
-            } else {
-              this.spawnToast(this.heroX, this.heroY - 42, `파워 충전 (${this.powerXp}/2)`, '#fde047')
+            this.subCd = Math.max(0, this.subCd - 1.2)
+            const res = this.addHyperGaugeOrExtend(15, 0.7)
+            if (res === 'extended') {
+              this.spawnToast(this.heroX, this.heroY - 42, '⚡ 오버차지! HYPER +0.7s · E쿨 -1.2s', '#fde047')
+            } else if (res === 'charged') {
+              this.spawnToast(this.heroX, this.heroY - 42, '⚡ 오버차지! HYPER +15% · E쿨 -1.2s', '#fde047')
             }
           }
         } else if (d.kind === 'B') {
-          this.bombs = Math.min(this.maxBombs, this.bombs + 1)
-          this.spawnToast(this.heroX, this.heroY - 42, `폭탄 +1 (${this.bombs})`, '#f43f5e')
+          if (this.bombs < this.maxBombs) {
+            this.bombs += 1
+            this.spawnToast(this.heroX, this.heroY - 42, `폭탄 +1 (${this.bombs}/${this.maxBombs})`, '#f43f5e')
+          } else {
+            this.spawnRing(this.heroX, this.heroY, 0xf43f5e, 260, 340)
+            this.spawnFlash(this.heroX, this.heroY, 0xfde047, 2.2, 240)
+            this.cameras.main.shake(120, 0.006)
+            for (const ob of this.bullets) {
+              if (!ob.dead && ob.fromEnemy && Math.hypot(ob.x - this.heroX, ob.y - this.heroY) <= 260) {
+                ob.dead = true
+                this.spawnFlash(ob.x, ob.y, 0xf43f5e, 0.45, 110)
+                ob.sprite.destroy()
+                ob.glow?.destroy()
+              }
+            }
+            const res = this.addHyperGaugeOrExtend(30, 1.2)
+            if (res === 'extended') {
+              this.spawnToast(this.heroX, this.heroY - 42, '💥 폭탄 MAX → 탄막 소거 · HYPER +1.2s!', '#f43f5e')
+            } else if (res === 'charged') {
+              this.spawnToast(this.heroX, this.heroY - 42, '💥 폭탄 MAX → 탄막 소거 · HYPER +30%!', '#f43f5e')
+            }
+          }
         } else if (d.kind === 'S') {
           this.wingmanCount = Math.min(2, this.wingmanCount + 1)
           this.updateWingmanVisibility()
           this.spawnToast(this.heroX, this.heroY - 42, `영혼기 합류! (${this.wingmanCount}/2)`, '#22d3ee')
         } else {
-          this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 18)
-          this.spawnToast(this.heroX, this.heroY - 42, 'HP +18 회복!', '#4ade80')
+          this.heroHp = Math.min(this.heroMaxHp, this.heroHp + 12)
+          this.spawnToast(this.heroX, this.heroY - 42, 'HP +12 회복!', '#4ade80')
         }
         d.glow.destroy()
         d.sprite.destroy()

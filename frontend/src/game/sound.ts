@@ -15,6 +15,7 @@ export type SoundId =
 
 export type BgmTrackId =
   | 'lobby'
+  | 'lobby_act2'
   | 'intro_cutscene'
   | 'act2_cutscene'
   | 'act1_early'
@@ -33,11 +34,11 @@ export type BgmTrackId =
   | 'floor12'
   | 'boss_act2'
   | 'boss_true_yeomra'
-  | 'act2_ending'
   | 'result'
 
 export const BGM_TRACK_URLS: Record<BgmTrackId, string> = {
   lobby: '/game/audio/main-bgm.mp3',
+  lobby_act2: '/game/audio/main-bgm-act2.mp3',
   intro_cutscene: '/game/audio/bgm-intro-cutscene.mp3',
   act2_cutscene: '/game/audio/bgm-act2-cutscene.mp3',
   act1_early: '/game/audio/bgm-act1-early.mp3',
@@ -56,7 +57,6 @@ export const BGM_TRACK_URLS: Record<BgmTrackId, string> = {
   floor12: '/game/audio/floor12.mp3',
   boss_act2: '/game/audio/bgm-boss-act2.mp3',
   boss_true_yeomra: '/game/audio/boss_true_yeomra.mp3',
-  act2_ending: '/game/audio/act2_ending.mp3',
   result: '/game/audio/bgm-result.mp3',
 }
 

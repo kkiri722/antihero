@@ -196,13 +196,13 @@ function App() {
   useEffect(() => {
     setBgmSuspended(screen === 'playing' && gameLoading)
     if (screen === 'title' || screen === 'briefing') {
-      setBgmTrack('lobby')
+      setBgmTrack(chapter === 2 ? 'lobby_act2' : 'lobby')
     } else if (screen === 'cutscene') {
       setBgmTrack('intro_cutscene')
     } else if (screen === 'act2cutscene') {
       setBgmTrack('act2_cutscene')
     } else if (screen === 'act2ending') {
-      setBgmTrack('act2_ending')
+      setBgmTrack('lobby_act2')
     } else if (screen === 'verdict') {
       setBgmTrack('result')
     }
@@ -210,7 +210,7 @@ function App() {
       void import('./game/HellArenaScene')
     }
     return () => setBgmSuspended(false)
-  }, [screen, gameLoading])
+  }, [screen, gameLoading, chapter])
 
   const handleToggleMute = useCallback(() => {
     toggleMuted()
