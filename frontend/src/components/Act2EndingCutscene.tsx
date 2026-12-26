@@ -422,6 +422,22 @@ export function Act2EndingCutscene({ repoLabel, hiddenEnding = false, onComplete
             <span className="font-mono text-[10px] tracking-[0.22em] text-white/45 uppercase">
               Solo Dev · Anti-Hero
             </span>
+            <a
+              href="https://www.kkiriplug.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="mt-3 max-w-[520px] px-5 py-3 rounded-xl border border-[#fde047]/35 bg-black/50 hover:border-[#fde047]/80 hover:bg-[#fde047]/10 backdrop-blur-sm transition-colors flex flex-col items-center gap-1 text-center"
+            >
+              <span className="font-mono text-[11px] font-bold tracking-[0.12em] text-[#fde047]">
+                KKIRI the plug · www.kkiriplug.com ↗
+              </span>
+              <span className="font-body text-[12px] sm:text-[13px] leading-relaxed text-[#ece7da]/85 keep-all">
+                개발자가 6년간 음악을 하며 직접 만든 무료 인디 뮤지션 웹 워크스페이스 —
+                <br />
+                데모 곡 진단부터 AI 믹스·마스터링, 커버 제작, 발매 서류까지 한곳에서 끝낼 수 있어요.
+              </span>
+            </a>
           </div>
         </div>
 
