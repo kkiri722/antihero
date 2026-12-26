@@ -67,10 +67,12 @@ class _IpRateLimiter:
 
 
 _SUMMON_LIMITER = _IpRateLimiter(per_minute=10, per_hour=30)
+_AUTH_FAIL_LIMITER = _IpRateLimiter(per_minute=20, per_hour=60)
 
 
 def reset_rate_limiter() -> None:
     _SUMMON_LIMITER.reset()
+    _AUTH_FAIL_LIMITER.reset()
 
 
 def _client_ip(request: Request) -> str:
@@ -116,6 +118,7 @@ async def security_headers_middleware(request: Request, call_next):
         "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     )
     response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
     response.headers.setdefault("Content-Security-Policy", _CSP_POLICY)
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
@@ -144,6 +147,11 @@ async def playtest_auth_middleware(request: Request, call_next):
             except Exception:
                 ok = False
         if not ok:
+            if not _AUTH_FAIL_LIMITER.allow(_client_ip(request)):
+                return PlainTextResponse(
+                    "시도 횟수가 너무 많습니다. 잠시 후 다시 시도해주세요.",
+                    status_code=429,
+                )
             return PlainTextResponse(
                 "비공개 테스트 중입니다. 입장 코드를 입력해주세요.",
                 status_code=401,
@@ -192,8 +200,13 @@ if _DIST_DIR.is_dir():
             return PlainTextResponse("Not Found", status_code=404)
         candidate = (_DIST_DIR / full_path).resolve()
         if full_path and candidate.is_file() and candidate.is_relative_to(_DIST_DIR.resolve()):
-            return FileResponse(candidate)
+            headers = (
+                {"Cache-Control": "public, max-age=31536000, immutable"}
+                if full_path.startswith("assets/")
+                else None
+            )
+            return FileResponse(candidate, headers=headers)
         index_file = _DIST_DIR / "index.html"
         if index_file.is_file():
-            return FileResponse(index_file)
+            return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
         return {"ok": True, "version": "3.0.0"}

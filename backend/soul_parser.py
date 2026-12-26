@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -20,6 +20,7 @@ class RateLimitError(RuntimeError):
 
 _CACHE_TTL_SEC = 15 * 60
 _DISK_CACHE_TTL_SEC = 6 * 60 * 60
+_DISK_CACHE_MAX = 500
 _CACHE_MAX = 128
 _SOUL_CACHE: dict[str, tuple[float, RepoSoulProfile]] = {}
 _INFLIGHT: dict[str, asyncio.Task[RepoSoulProfile]] = {}
@@ -88,6 +89,17 @@ def _write_disk_cache(cache_key: str, profile: RepoSoulProfile, fetched_at: Opti
                     fetched_at = excluded.fetched_at
                 """,
                 (cache_key, json.dumps(profile.model_dump(), ensure_ascii=False), ts),
+            )
+            conn.execute(
+                """
+                DELETE FROM soul_profile_cache
+                WHERE cache_key NOT IN (
+                    SELECT cache_key FROM soul_profile_cache
+                    ORDER BY fetched_at DESC
+                    LIMIT ?
+                )
+                """,
+                (_DISK_CACHE_MAX,),
             )
             conn.commit()
         finally:
@@ -204,7 +216,16 @@ def parse_github_url(raw: str) -> tuple[str, str]:
 
     if repo.endswith(".git"):
         repo = repo[:-4]
-    if not owner or not repo or not _NAME_RE.match(owner) or not _NAME_RE.match(repo):
+    if (
+        not owner
+        or not repo
+        or owner in (".", "..")
+        or repo in (".", "..")
+        or len(owner) > 39
+        or len(repo) > 100
+        or not _NAME_RE.match(owner)
+        or not _NAME_RE.match(repo)
+    ):
         raise ValueError("올바른 GitHub 레포 주소가 아니야.")
     return owner, repo
 
@@ -503,9 +524,10 @@ async def _fetch_repo_soul_from_github(owner: str, repo: str, cache_key: str) ->
                 return stale
             raise RuntimeError("GitHub 응답을 해석하지 못했어. 잠시 후 다시 시도해줘.")
         branch = str(meta.get("default_branch") or "main")
+        encoded_branch = quote(branch, safe="")
         lang_resp, tree_resp, commit_resp, readme_resp = await asyncio.gather(
             client.get(f"{base}/languages"),
-            client.get(f"{base}/git/trees/{branch}?recursive=1"),
+            client.get(f"{base}/git/trees/{encoded_branch}?recursive=1"),
             client.get(f"{base}/commits?per_page=8"),
             client.get(f"{base}/readme"),
             return_exceptions=True,

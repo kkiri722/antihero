@@ -142,3 +142,25 @@ def test_security_headers_and_input_limits():
         headers={"Content-Type": "application/json"},
     )
     assert too_big.status_code == 413
+    assert r.headers["x-permitted-cross-domain-policies"] == "none"
+
+
+def test_github_url_traversal_and_length_guards():
+    for bad in ("../secret", "owner/..", "a" * 40 + "/repo", "owner/" + "b" * 101):
+        with pytest.raises(ValueError):
+            parse_github_url(bad)
+
+
+def test_playtest_auth_rate_limit(monkeypatch):
+    reset_rate_limiter()
+    monkeypatch.setenv("PLAYTEST_CODE", "top-secret-code")
+    client = TestClient(app)
+
+    headers = {"Authorization": "Basic dXNlcjp3cm9uZw==", "X-Forwarded-For": "198.51.100.42"}
+    for _ in range(20):
+        resp = client.get("/api/soul/summon", headers=headers)
+        assert resp.status_code == 401
+
+    blocked = client.get("/api/soul/summon", headers=headers)
+    assert blocked.status_code == 429
+    reset_rate_limiter()

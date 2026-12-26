@@ -104,6 +104,7 @@ export interface ProjEntity {
   clearsEnemyOrbs?: boolean
   reflectsEnemyOrbs?: boolean
   isFirewallWave?: boolean
+  sysBurstOnHit?: boolean
   waveTrailTick?: number
   pullRadius?: number
   isPrimary?: boolean

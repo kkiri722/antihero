@@ -210,29 +210,30 @@ export class Act1CombatLoadout implements PlayerCombatLoadout {
       const spd = hasFeBoost ? 780 : 620
       const isLv3 = mainLv >= 3
       h.spawnPlayerProj(ox, oy, aimX * spd, aimY * spd, {
-        dmg: Math.round((isLv3 ? 32 : 26) * h.dmgMult),
-        pierceLeft: isLv3 ? Math.max(1, hasBePierce ? 2 : 1) : hasBePierce ? 1 : 0,
+        dmg: Math.round((isLv3 ? 38 : 26) * h.dmgMult),
+        pierceLeft: isLv3 ? 2 : hasBePierce ? 1 : 0,
         homing: hasDataHoming,
         heavy: true,
         subAxis: 'system',
         scale: isLv3 ? 0.64 : mainLv >= 2 ? 0.54 : 0.48,
         tint: 0xf87171,
-        clearsEnemyOrbs: isLv3 && h.shotCount % 2 === 0,
+        clearsEnemyOrbs: false,
+        sysBurstOnHit: isLv3 && h.shotCount % 3 === 0,
         pullRadius,
         isPrimary: true,
       })
-      // System Main Lv.2+: every 2nd shot launches a travelling forward crimson shockwave slash
+      // System Main Lv.2+: every 2nd shot launches a travelling forward crimson shockwave slash (no orb clear)
       if (mainLv >= 2 && h.shotCount % 2 === 0) {
         h.spawnPlayerProj(ox + aimX * 18, oy + aimY * 18, aimX * 740, aimY * 740, {
-          dmg: Math.round(34 * h.dmgMult),
+          dmg: Math.round(42 * h.dmgMult),
           pierceLeft: 4,
           homing: false,
           heavy: true,
           subAxis: 'system',
           scale: 0.72,
           tint: 0xff5a5f,
-          clearsEnemyOrbs: true,
-          life: 0.36,
+          clearsEnemyOrbs: false,
+          life: 0.44,
           radius: 34,
           isFirewallWave: true,
         })

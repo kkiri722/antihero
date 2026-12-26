@@ -22,5 +22,10 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY backend ./backend
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
+RUN useradd --system --create-home --uid 10001 appuser \
+    && mkdir -p /app/backend/data \
+    && chown -R appuser:appuser /app/backend/data
+USER appuser
+
 EXPOSE 8000
 CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT}"]

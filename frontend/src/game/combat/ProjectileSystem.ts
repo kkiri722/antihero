@@ -21,6 +21,7 @@ export interface PlayerProjOptions {
   clearsEnemyOrbs?: boolean
   reflectsEnemyOrbs?: boolean
   isFirewallWave?: boolean
+  sysBurstOnHit?: boolean
   radius?: number
   life?: number
   pullRadius?: number
@@ -148,6 +149,7 @@ export class ProjectileSystem {
       clearsEnemyOrbs: opts.clearsEnemyOrbs ?? false,
       reflectsEnemyOrbs: opts.reflectsEnemyOrbs ?? false,
       isFirewallWave: opts.isFirewallWave ?? false,
+      sysBurstOnHit: opts.sysBurstOnHit ?? false,
       waveTrailTick: 0,
       pullRadius: opts.pullRadius ?? 0,
       isPrimary: opts.isPrimary ?? false,
@@ -479,7 +481,20 @@ export class ProjectileSystem {
                 h.damageEnemy(other, Math.round(finalDmg * 0.45), 0, 0)
               }
             }
-            if (p.subAxis === 'system') e.staggerTimer = Math.max(e.staggerTimer, 0.08)
+            if (p.subAxis === 'system') e.staggerTimer = Math.max(e.staggerTimer, 0.12)
+            if (p.sysBurstOnHit) {
+              p.sysBurstOnHit = false
+              h.spawnRing(e.x, ey, 0xf87171, 95)
+              h.spawnLightFlash(e.x, ey, 0xf87171, 1.5, 140)
+              for (const o of [...h.enemies]) {
+                if (o.hp > 0 && o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) <= 95) {
+                  h.damageEnemy(o, Math.round(28 * h.dmgMult), 0, 0, false, true)
+                  if (!isBossKind(o.kind)) {
+                    o.staggerTimer = Math.max(o.staggerTimer, 0.28)
+                  }
+                }
+              }
+            }
 
             // Frontend Main Lv.2: chain bounce to up to 2 nearby enemies
             if ((p.bounceLeft ?? 0) > 0) {
